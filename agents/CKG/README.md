@@ -1,11 +1,12 @@
-# test: Rust-oriented repair agent
+# CKG: Compiler-precise Semantic Graph multi-agent repair workflow
 
-The `graph` mode orchestrates the four roles (`Navigator`, `Architect`,
-`Fixer`, `Verifier`) plus deterministic QA as a constrained directed Agent Graph
-(`langgraph.graph.StateGraph` + `Command`), routing localized issues along the
-Fast Path, allowing direct `Fixer -> Navigator` and `Verifier -> Navigator`
-relocalization edges without Architect detours, and combining Red-phase lock
-releases with RepairPlans.
+The `CKG` agent extends the `graph` multi-agent workflow (`Navigator`,
+`Architect`, `Fixer`, `Verifier` plus deterministic QA via
+`langgraph.graph.StateGraph` + `Command`) with `rust_semantics.py` compiler-backed
+rustdoc JSON definition graphs, type-precision call bindings, and MIR def-use
+program slicing. It routes localized issues along the Fast Path, allows direct
+`Fixer -> Navigator` and `Verifier -> Navigator` relocalization edges without
+Architect detours, and combines Red-phase lock releases with RepairPlans.
 
 Existing edits are retained across replanning and allow explicit checkpoint
 restores. Final QA checks affected crates and the workspace with the evaluation
@@ -16,8 +17,9 @@ while an existing failure or timeout is recorded as inconclusive. Doctest line
 shifts are reported for review; mixed code/doc hunks are not discarded solely
 because their line counts changed.
 
-`test` is backed by a deterministic Rust Code Knowledge Graph (CKG) and compiler
-diagnostic symbol lookup.
+`CKG` is backed by the deterministic Rust Code Knowledge Graph (`rust_ckg.py`),
+the compiler-semantic overlay (`rust_semantics.py`), and compiler diagnostic
+symbol lookup (`rust_diagnostics.py`).
 
 ## Red-phase test locking, Verifier probes, and CKG impact injection
 
@@ -50,18 +52,21 @@ must not trigger a rejection, and a probe that contradicts the objection
 requires approval.
 
 **CKG impact injection.** `rust_impact.py` derives a producer -> consumer
-impact surface from the parsed code graph. Whenever production Rust is edited,
-`edit_file` and `write_file` return the downstream consumers and trait/impl or
-match-arm sites that reference the changed symbols. The same surface is
-injected into the Verifier prompt and the Architect advisory prompt, so a
-cross-layer change (for example a new lexer token missing a parser match arm)
-is surfaced deterministically instead of being rediscovered by ad-hoc grep.
+impact surface from the parsed code graph (including cross-file call sites,
+trait/impl matches, and `enum` `match` consumers with `_` wildcard hazard
+detection). Whenever production Rust is edited, `edit_file` and `write_file`
+surface downstream consumers and `macro_rules!` callers (inside `fn`, `impl`,
+module top-level, and across files). During routing, top external consumer
+snippets are preloaded into `shared_read_excerpts`, and `ckg_impact_consumers`
+is propagated into `build_handoff_card` and Fixer `RepairUnitCoordinator` so
+cross-layer changes reach Fixer and Verifier directly.
 
-## Staged comparison mode
+## Multi-agent pipeline & compiler semantic architecture
 
-1. **Layer 0 — Deterministic Rust Foundations**:
-   - `rust_ckg.py` (`inspect_rust_neighborhood`): Zero-dependency token-aware Rust parser and incremental Code Knowledge Graph resolving `mod` trees, `pub use` re-export import paths, `impl Trait` / `#[derive]` relations, call edges, and candidate fault propagation chains.
-   - `rust_diagnostics.py`: Classifies rustc diagnostics, surfaces `MachineApplicable` fixes, and automatically enriches `E0599`, `E0425`, `E0412`, `E0405`, `E0432`, `E0433`, and `E0277` compiler errors in both `cargo_check` and `cargo_test` with symbol/re-export/trait-impl lookups.
+1. **Layer 0 — Deterministic & Compiler-Semantic Rust Foundations**:
+   - `rust_ckg.py` (`inspect_rust_neighborhood`): Token-aware Rust parser and incremental Code Knowledge Graph resolving `mod` trees, `pub use` re-export import paths, `impl Trait` / `#[derive]` relations, `enum` variants & `match` sites, call edges, and candidate fault propagation chains.
+   - `rust_semantics.py`: Compiler-precision semantic overlay combining `rustdoc` JSON definition/re-export/impl graphs, `cargo check` / `rustc` type-resolved call bindings, and MIR def-use `dataflow_slice` queries (`slice_mode="auto"|"forward"|"backward"|"both"`, tagged with precision `compiler_mir`, `compiler`, `compiler_ambiguous`, or `lexical`).
+   - `rust_diagnostics.py`: Classifies rustc diagnostics, surfaces `MachineApplicable` fixes, automatically enriches `E0599`, `E0425`, `E0412`, `E0405`, `E0432`, `E0433`, and `E0277` compiler errors in both `cargo_check` and `cargo_test` with symbol/re-export/trait-impl lookups, and groups multi-file cascading errors into `cross_file_cascade` summaries with missing-site source windows.
 2. **Agent 1 — Navigator & Reproducer** (`multi_agent.py`): Extracts exact requested API names/signals from the issue, maps 1–3 candidate fault propagation chains, creates a temporary regression test (`tests/test_regression_<name>.rs` or in-module `#[cfg(test)]`) to verify the Red phase, and emits a structured `LocalizationBundle`.
 3. **Adaptive Routing Gate**: Chooses **Fast Path** (skipping Architect for simple, localized single-file bugs) or **Planned Path** (invoking Architect for multi-file, multi-chain, trait/lifetime, macro, new-API, or downstream-dependent tasks).
 4. **Agent 2 — Rust Architect / Suggester**: Runs in a clean context to arbitrate root cause vs. surface callers, audit trait/lifetime/API contracts, and emit a structured `RepairPlan`.
@@ -155,7 +160,7 @@ include `candidate_gate`, `candidate_evidence`, `candidate_comparison`,
 No additional model role, fixed parallel candidates, or global budget increase
 is introduced.
 
-`test` solves Rust repository issues using file editing, file reversion,
+`CKG` solves Rust repository issues using file editing, file reversion,
 line-based reading, code search with optional context lines, Cargo workspace
 inspection, and compiler diagnostic classification. Edits are made in an
 isolated copy; the original checkout stays unchanged. The copy excludes
@@ -203,11 +208,14 @@ status, test output (preserving early failure stdout blocks and panic backtraces
 truncated), failed test names, compacted compiler diagnostics, and the number of
 tests executed. Local test results do not replace separate benchmark evaluation.
 Both commands may download dependencies and execute build scripts; tests execute
-project code. Use `edit_file` for a single unique exact-text replacement or a
-batch of replacements (`edits=[...]`), returning 6 numbered context lines around
+project code. Use `edit_file` for a single unique exact-text replacement, a
+same-file batch (`edits=[...]`), or an atomic cross-file batch
+(`edits=[{"path": ..., "old_text": ..., "new_text": ...}, ...]`, validating all
+targets before committing any write), returning 6 numbered context lines around
 each edit; it includes write-time Rust syntax & guardrail verification (delimiter balance,
-unclosed literals, E0753 inner doc/attr misplacement), provides region hints when `old_text` is not found,
-and emits impact notices when function, trait, struct, or enum definitions are modified.
+unclosed literals, E0753 inner doc/attr misplacement, inline `#[cfg(test)]` isolation),
+provides region hints when `old_text` is not found, and emits macro-caller and
+cross-file CKG impact notices when function, trait, struct, enum, or macro definitions are modified.
 `write_regression_test` supports `run_now=True` for instant test execution, and
 `generate_patch` supports `submit=True` for automatic one-step submission of all verified source changes.
 Use `revert_file` to restore a modified, deleted, or newly created file to its original checkout state.
@@ -226,7 +234,7 @@ macros and conditional compilation can make results incomplete or unrelated.
 Review the surrounding code before editing. `rust_error_explain` retrieves the
 full `rustc --explain` text for an error code using the checkout's toolchain.
 
-Install the dependencies with `pip install -r baselines/test/requirements.txt`.
+Install the dependencies with `pip install -r agents/CKG/requirements.txt`.
 Set `API_KEY`, `MODEL`, and `BASE_URL` in the project-root `.env` (existing
 environment variables take precedence). The same `.env` may also contain `GITHUB_TOKEN`. The model endpoint must support tool
 calling. Git must be available. Check out the instance's base commit and save its
@@ -237,10 +245,10 @@ to `PATH` for the agent and its child processes. Otherwise, the existing `PATH`
 is used. Benchmark evaluation continues to use the Git in its container.
 
 ```bash
-python baselines/test/agent.py --repo /path/to/checkout \
+python agents/CKG/agent.py --repo /path/to/checkout \
   --instance-id owner__repo-123 --issue-file /path/to/issue.txt \
   --dataset /path/to/tasks.jsonl \
-  --output patch/test.jsonl
+  --output patch/CKG.jsonl
 ```
 
 The runner reads the selected task from the JSONL and uses the evaluation

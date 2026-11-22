@@ -226,11 +226,24 @@ def _extract_smoke_failure_details(stdout: str, stderr: str, limit: int = 2400) 
     return combined[:limit] if len(combined) > limit else combined
 
 
-def _ckg_cross_file_impact_notice(root: Path, state: Any, rel_path: str, changed_lines: list[int] | None = None) -> str:
-    """Return a cross-file producer->consumer notice for an edited Rust source file."""
+def _ckg_cross_file_impact_notice(
+    root: Path,
+    state: Any,
+    rel_path: str | list[str],
+    changed_lines: list[int] | dict[str, list[int]] | None = None,
+) -> str:
+    """Return a cross-file producer->consumer notice for edited Rust source file(s)."""
     ckg = getattr(state, "ckg", None)
-    if ckg is None or not rel_path.endswith(".rs"):
+    rel_paths = [rel_path] if isinstance(rel_path, str) else list(rel_path or [])
+    rs_paths = [p for p in rel_paths if isinstance(p, str) and p.endswith(".rs")]
+    if ckg is None or not rs_paths:
         return ""
+    if isinstance(changed_lines, dict):
+        changed_map = {k: list(v) for k, v in changed_lines.items() if v} or None
+    elif changed_lines and len(rs_paths) == 1:
+        changed_map = {rs_paths[0]: list(changed_lines)}
+    else:
+        changed_map = None
     try:
         impact_spec = importlib.util.spec_from_file_location(
             "test_rust_impact_tools", Path(__file__).with_name("rust_impact.py")
@@ -238,7 +251,7 @@ def _ckg_cross_file_impact_notice(root: Path, state: Any, rel_path: str, changed
         impact_mod = importlib.util.module_from_spec(impact_spec)
         impact_spec.loader.exec_module(impact_mod)
         surface = impact_mod.build_impact_surface(
-            ckg, [rel_path], changed_lines={rel_path: changed_lines} if changed_lines else None,
+            ckg, rs_paths, changed_lines=changed_map,
         )
         text = impact_mod.format_impact_surface(surface, max_chars=2200)
     except Exception:
@@ -247,7 +260,7 @@ def _ckg_cross_file_impact_notice(root: Path, state: Any, rel_path: str, changed
         return ""
     return (
         "\n[CKG cross-file impact: this file's symbols are consumed elsewhere. "
- "Verify each listed consumer handles the new producer output before submitting.]\n"
+        "Verify each listed consumer handles the new producer output before submitting.]\n"
         f"{text}"
     )
 
@@ -835,7 +848,7 @@ def _eof_append_warning(orig_code: str, updated_code: str, path_str: str) -> str
 
 
 def _compile_errors_only_in_untouched_inline_tests(root: Path, compiler_out: str, originals: dict) -> bool:
-    """Return True when every compiler error is E0063/E0560 inside an untouched inline #[cfg(test)] block."""
+    """Return True when every compiler error is E0063/E0560 inside untouched inline #[cfg(test)] or dedicated test files."""
     all_codes = set(re.findall(r"error\[(E\d{4})\]", compiler_out or ""))
     if not all_codes or not (all_codes <= {"E0063", "E0560"}):
         return False
@@ -848,6 +861,18 @@ def _compile_errors_only_in_untouched_inline_tests(root: Path, compiler_out: str
             if not fpath.is_file() or not fpath.is_relative_to(root):
                 return False
             rel = fpath.relative_to(root)
+            rel_posix = rel.as_posix().lower()
+            is_dedicated_test_file = (
+                rel_posix.startswith(("tests/", "benches/", "examples/"))
+                or "/tests/" in rel_posix
+                or "/benches/" in rel_posix
+                or "/examples/" in rel_posix
+                or rel_posix.endswith(("_test.rs", "tests.rs"))
+            )
+            if is_dedicated_test_file:
+                if rel not in (originals or {}):
+                    continue
+                return False
             cur_text = fpath.read_text(encoding="utf-8", errors="replace")
         except (OSError, ValueError):
             return False
@@ -865,6 +890,153 @@ def _compile_errors_only_in_untouched_inline_tests(root: Path, compiler_out: str
             if hit_block is None or hit_block not in orig_blocks:
                 return False
     return True
+
+
+def _extract_brace_spans(lines: list[str], pattern: str, *, require_semicolon_break: bool = False, header_mode: str = "group") -> list[tuple[str, int, int]]:
+    """Scan line-based brace-delimited Rust items (fn / impl / macro_rules!)."""
+    spans: list[tuple[str, int, int]] = []
+    n = len(lines)
+    i = 0
+    while i < n:
+        m = re.match(pattern, lines[i])
+        if m:
+            start_ln = i + 1
+            depth = 0
+            opened = False
+            j = i
+            while j < n:
+                ln_txt = lines[j]
+                if "{" in ln_txt or "(" in ln_txt or "[" in ln_txt:
+                    if header_mode == "macro":
+                        depth += ln_txt.count("{") + ln_txt.count("(") + ln_txt.count("[")
+                        if depth > 0:
+                            opened = True
+                    elif "{" in ln_txt:
+                        depth += ln_txt.count("{")
+                        opened = True
+                if "}" in ln_txt or ")" in ln_txt or "]" in ln_txt:
+                    if header_mode == "macro":
+                        depth -= ln_txt.count("}") + ln_txt.count(")") + ln_txt.count("]")
+                    elif "}" in ln_txt:
+                        depth -= ln_txt.count("}")
+                if opened and depth <= 0:
+                    if header_mode == "impl":
+                        hdr = " ".join(lines[i:min(i + 3, j + 1)]).split("{", 1)[0].strip()
+                        label = re.sub(r"\s+", " ", hdr)[:48]
+                    else:
+                        label = m.group(1)
+                    spans.append((label, start_ln, j + 1))
+                    i = j
+                    break
+                if require_semicolon_break and not opened and ";" in ln_txt and j > i:
+                    break
+                j += 1
+        i += 1
+    return spans
+
+
+def _collect_call_labels_in_src(
+    src: str,
+    macro_name: str,
+    *,
+    skip_span: tuple[int, int] | None = None,
+    file_prefix: str = "",
+) -> list[str]:
+    """Return caller labels (`fn`, `impl ...@L..`, or `top_level@L..`) invoking `macro_name!` in `src`."""
+    masked = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), src or "", flags=re.DOTALL)
+    masked = re.sub(r"//[^\n]*", "", masked)
+    lines = masked.splitlines()
+    if not lines:
+        return []
+    fn_spans = _extract_brace_spans(
+        lines,
+        r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+|unsafe\s+|const\s+)*fn\s+([A-Za-z_]\w*)\b",
+        require_semicolon_break=True,
+    )
+    impl_spans = _extract_brace_spans(lines, r"^\s*(?:unsafe\s+)?impl\b", header_mode="impl")
+    pat = re.compile(rf"\b{re.escape(macro_name)}\s*!")
+    callers: list[str] = []
+    for idx, ln_txt in enumerate(lines, 1):
+        if skip_span and skip_span[0] <= idx <= skip_span[1]:
+            continue
+        if not pat.search(ln_txt):
+            continue
+        fn_name = next((fn for fn, fs, fe in fn_spans if fs <= idx <= fe), None)
+        if fn_name:
+            label = f"{file_prefix}{fn_name}"
+        else:
+            impl_hdr = next((hdr for hdr, is_, ie in impl_spans if is_ <= idx <= ie), None)
+            if impl_hdr:
+                label = f"{file_prefix}{impl_hdr}@L{idx}"
+            else:
+                label = f"{file_prefix}top_level@L{idx}"
+        if label not in callers:
+            callers.append(label)
+    return callers
+
+
+def _macro_invocation_callers(
+    code: str,
+    changed_lines: list[int],
+    root: Path | None = None,
+    rel_path: str | None = None,
+    ckg: Any = None,
+) -> list[tuple[str, list[str]]]:
+    """Return [(macro_name, [caller_labels])] for macro_rules! blocks touched by changed_lines."""
+    if not code or not changed_lines:
+        return []
+    lines = code.splitlines()
+    changed_set = set(changed_lines)
+    macro_blocks = _extract_brace_spans(
+        lines,
+        r"^\s*(?:#\[[^\]]*\]\s*)*macro_rules!\s+([A-Za-z_]\w*)\b",
+        header_mode="macro",
+    )
+    touched = [(name, s, e) for name, s, e in macro_blocks if any(s <= ln <= e for ln in changed_set)]
+    if not touched:
+        return []
+    other_rs_cache: list[tuple[str, str]] | None = None
+    rel_norm = str(rel_path or "").replace("\\", "/").lstrip("./")
+    results: list[tuple[str, list[str]]] = []
+    for m_name, m_s, m_e in touched:
+        callers = _collect_call_labels_in_src(code, m_name, skip_span=(m_s, m_e))
+        if root is not None:
+            if other_rs_cache is None:
+                other_rs_cache = []
+                cand_rels: list[str] = []
+                file_syms = getattr(ckg, "file_symbols", None) if ckg is not None else None
+                if isinstance(file_syms, dict) and file_syms:
+                    cand_rels = sorted(str(p).replace("\\", "/") for p in file_syms.keys())
+                else:
+                    try:
+                        root_res = root.resolve()
+                        for fpath in sorted(root_res.rglob("*.rs")):
+                            rel = fpath.relative_to(root_res).as_posix()
+                            parts = rel.split("/")
+                            if any(seg in parts[:-1] for seg in ("target", ".git", "tests", "benches", "examples")):
+                                continue
+                            cand_rels.append(rel)
+                            if len(cand_rels) >= 250:
+                                break
+                    except OSError:
+                        cand_rels = []
+                for other_rel in cand_rels:
+                    if rel_norm and other_rel == rel_norm:
+                        continue
+                    try:
+                        txt = (root / other_rel).read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        continue
+                    other_rs_cache.append((other_rel, txt))
+            for other_rel, other_txt in other_rs_cache:
+                if m_name not in other_txt:
+                    continue
+                for lbl in _collect_call_labels_in_src(other_txt, m_name, file_prefix=f"{other_rel}:"):
+                    if lbl not in callers:
+                        callers.append(lbl)
+        if callers:
+            results.append((m_name, callers))
+    return results
 
 
 def _unimported_crate_path_hint(prev_code: str, updated_code: str, path_str: str) -> str:
@@ -1049,6 +1221,7 @@ class PatchState:
         self._unlocked_regressions: dict[tuple[str, str], dict[str, Any]] = {}
         self._compile_failed_regressions: set[tuple[str, str]] = set()
         self._consecutive_edit_failures: dict[str, int] = {}
+        self._allows_test_changes: bool = False
 
     def record_edit_outcome(self, path_key: str, success: bool) -> str:
         with self._lock:
@@ -2205,14 +2378,17 @@ class PatchState:
                     integration_targets = {name for name in targets if "integration" in name.lower()}
                     related.update(integration_targets)
                     selected_text = " ".join(str(path).lower() for path in selected_paths)
+                    had_related = bool(related)
                     if not related and any(token in selected_text for token in ("template", "build.rs", "installer", "snapshot")):
                         related.update(targets[:3])
+                        had_related = True
                     if not related:
-                        related.update(targets if len(targets) <= 6 else targets[:3])
+                        related.update(targets if len(targets) <= 4 else targets[:3])
                     related_non_integration = related - integration_targets
                     if not related_non_integration:
                         related_non_integration = set(targets[:3]) - integration_targets
-                    selected_targets = sorted(integration_targets) + sorted(related_non_integration)[:3]
+                    cap = 6 if had_related else 3
+                    selected_targets = sorted(integration_targets) + sorted(related_non_integration)[:cap]
                     for target_name in selected_targets:
                         commands.append((common + ["--test", target_name], f"test:{target_name}"))
                 for command, target in commands:
@@ -2391,6 +2567,28 @@ class PatchState:
         self._existing_test_smoke_cache = (cache_key, [dict(item) for item in results])
         return results
 
+    def _is_dummy_or_ungrounded_failure(self, reg_info: dict, failure_details: list | None = None) -> bool:
+        """Skip locking unconditional dummy failures (assert!(false)/panic!() without real assertions)."""
+        content = ""
+        if reg_info.get("is_in_module"):
+            content = str(reg_info.get("content") or "")
+        elif reg_info.get("path"):
+            fpath = self.root.resolve() / reg_info["path"]
+            if fpath.is_file():
+                try:
+                    content = fpath.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    content = ""
+        if content:
+            no_block = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
+            clean = re.sub(r"//[^\n]*", "", no_block)
+            has_uncond = bool(re.search(r"\b(?:assert!\s*\(\s*false\b|panic!\s*\(|todo!\s*\(|unimplemented!\s*\()", clean))
+            has_value_assert = bool(re.search(r"\b(?:assert_eq|assert_ne|assert_matches|debug_assert_eq|debug_assert_ne)\s*!", clean))
+            has_cmd = bool(re.search(r"\b(?:Command|cargo_bin)\b", clean))
+            if has_uncond and not has_value_assert and not has_cmd:
+                return True
+        return False
+
     def verify_pre_fix_reproduction(self, targets=None):
         if not shutil.which("cargo"):
             return
@@ -2535,15 +2733,16 @@ class PatchState:
                         # The Architect already released this oracle; do not re-lock it.
                         if (str(rel_manifest), name) not in self._unlocked_regressions:
                             t_info = self.get_regression_targets().get((rel_manifest, name), {})
-                            reg_path = t_info.get("path", "")
-                            self._locked_regressions[(str(rel_manifest), name)] = {
-                                "sha256": test_sha,
-                                "path": reg_path.as_posix() if isinstance(reg_path, Path) else str(reg_path),
-                                "name": name,
-                                "is_in_module": bool(t_info.get("is_in_module")),
-                                "manifest": str(rel_manifest),
-                                "locked_at_revision": self._revision,
-                            }
+                            if not self._is_dummy_or_ungrounded_failure(t_info):
+                                reg_path = t_info.get("path", "")
+                                self._locked_regressions[(str(rel_manifest), name)] = {
+                                    "sha256": test_sha,
+                                    "path": reg_path.as_posix() if isinstance(reg_path, Path) else str(reg_path),
+                                    "name": name,
+                                    "is_in_module": bool(t_info.get("is_in_module")),
+                                    "manifest": str(rel_manifest),
+                                    "locked_at_revision": self._revision,
+                                }
             all_targets = set(self.get_regression_targets().keys())
             if all_targets and all_targets <= self._passed_regressions and all(self._is_target_reproduced(t) for t in all_targets):
                 self._verified_revision = self._revision
@@ -2961,7 +3160,10 @@ class PatchState:
                             ):
                                 detail_blob = " ".join(str(d.get("output") or "").lower() for d in failure_details)
                                 if (
-                                    any(m in detail_blob for m in ("no such file or directory", "notpresent", "cannot find binary", "permission denied"))
+                                    (
+                                        "tests/" in detail_blob
+                                        or any(m in detail_blob for m in ("no such file or directory", "notpresent", "cannot find binary", "permission denied"))
+                                    )
                                     and "src/" not in detail_blob
                                 ):
                                     suspect_setup = True
@@ -2978,11 +3180,17 @@ class PatchState:
                             self._reproduction_notes.pop(key, None)
                             # Lock only runtime-confirmed Red oracles; compile-only missing-API tests stay editable
                             # so Fixer can fix import/type typos in the test without triggering replan_red_lock loops.
-                            if clean_red and runtime_failure and not suspect_setup and key not in self._locked_regressions:
+                            reg_info = self.get_regression_targets().get(key, {})
+                            if (
+                                clean_red
+                                and runtime_failure
+                                and not suspect_setup
+                                and not self._is_dummy_or_ungrounded_failure(reg_info, failure_details)
+                                and key not in self._locked_regressions
+                            ):
                                 sha = self._target_sha256(key)
                                 # The Architect already released this oracle; do not re-lock it.
                                 if sha and key not in self._unlocked_regressions:
-                                    reg_info = self.get_regression_targets().get(key, {})
                                     reg_path = reg_info.get("path", "")
                                     lock_key = (str(key[0]), key[1])
                                     self._locked_regressions[lock_key] = {
@@ -3098,15 +3306,16 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         if not shutil.which("cargo"):
             return ""
         current = manifest.parent
-        has_lockfile = False
+        lockfile: Path | None = None
         while current == root or current.is_relative_to(root):
-            if (current / "Cargo.lock").is_file():
-                has_lockfile = True
+            candidate = current / "Cargo.lock"
+            if candidate.is_file():
+                lockfile = candidate
                 break
             if current == root:
                 break
             current = current.parent
-        if not has_lockfile:
+        if lockfile is None:
             return ""
         try:
             result = subprocess.run(
@@ -3135,9 +3344,40 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         )
         if not lock_update_error:
             return ""
+        lock_rel = lockfile.relative_to(root)
+        st_lock = lockfile.stat()
+        orig_lock_entry = (lockfile.read_bytes(), st_lock.st_mode, st_lock.st_mtime_ns)
+        try:
+            sync_res = subprocess.run(
+                [
+                    "cargo", "metadata", "--offline", "--format-version", "1",
+                    "--manifest-path", str(manifest),
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                env=rust_env,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            sync_res = None
+        if sync_res is not None and sync_res.returncode == 0:
+            if lockfile.is_file() and lockfile.read_bytes() != orig_lock_entry[0]:
+                if lock_rel not in state.originals:
+                    state.originals[lock_rel] = orig_lock_entry
+                return (
+                    f"\n[Cargo.lock synced offline] Updated {lock_rel.as_posix()} from the offline cache "
+                    "to match Cargo.toml so --locked/--frozen builds succeed."
+                )
+            return ""
+        if lockfile.is_file() and lockfile.read_bytes() != orig_lock_entry[0]:
+            lockfile.write_bytes(orig_lock_entry[0])
+            lockfile.chmod(orig_lock_entry[1])
         return (
             "\n[Cargo.lock constraint] Cargo reports that this Cargo.toml change needs a lockfile update, "
-            "but validation uses --locked and Cargo.lock is read-only. Revert the dependency/feature change "
+            "and offline resolution from cache failed. Revert the dependency/feature change "
             "or solve the issue using dependencies already in Cargo.lock."
         )
 
@@ -3167,6 +3407,123 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         except (OSError, UnicodeError, ValueError) as exc:
             return f"Error reading {path}: {exc}"
 
+    def _prepare_write_file(path: str, content: str | None, force: bool = False) -> dict[str, Any]:
+        """Validate a write/delete target without mutating disk or ToolState."""
+        target = resolve_path(path)
+        relative = target.relative_to(root)
+        if relative in state.regression_tests and relative not in state.in_module_regressions:
+            raise ValueError("Use write_regression_test to modify temporary regression tests")
+        forbidden_dirs = [part for part in relative.parts[:-1] if part in ("tests", "benches")]
+        if forbidden_dirs:
+            raise ValueError(
+                f"Editing or creating files in {forbidden_dirs[0]}/ is prohibited to avoid benchmark "
+                "evaluation conflicts. Use write_regression_test to create temporary tests at "
+                "tests/test_regression_<name>.rs, or modify production code in src/."
+            )
+        if relative.name == "Cargo.lock":
+            raise ValueError("Modifying Cargo.lock is prohibited to avoid breaking benchmark dependency environments")
+        if not relative.parts or (content is not None and not isinstance(content, str)):
+            raise ValueError("Provide a file path and string or null content")
+        if target.exists() and not target.is_file():
+            raise ValueError("Path is not a regular file")
+        if content is None and not target.is_file():
+            raise ValueError("Cannot delete a missing file")
+        previous_text = ""
+        if content is not None:
+            if _contains_compression_placeholder(content):
+                raise ValueError(
+                    "Input contains a history-compression omission placeholder; "
+                    "use read_lines to inspect the actual file instead of copying omitted markers."
+                )
+            existing_text = (
+                target.read_text(encoding="utf-8", errors="replace")
+                if target.is_file()
+                else None
+            )
+            previous_text = existing_text or ""
+            if (
+                relative.suffix == ".rs"
+                and existing_text is not None
+                and _rust_has_substantive_code(existing_text)
+                and not _rust_has_substantive_code(content)
+                and not force
+            ):
+                raise ValueError(
+                    "Refusing to replace an existing Rust source file with comments or blank lines only. "
+                    "Use read_lines to inspect the complete source, or pass force=true for an intentional rollback."
+                )
+            _check_rust_syntax(relative.as_posix(), content, original_content=existing_text)
+            if (
+                relative.suffix == ".rs"
+                and existing_text is not None
+                and not getattr(state, "_allows_test_changes", False)
+                and (relative not in state.regression_tests or relative in state.in_module_regressions)
+            ):
+                orig_entry = state.originals.get(relative)
+                if relative not in state.originals:
+                    orig_for_inline = _strip_in_module_tests(existing_text) if relative in state.in_module_regressions else existing_text
+                elif orig_entry and orig_entry[0] is not None:
+                    orig_for_inline = orig_entry[0].decode("utf-8", errors="replace")
+                else:
+                    orig_for_inline = ""
+                if orig_for_inline:
+                    inline_block_msg = _edited_inline_test_warning(orig_for_inline, content, relative.as_posix())
+                    if inline_block_msg:
+                        raise ValueError(inline_block_msg)
+                    eof_block_msg = _eof_append_warning(orig_for_inline, content, relative.as_posix())
+                    if eof_block_msg:
+                        raise ValueError(eof_block_msg)
+        check_cargo_lock = (
+            relative.name == "Cargo.toml"
+            and content is not None
+            and (not target.is_file() or target.read_bytes() != content.encode("utf-8"))
+        )
+        return {
+            "target": target,
+            "relative": relative,
+            "content": content,
+            "previous_text": previous_text,
+            "check_cargo_lock": check_cargo_lock,
+        }
+
+    def _commit_prepared_write(
+        staged: dict[str, Any],
+        *,
+        invalidate: bool = True,
+        include_ckg_notice: bool = True,
+    ) -> dict[str, Any]:
+        """Commit one previously validated write operation to disk and ToolState."""
+        target: Path = staged["target"]
+        relative: Path = staged["relative"]
+        content: str | None = staged["content"]
+        if relative not in state.originals:
+            st = target.stat() if target.is_file() else None
+            state.originals[relative] = ((target.read_bytes(), st.st_mode, st.st_mtime_ns) if st else None)
+        if invalidate:
+            state.invalidate_write()
+        if content is None:
+            target.unlink()
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content.encode("utf-8"))
+        _touch_crate_entry_mtime(root, relative)
+        cargo_lock_msg = cargo_lock_update_warning(target) if staged["check_cargo_lock"] else ""
+        changed_lines = (
+            _changed_line_numbers(staged["previous_text"], content or "")
+            if relative.suffix == ".rs" and relative not in state.regression_tests
+            else []
+        )
+        msg = f"Updated {relative.as_posix()} in the working copy." + cargo_lock_msg
+        if include_ckg_notice and changed_lines is not None and relative.suffix == ".rs" and relative not in state.regression_tests:
+            msg += _ckg_cross_file_impact_notice(
+                root, state, relative.as_posix(), changed_lines=changed_lines or None
+            )
+        return {
+            "message": msg,
+            "cargo_lock_msg": cargo_lock_msg,
+            "changed_lines": changed_lines,
+        }
+
     @tool
     @synchronized
     def write_file(path: str, content: str | None, force: bool = False) -> str:
@@ -3177,78 +3534,8 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         all edits, selecting only files that belong in the final fix.
         """
         try:
-            target = resolve_path(path)
-            relative = target.relative_to(root)
-            if relative in state.regression_tests and relative not in state.in_module_regressions:
-                raise ValueError("Use write_regression_test to modify temporary regression tests")
-            forbidden_dirs = [part for part in relative.parts[:-1] if part in ("tests", "benches")]
-            if forbidden_dirs:
-                raise ValueError(
-                    f"Editing or creating files in {forbidden_dirs[0]}/ is prohibited to avoid benchmark "
-                    "evaluation conflicts. Use write_regression_test to create temporary tests at "
-                    "tests/test_regression_<name>.rs, or modify production code in src/."
-                )
-            if relative.name == "Cargo.lock":
-                raise ValueError("Modifying Cargo.lock is prohibited to avoid breaking benchmark dependency environments")
-            if not relative.parts or (content is not None and not isinstance(content, str)):
-                raise ValueError("Provide a file path and string or null content")
-            if target.exists() and not target.is_file():
-                raise ValueError("Path is not a regular file")
-            if content is None and not target.is_file():
-                raise ValueError("Cannot delete a missing file")
-            if content is not None:
-                if _contains_compression_placeholder(content):
-                    raise ValueError(
-                        "Input contains a history-compression omission placeholder; "
-                        "use read_lines to inspect the actual file instead of copying omitted markers."
-                    )
-                existing_text = (
-                    target.read_text(encoding="utf-8", errors="replace")
-                    if target.is_file()
-                    else None
-                )
-                if (
-                    relative.suffix == ".rs"
-                    and existing_text is not None
-                    and _rust_has_substantive_code(existing_text)
-                    and not _rust_has_substantive_code(content)
-                    and not force
-                ):
-                    raise ValueError(
-                        "Refusing to replace an existing Rust source file with comments or blank lines only. "
-                        "Use read_lines to inspect the complete source, or pass force=true for an intentional rollback."
-                    )
-                _check_rust_syntax(relative.as_posix(), content, original_content=existing_text)
-            check_cargo_lock = (
-                relative.name == "Cargo.toml"
-                and content is not None
-                and (not target.is_file() or target.read_bytes() != content.encode("utf-8"))
-            )
-            if relative not in state.originals:
-                st = target.stat() if target.is_file() else None
-                state.originals[relative] = ((target.read_bytes(), st.st_mode, st.st_mtime_ns) if st else None)
-            previous_text = ""
-            if content is not None and target.is_file():
-                try:
-                    previous_text = target.read_text(encoding="utf-8", errors="replace")
-                except (OSError, UnicodeError):
-                    previous_text = ""
-            state.invalidate_write()
-            if content is None:
-                target.unlink()
-            else:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(content.encode("utf-8"))
-            _touch_crate_entry_mtime(root, relative)
-            result = f"Updated {relative.as_posix()} in the working copy."
-            if check_cargo_lock:
-                result += cargo_lock_update_warning(target)
-            if relative.suffix == ".rs" and relative not in state.regression_tests:
-                changed_lines = _changed_line_numbers(previous_text, content or "")
-                result += _ckg_cross_file_impact_notice(
-                    root, state, relative.as_posix(), changed_lines=changed_lines or None
-                )
-            return result
+            staged = _prepare_write_file(path, content, force=force)
+            return _commit_prepared_write(staged)["message"]
         except (OSError, UnicodeError, ValueError, subprocess.CalledProcessError) as exc:
             return f"Error writing {path}: {exc}"
 
@@ -3736,132 +4023,223 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         except (OSError, UnicodeError, ValueError) as exc:
             return f"Error writing regression test {path}: {exc}"
 
+    def _rust_post_edit_notices(
+        relative: Path,
+        content: str,
+        updated: str,
+        line_ranges: list[tuple[int, int]],
+        replacements: list[tuple[str, str, int | None, int | None]],
+    ) -> tuple[str, list[int]]:
+        """Build static notices and changed line list for an edited production .rs file."""
+        notes = ""
+        clean_updated = _strip_in_module_tests(updated) if relative in state.in_module_regressions else updated
+        orig_raw = state.originals.get(relative)
+        if orig_raw and orig_raw[0] is not None:
+            orig_code = orig_raw[0].decode("utf-8", errors="replace")
+            for warn in (
+                _detect_doctest_line_shift(orig_code, clean_updated, relative.as_posix()),
+                _edited_inline_test_warning(orig_code, clean_updated, relative.as_posix()),
+                _eof_append_warning(orig_code, clean_updated, relative.as_posix()),
+            ):
+                if warn:
+                    notes += f"\n{warn}"
+        clean_prev = _strip_in_module_tests(content) if relative in state.in_module_regressions else content
+        scope_hint = _unimported_crate_path_hint(clean_prev, clean_updated, relative.as_posix())
+        if scope_hint:
+            notes += f"\n{scope_hint}"
+        mod_fns, mod_types = _detect_modified_fn_names(replacements)
+        impact_lines = []
+        if mod_fns:
+            for fn_name in mod_fns[:3]:
+                callers_list, _ = symbols_mod.find_rust_references(
+                    root, fn_name, max_results=6, callers_only=True, mask_cache=impact_mask_cache
+                )
+                filtered_locs = [
+                    f"{c['path']}:{c['line']}"
+                    for c in callers_list
+                    if not (c["path"] == relative.as_posix() and any(s <= c["line"] <= e for s, e in line_ranges))
+                ]
+                if filtered_locs:
+                    impact_lines.append(
+                        f"signature modified for `{fn_name}` -> call sites: {', '.join(filtered_locs[:5])}. "
+                        f"Use rust_symbols(name='{fn_name}', callers=True) or cargo_check(tests=True) to verify callers."
+                    )
+        if mod_types:
+            for t_name, t_kind in mod_types[:2]:
+                ref_list, _ = symbols_mod.find_rust_references(
+                    root, t_name, max_results=6, callers_only=False, mask_cache=impact_mask_cache
+                )
+                other_locs = [
+                    f"{c['path']}:{c['line']}"
+                    for c in ref_list
+                    if not (c["path"] == relative.as_posix() and any(s <= c["line"] <= e for s, e in line_ranges))
+                ]
+                if other_locs:
+                    impact_lines.append(
+                        f"{t_kind} modified for `{t_name}` -> usages/impls at: {', '.join(other_locs[:5])}. "
+                        f"Verify trait bounds and pattern matches across callers."
+                    )
+        if impact_lines:
+            notes += "\n[Impact notice: " + " | ".join(impact_lines) + "]"
+        changed_lines: list[int] = []
+        for start, end in line_ranges:
+            changed_lines.extend(range(start, max(start, end) + 1))
+        macro_callers = _macro_invocation_callers(
+            clean_updated, changed_lines, root=root, rel_path=relative.as_posix(), ckg=getattr(state, "ckg", None)
+        )
+        if macro_callers:
+            macro_parts = [
+                f"`{m_name}!` invoked by {', '.join(callers[:8])}"
+                for m_name, callers in macro_callers[:3]
+            ]
+            notes += (
+                "\n[Macro-Modification Notice: " + "; ".join(macro_parts)
+                + ". Verify EVERY caller variant (e.g. signed vs unsigned, le vs be) before submitting.]"
+            )
+        return notes, changed_lines
+
     @tool
     @synchronized
     def edit_file(
-        path: str,
+        path: str = "",
         old_text: str = "",
         new_text: str = "",
         edits: list[dict] | None = None,
         start_line: int | None = None,
         end_line: int | None = None,
     ) -> str:
-        """Replace exact occurrence(s) of text in an existing UTF-8 file and return surrounding numbered lines.
+        """Replace exact occurrence(s) of text in one or across multiple existing UTF-8 files atomically.
 
-        Paths are repository-relative. Pass either (old_text, new_text) for a single replacement
-        or edits=[{"old_text": "...", "new_text": "..."}, ...] for multiple replacements.
+        Paths are repository-relative. Pass (path, old_text, new_text), (path, edits=[...]), or cross-file
+        edits=[{"path": "src/a.rs", "old_text": "...", "new_text": "..."}, ...] to update multiple files
+        atomically in one call (all files are validated before any file is written).
         Optional start_line and end_line can anchor the search to a specific line range.
         If exact matching fails, leading whitespace is matched flexibly to handle indentation differences.
         """
-        rel_key = path
+        rel_key = path or "multi_file"
         try:
-            target = resolve_path(path)
-            relative = target.relative_to(root)
-            rel_key = relative.as_posix()
+            grouped: dict[Path, list[tuple[str, str, int | None, int | None]]] = {}
             if edits is not None:
                 if old_text or new_text:
                     raise ValueError("Provide either old_text/new_text or edits, not both")
                 if not isinstance(edits, list) or not edits:
                     raise ValueError("edits must be a non-empty list of {'old_text', 'new_text'} objects")
-                replacements = []
                 for item in edits:
                     if not isinstance(item, dict) or "old_text" not in item or "new_text" not in item:
                         raise ValueError("Each edit must contain 'old_text' and 'new_text'")
-                    replacements.append((
+                    item_path = str(item.get("path") or path or "").strip()
+                    if not item_path:
+                        raise ValueError("Provide 'path' on edit_file or on each item in edits")
+                    item_rel = resolve_path(item_path).relative_to(root)
+                    rel_key = item_rel.as_posix()
+                    if _contains_compression_placeholder(item["new_text"]):
+                        raise ValueError(
+                            "new_text contains a history-compression omission placeholder; "
+                            "read the actual lines with read_lines instead of copying omitted markers."
+                        )
+                    grouped.setdefault(item_rel, []).append((
                         item["old_text"],
                         item["new_text"],
                         item.get("start_line"),
                         item.get("end_line"),
                     ))
             else:
-                replacements = [(old_text, new_text, start_line, end_line)]
-            for _old_item, new_item, _s_line, _e_line in replacements:
-                if _contains_compression_placeholder(new_item):
+                if not path:
+                    raise ValueError("Provide 'path' for edit_file")
+                item_rel = resolve_path(path).relative_to(root)
+                rel_key = item_rel.as_posix()
+                if _contains_compression_placeholder(new_text):
                     raise ValueError(
                         "new_text contains a history-compression omission placeholder; "
                         "read the actual lines with read_lines instead of copying omitted markers."
                     )
-            content = target.read_bytes().decode("utf-8")
-            updated = content
-            line_ranges = []
-            for old_item, new_item, s_line, e_line in replacements:
-                updated, line_range = _apply_one_replacement(updated, old_item, new_item, s_line, e_line)
-                line_ranges.append(line_range)
-            if relative in state.in_module_regressions:
-                if _extract_in_module_test_block(updated) != _extract_in_module_test_block(content):
-                    raise ValueError(
-                        "Do not modify temporary '// __TEST_REGRESSION_START' blocks via edit_file; "
-                        "use write_regression_test(target_src=...) to update the in-module regression test."
+                grouped[item_rel] = [(old_text, new_text, start_line, end_line)]
+
+            # Phase 1: apply & validate ALL target files in memory before committing any write.
+            staged_entries: list[dict[str, Any]] = []
+            for item_rel, file_repls in grouped.items():
+                rel_key = item_rel.as_posix()
+                target = resolve_path(rel_key)
+                if not target.is_file():
+                    raise ValueError(f"Cannot edit missing file: {rel_key}")
+                content = target.read_bytes().decode("utf-8")
+                updated = content
+                line_ranges = []
+                for old_item, new_item, s_line, e_line in file_repls:
+                    updated, line_range = _apply_one_replacement(updated, old_item, new_item, s_line, e_line)
+                    line_ranges.append(line_range)
+                if item_rel in state.in_module_regressions:
+                    if _extract_in_module_test_block(updated) != _extract_in_module_test_block(content):
+                        raise ValueError(
+                            "Do not modify temporary '// __TEST_REGRESSION_START' blocks via edit_file; "
+                            "use write_regression_test(target_src=...) to update the in-module regression test."
+                        )
+                staged = _prepare_write_file(rel_key, updated)
+                staged_entries.append({
+                    "relative": item_rel,
+                    "rel_posix": rel_key,
+                    "target": target,
+                    "content": content,
+                    "updated": updated,
+                    "line_ranges": line_ranges,
+                    "replacements": file_repls,
+                    "staged": staged,
+                })
+
+            # Phase 2: commit all validated writes atomically.
+            state.invalidate_write()
+            rs_paths: list[str] = []
+            changed_map: dict[str, list[int]] = {}
+            per_file_chunks: list[str] = []
+            cargo_lock_notes: list[str] = []
+            single_mode = len(staged_entries) == 1
+            for entry in staged_entries:
+                committed = _commit_prepared_write(
+                    entry["staged"], invalidate=False, include_ckg_notice=False
+                )
+                state.record_edit_outcome(entry["rel_posix"], True)
+                if committed["cargo_lock_msg"]:
+                    cargo_lock_notes.append(committed["cargo_lock_msg"])
+                snippet = _format_edit_snippet(entry["updated"], entry["line_ranges"], context=6)
+                rel = entry["relative"]
+                target = entry["target"]
+                is_prod_rs = target.suffix == ".rs" and (
+                    rel not in state.regression_tests or rel in state.in_module_regressions
+                )
+                extra_notes = ""
+                if is_prod_rs:
+                    extra_notes, changed_lines = _rust_post_edit_notices(
+                        rel, entry["content"], entry["updated"], entry["line_ranges"], entry["replacements"]
                     )
-            write_result = write_file.func(path, updated)
-            if not write_result.startswith("Updated "):
-                return write_result + state.record_edit_outcome(rel_key, False)
-            state.record_edit_outcome(rel_key, True)
-            snippet = _format_edit_snippet(updated, line_ranges, context=6)
-            out_text = f"{write_result}\n{snippet}" if snippet else write_result
-            is_prod_rs = target.suffix == ".rs" and (relative not in state.regression_tests or relative in state.in_module_regressions)
-            if is_prod_rs:
-                clean_updated = _strip_in_module_tests(updated) if relative in state.in_module_regressions else updated
-                orig_raw = state.originals.get(relative)
-                if orig_raw and orig_raw[0] is not None:
-                    orig_code = orig_raw[0].decode("utf-8", errors="replace")
-                    shift_warn = _detect_doctest_line_shift(orig_code, clean_updated, relative.as_posix())
-                    if shift_warn:
-                        out_text += f"\n{shift_warn}"
-                    inline_warn = _edited_inline_test_warning(orig_code, clean_updated, relative.as_posix())
-                    if inline_warn:
-                        out_text += f"\n{inline_warn}"
-                    eof_warn = _eof_append_warning(orig_code, clean_updated, relative.as_posix())
-                    if eof_warn:
-                        out_text += f"\n{eof_warn}"
-                clean_prev = _strip_in_module_tests(content) if relative in state.in_module_regressions else content
-                scope_hint = _unimported_crate_path_hint(clean_prev, clean_updated, relative.as_posix())
-                if scope_hint:
-                    out_text += f"\n{scope_hint}"
-            if is_prod_rs:
-                mod_fns, mod_types = _detect_modified_fn_names(replacements)
-                impact_lines = []
-                if mod_fns:
-                    for fn_name in mod_fns[:3]:
-                        callers_list, _ = symbols_mod.find_rust_references(
-                            root, fn_name, max_results=6, callers_only=True, mask_cache=impact_mask_cache
-                        )
-                        filtered_locs = [
-                            f"{c['path']}:{c['line']}"
-                            for c in callers_list
-                            if not (c["path"] == relative.as_posix() and any(s <= c["line"] <= e for s, e in line_ranges))
-                        ]
-                        if filtered_locs:
-                            impact_lines.append(
-                                f"signature modified for `{fn_name}` -> call sites: {', '.join(filtered_locs[:5])}. "
-                                f"Use rust_symbols(name='{fn_name}', callers=True) or cargo_check(tests=True) to verify callers."
-                            )
-                if mod_types:
-                    for t_name, t_kind in mod_types[:2]:
-                        ref_list, _ = symbols_mod.find_rust_references(
-                            root, t_name, max_results=6, callers_only=False, mask_cache=impact_mask_cache
-                        )
-                        other_locs = [
-                            f"{c['path']}:{c['line']}"
-                            for c in ref_list
-                            if not (c["path"] == relative.as_posix() and any(s <= c["line"] <= e for s, e in line_ranges))
-                        ]
-                        if other_locs:
-                            impact_lines.append(
-                                f"{t_kind} modified for `{t_name}` -> usages/impls at: {', '.join(other_locs[:5])}. "
-                                f"Verify trait bounds and pattern matches across callers."
-                            )
-                if impact_lines:
-                    out_text += "\n[Impact notice: " + " | ".join(impact_lines) + "]"
-                changed_lines = []
-                for start, end in line_ranges:
-                    changed_lines.extend(range(start, max(start, end) + 1))
+                    rs_paths.append(entry["rel_posix"])
+                    if changed_lines:
+                        changed_map[entry["rel_posix"]] = changed_lines
+                if single_mode:
+                    chunk = committed["message"]
+                    if snippet:
+                        chunk += f"\n{snippet}"
+                    chunk += extra_notes
+                else:
+                    chunk = f"[{entry['rel_posix']}]:"
+                    if snippet:
+                        chunk += f"\n{snippet}"
+                    chunk += extra_notes
+                per_file_chunks.append(chunk)
+
+            if single_mode:
+                out_text = per_file_chunks[0]
+            else:
+                names = ", ".join(e["rel_posix"] for e in staged_entries)
+                out_text = f"Updated {len(staged_entries)} files atomically: {names}." + "".join(cargo_lock_notes)
+                out_text += "\n" + "\n".join(per_file_chunks)
+            if rs_paths:
                 out_text += _ckg_cross_file_impact_notice(
-                    root, state, relative.as_posix(), changed_lines=changed_lines or None
+                    root, state, rs_paths, changed_lines=changed_map or None
                 )
             return out_text
         except (OSError, UnicodeError, ValueError) as exc:
-            return f"Error editing {path}: {exc}" + state.record_edit_outcome(rel_key, False)
+            err_label = path or rel_key
+            return f"Error editing {err_label}: {exc}" + state.record_edit_outcome(rel_key, False)
 
     @tool
     @synchronized

@@ -51,7 +51,7 @@ benchmark_toolchain = _load_file("rust_environment", Path(__file__).with_name("r
 SYSTEM_PROMPT = """You are a software engineer resolving an issue in a Rust repository.
 Follow this workflow:
 1. Explore & Locate: Use `search_code` (use `summarize=True` for large matches, `exclude_tests=True`, or empty `query` with `file_glob`), `rust_symbols` (`callers=True`/`references=True`, checking `vis` and `enclosing`), `read_lines` (100-line File Viewer windows with line counts), and `cargo_workspace`. Keep initial exploration focused (~10-15 calls) before writing a regression test.
-2. Reproduce (Red phase): Use `write_regression_test` to create a temporary test at `tests/test_regression_<name>.rs` (or pass `target_src='src/...'` for an in-module `#[cfg(test)]` test when testing private/`pub(crate)` items). Set `run_now=True` to write and execute in one step. Confirm failure on the buggy code before editing. Never modify existing files under `tests/`, `benches/`, or `Cargo.lock`.
+2. Reproduce (Red phase): Use `write_regression_test` to create a temporary test at `tests/test_regression_<name>.rs` (or pass `target_src='src/...'` for an in-module `#[cfg(test)]` test when testing private/`pub(crate)` items). Set `run_now=True` to write and execute in one step. Confirm failure on the buggy code before editing. Never modify existing test/bench files (e.g., `tests/`, `test/`, `test_data/`, `benches/`, `test.rs`, `tests.rs`, `test_*.rs`, `*_test.rs`, `*_tests.rs`), pre-existing inline `#[cfg(test)]`/`mod tests` blocks in source files, or generated/lock files (e.g., `Cargo.lock`, `target/`, `.cargo/`, `*.rs.bk`, `*.snap`, `*.snap.new`).
 3. Implement Fix: Use `edit_file` (single hunk or `edits=[...]`, preserving unrelated code and doctest line offsets). Check callers with `rust_symbols(callers=True)` before changing signatures/traits. Use `checkpoint(action="save"/"restore")` before risky edits and `revert_file` to discard unwanted changes. If a `strategy_warning` or `Recovery notice` appears, re-read the file or restore a checkpoint instead of repeating failing edits.
 4. Verify (Green phase): Run `cargo_check` (uses automatic symbol lookup on `E0599`/`E0425`/`E0412`/`E0432`/`E0277`), then run each regression test with `cargo_test` (using `test_target` for `tests/`, or `lib=True`/`bin_target` + `test_filter` for `target_src`), then run relevant existing tests (`lib=True` + `test_filter`, or `doc=True` for public API/doc changes). Every regression test must execute >=1 test with 0 ignored. Do not weaken your fix to match outdated existing tests if the issue explicitly changes expected behavior.
 5. Submit: Call `generate_patch(submit=True)` (or pass `paths=[...]`) once verified. Temporary regression tests are excluded automatically and verified by post-strip `cargo check --tests`. Any further write invalidates prior verification. Watch budget notices and submit before API calls run out.
@@ -483,12 +483,17 @@ def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_ca
         state.close()
 
 
+API_PROFILE_PREFIXES = {"yj": "YJ", "ollama1": "OLLAMA_1", "ollama2": "OLLAMA_2"}
+
+
 def _resolve_api_settings(api=None, model_override=None):
     if model_override is not None and not model_override.strip():
         return None, None, None, "--model must not be empty"
     model_val = model_override.strip() if model_override is not None else None
     if api is not None:
-        prefix = api.upper()
+        prefix = API_PROFILE_PREFIXES.get(api.lower())
+        if prefix is None:
+            return None, None, None, f"--api must be one of {', '.join(API_PROFILE_PREFIXES)}"
         base_url = os.getenv(f"{prefix}_BASE_URL") or None
         api_key = os.getenv(f"{prefix}_API_KEY")
         model = model_val or os.getenv(f"{prefix}_MODEL")
@@ -504,7 +509,7 @@ def _resolve_api_settings(api=None, model_override=None):
     model = model_val or os.getenv("YJ_MODEL")
     if base_url and api_key and model:
         return model, api_key, base_url, None
-    return None, None, None, "set YJ_*/OLLAMA_* (or MODEL and API_KEY) in the project-root .env"
+    return None, None, None, "set YJ_*/OLLAMA_1_*/OLLAMA_2_* (or MODEL and API_KEY) in the project-root .env"
 
 
 def main():
@@ -513,7 +518,7 @@ def main():
     parser.add_argument("--instance-id", required=True)
     parser.add_argument("--issue-file", required=True, help="UTF-8 file containing the issue description")
     parser.add_argument("--output", required=True, help="Prediction JSONL file (appends one record)")
-    parser.add_argument("--api", type=str.lower, choices=("yj", "ollama"), help="API interface from .env to use (default: yj)")
+    parser.add_argument("--api", type=str.lower, choices=tuple(API_PROFILE_PREFIXES), help="API interface from .env to use (default: yj)")
     parser.add_argument("--model", help="Override the default model for the selected API interface")
     parser.add_argument("--api-limit", type=int, default=None, help="Override API_LIMIT from .env (default: 70)")
     parser.add_argument("--max-api-calls", type=int, default=None, help="Optional lower per-task limit for model HTTP calls, including retries")

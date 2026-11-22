@@ -197,6 +197,106 @@ def _trait_impl_surfaces_many(ckg: Any, symbols: list[str], limit: int = 10) -> 
     return out
 
 
+def _enum_match_consumers(
+    ckg: Any,
+    files: list[dict[str, Any]],
+    exclude_paths: set[str],
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Find cross-file `match` sites consuming edited enums or enums in edited function signatures."""
+    try:
+        all_files = ckg._all_parsed(exclude_tests=True)
+    except Exception:
+        return []
+
+    enum_defs: dict[str, list[tuple[str, set[str]]]] = {}
+    fn_sigs: dict[tuple[str, int, str], str] = {}
+    for parsed in all_files:
+        for item in parsed.items:
+            if item.get("is_test"):
+                continue
+            kind = item.get("kind")
+            name = str(item.get("name") or "").removeprefix("r#")
+            if not name:
+                continue
+            if kind == "enum":
+                enum_defs.setdefault(name, []).append(
+                    (parsed.rel_path, {str(v) for v in (item.get("variants") or ()) if v})
+                )
+            elif kind == "fn":
+                fn_sigs[(parsed.rel_path, int(item.get("line") or 0), name)] = str(item.get("context") or "")
+
+    if not enum_defs:
+        return []
+
+    target_enums: dict[str, tuple[str, set[str]]] = {}
+    for entry in files:
+        rel = entry.get("path", "")
+        for sym in entry.get("symbols", ()):
+            sname = str(sym.get("name") or "").removeprefix("r#")
+            skind = sym.get("kind")
+            if skind == "enum" and sname in enum_defs:
+                cands = enum_defs[sname]
+                chosen = next((c for c in cands if c[0] == rel), cands[0])
+                target_enums[sname] = chosen
+            elif skind == "fn":
+                sig = fn_sigs.get((rel, int(sym.get("line") or 0), sname), "")
+                if sig:
+                    for tok in _IDENT_RE.findall(sig):
+                        if tok in enum_defs and tok not in target_enums:
+                            cands = enum_defs[tok]
+                            chosen = next((c for c in cands if c[0] == rel), cands[0])
+                            target_enums[tok] = chosen
+
+    if not target_enums:
+        return []
+
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, int, str]] = set()
+    for parsed in all_files:
+        if parsed.rel_path in exclude_paths:
+            continue
+        for ms in getattr(parsed, "match_sites", ()):
+            if ms.get("is_test"):
+                continue
+            pat_types = set(ms.get("pattern_types") or ())
+            pat_idents = set(ms.get("pattern_idents") or ())
+            fn_types = set(ms.get("fn_type_refs") or ())
+            scrut = set(ms.get("scrutinee_tokens") or ())
+            for ename, (prod_path, evariants) in target_enums.items():
+                var_hits = evariants & pat_idents
+                matched = (
+                    (ename in pat_types)
+                    or (len(var_hits) >= 2)
+                    or (
+                        len(var_hits) >= 1
+                        and (ename in fn_types or any(ename.lower() in s.lower() for s in scrut))
+                    )
+                )
+                if not matched:
+                    continue
+                ln = int(ms["wildcard_line"] if (ms.get("has_wildcard") and ms.get("wildcard_line")) else ms.get("line") or 0)
+                key = (parsed.rel_path, ln, ename)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append({
+                    "path": parsed.rel_path,
+                    "line": ln,
+                    "caller": ms.get("fn_name") or "",
+                    "enclosing": "",
+                    "call": f"match {ename}",
+                    "kind": "enum_match",
+                    "wildcard_match": bool(ms.get("has_wildcard")),
+                    "producer_symbol": ename,
+                    "producer_path": prod_path,
+                })
+                if len(out) >= limit:
+                    return out
+    out.sort(key=lambda c: (0 if c.get("wildcard_match") else 1, c.get("path", ""), int(c.get("line") or 0)))
+    return out
+
+
 def build_impact_surface(
     ckg: Any,
     changed_paths: list[str],
@@ -224,6 +324,12 @@ def build_impact_surface(
             "symbols": top,
             "symbol_count": len(symbols),
         })
+    sym_def_path = {
+        sym.get("name", ""): entry.get("path", "")
+        for entry in files
+        for sym in entry.get("symbols", [])
+        if sym.get("name")
+    }
     names = [
         sym.get("name", "")
         for entry in files
@@ -232,8 +338,9 @@ def build_impact_surface(
     ]
     if names:
         for consumer in _consumer_symbols(ckg, names, exclude_paths=set(rels), limit=max_consumers):
-            consumer["producer_symbol"] = consumer.get("call", "").split("::")[-1]
-            consumer["producer_path"] = consumer.get("path", "")
+            base = consumer.get("call", "").split("::")[-1]
+            consumer["producer_symbol"] = base
+            consumer["producer_path"] = sym_def_path.get(base, consumer.get("path", ""))
             consumers.append(consumer)
         for impl in _trait_impl_surfaces_many(ckg, names):
             impl["producer_symbol"] = next(
@@ -241,6 +348,7 @@ def build_impact_surface(
                 "",
             )
             impls.append(impl)
+    consumers.extend(_enum_match_consumers(ckg, files, exclude_paths=set(rels), limit=max_consumers))
     seen_c: set[tuple[str, int, str]] = set()
     unique_consumers = []
     for item in consumers:
@@ -249,6 +357,9 @@ def build_impact_surface(
             continue
         seen_c.add(key)
         unique_consumers.append(item)
+    unique_consumers.sort(
+        key=lambda c: (0 if c.get("wildcard_match") else 1, 0 if c.get("kind") == "enum_match" else 1)
+    )
     seen_i: set[tuple[str, int, str]] = set()
     unique_impls = []
     for item in impls:
@@ -283,10 +394,20 @@ def format_impact_surface(surface: dict[str, Any], *, max_chars: int = 4000) -> 
     if consumers:
         lines.append("Consumers that may need synchronized updates:")
         for item in consumers[:12]:
-            lines.append(
-                f"  * {item.get('path')}:{item.get('line')} {item.get('caller')}() "
-                f"calls {item.get('producer_symbol')} (producer {item.get('producer_path')})"
-            )
+            if item.get("kind") == "enum_match":
+                hazard = (
+                    " [WILDCARD '_' hazard — verify new/modified variants do not silently fall into '_']"
+                    if item.get("wildcard_match") else ""
+                )
+                lines.append(
+                    f"  * {item.get('path')}:{item.get('line')} {item.get('caller')}() "
+                    f"matches enum {item.get('producer_symbol')}{hazard} (producer {item.get('producer_path')})"
+                )
+            else:
+                lines.append(
+                    f"  * {item.get('path')}:{item.get('line')} {item.get('caller')}() "
+                    f"calls {item.get('producer_symbol')} (producer {item.get('producer_path')})"
+                )
     impls = surface.get("trait_impls") or []
     if impls:
         lines.append("Trait/impl or match-arm sites referencing modified symbols:")

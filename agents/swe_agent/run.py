@@ -113,12 +113,16 @@ class ScriptArguments(FlattenedAccess, FrozenSerializable):
     print_config: bool = True
     # API interface from .env to use (default: yj)
     api: str | None = None
+    # Override the default model for the selected API interface
+    model: str | None = None
     # Override API_LIMIT from .env (default: 70)
     api_limit: int | None = None
 
     def __post_init__(self):
-        if self.api is not None and self.api.strip().lower() not in ("yj", "ollama"):
-            raise ValueError("--api must be one of yj, ollama")
+        if self.api is not None and self.api.strip().lower() not in ("yj", "ollama1", "ollama2"):
+            raise ValueError("--api must be one of yj, ollama1, ollama2")
+        if self.model is not None and not self.model.strip():
+            raise ValueError("--model must not be empty")
         if self.api_limit is not None and self.api_limit < 1:
             raise ValueError("--api-limit must be a positive integer")
 
@@ -323,7 +327,7 @@ class Main:
         if args.print_config:
             logger.info(f"📙 Arguments: {args.dumps_yaml()}")
         self.args = args
-        resolve_api_env(api=args.api, api_limit=args.api_limit)
+        resolve_api_env(api=args.api, api_limit=args.api_limit, model=args.model)
         self.env = SWEEnv(args.environment)
         self.agent = Agent("primary", args.agent)
         self.traj_dir = Path("trajectories") / Path(getuser()) / args.run_name

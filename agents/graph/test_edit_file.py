@@ -65,3 +65,29 @@ def test_edit_supports_multi_hunk_edits_and_crlf_matching(workspace):
     assert "Updated" in batch_res and "1: fn a() { 100; }" in batch_res and "2: fn b() { 200; }" in batch_res
     assert (state.root / "lib.rs").read_bytes() == b"fn a() { 100; }\r\nfn b() { 200; }\r\n"
     assert "Error" in edit.invoke({"path": "lib.rs", "old_text": "a", "new_text": "b", "edits": [{"old_text": "a", "new_text": "b"}]})
+
+
+def test_edit_file_cross_file_atomic_commit_and_rollback(workspace):
+    _, tools, state = workspace
+    edit = tools["edit_file"]
+    tools["write_file"].invoke({"path": "consumer.rs", "content": "fn use_it() { 1; }\n"})
+    # Failed second item must leave the first file completely unchanged
+    err = edit.invoke({
+        "edits": [
+            {"path": "lib.rs", "old_text": "fn a() { 1; }", "new_text": "fn a() { 9; }"},
+            {"path": "consumer.rs", "old_text": "MISSING", "new_text": "2;"},
+        ]
+    })
+    assert "Error editing" in err
+    assert (state.root / "lib.rs").read_bytes() == b"fn a() { 1; }\r\nfn b() { 1; }\r\n"
+
+    # Valid cross-file edit updates both files atomically
+    ok = edit.invoke({
+        "edits": [
+            {"path": "lib.rs", "old_text": "fn a() { 1; }", "new_text": "fn a() { 9; }"},
+            {"path": "consumer.rs", "old_text": "1;", "new_text": "9;"},
+        ]
+    })
+    assert "Updated 2 files atomically: lib.rs, consumer.rs." in ok
+    assert (state.root / "lib.rs").read_bytes() == b"fn a() { 9; }\r\nfn b() { 1; }\r\n"
+    assert (state.root / "consumer.rs").read_text(encoding="utf-8") == "fn use_it() { 9; }\n"

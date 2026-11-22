@@ -15,6 +15,22 @@ from pathlib import Path
 from langchain_core.tools import tool
 
 
+def _load_constraints():
+    path = Path(__file__).resolve().parents[1] / "shared" / "file_constraints.py"
+    spec = importlib.util.spec_from_file_location("shared_file_constraints", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_CONSTRAINTS = _load_constraints()
+inline_test_line_ranges = _CONSTRAINTS.inline_test_line_ranges
+touched_line_hits_inline_tests = _CONSTRAINTS.touched_line_hits_inline_tests
+_strip_in_module_tests = _CONSTRAINTS.strip_in_module_tests
+_capture_file_entry = _CONSTRAINTS.capture_file_entry
+_restore_file_entry = _CONSTRAINTS.restore_file_entry
+
+
 def _manifest_has_targets(manifest_file: Path) -> bool:
     if not manifest_file.is_file():
         return False
@@ -43,148 +59,18 @@ def _append_cargo_feature_flags(command: list[str], config: dict | None = None) 
         command.append(f"--target={config['target']}")
 
 
-def inline_test_line_ranges(orig_code: str) -> list[tuple[int, int]]:
-    """Return 1-based (start, end) line ranges of #[cfg(test)] or mod tests blocks in orig_code."""
-    lines = orig_code.splitlines()
-    ranges: list[tuple[int, int]] = []
-    i = 0
-    n = len(lines)
-    while i < n:
-        stripped = lines[i].strip()
-        is_cfg_test = stripped.startswith("#[cfg(test)]")
-        is_mod_tests = bool(re.match(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+(?:tests?|[a-z0-9_]*_tests)\b", stripped))
-        if is_cfg_test or is_mod_tests:
-            start_ln = i + 1
-            depth = 0
-            opened = False
-            j = i
-            while j < n:
-                ln_txt = lines[j]
-                if "{" in ln_txt:
-                    depth += ln_txt.count("{")
-                    opened = True
-                if "}" in ln_txt:
-                    depth -= ln_txt.count("}")
-                if opened and depth <= 0:
-                    ranges.append((start_ln, j + 1))
-                    i = j
-                    break
-                if not opened and ";" in ln_txt and j > i:
-                    break
-                j += 1
-            else:
-                if opened:
-                    ranges.append((start_ln, n))
-        i += 1
-    return ranges
-
-
-def touched_line_hits_inline_tests(touched: tuple[tuple[str, int], ...], ranges: list[tuple[int, int]]) -> bool:
-    """Return True when a hunk's real edits touch an inline #[cfg(test)]/mod tests region."""
-    for kind, number in touched:
-        for start, end in ranges:
-            if kind == "line":
-                if start <= number <= end:
-                    return True
-            elif start <= number <= end - 1:
-                return True
-    return False
-
-
-def _is_non_test_rs_path(path_str: str) -> bool:
-    norm = path_str.replace("\\", "/").lower()
-    if not norm.endswith(".rs"):
-        return False
-    if norm.startswith(("tests/", "benches/", "examples/")):
-        return False
-    if "/tests/" in norm or "/benches/" in norm or "/examples/" in norm:
-        return False
-    return not norm.endswith(("_test.rs", "tests.rs"))
-
-
 def _edited_inline_test_warning(orig_code: str, updated_code: str, path_str: str) -> str:
-    """Warn immediately when an edit touches a pre-existing inline #[cfg(test)]/mod tests region."""
-    if not _is_non_test_rs_path(path_str):
-        return ""
-    ranges = inline_test_line_ranges(orig_code)
-    if not ranges:
-        return ""
-    import difflib
-    clean_updated = _strip_in_module_tests(updated_code)
-    touched: list[tuple[str, int]] = []
-    matcher = difflib.SequenceMatcher(None, orig_code.splitlines(), clean_updated.splitlines(), autojunk=False)
-    for tag, i1, i2, _j1, _j2 in matcher.get_opcodes():
-        if tag == "equal":
-            continue
-        if tag == "insert":
-            touched.append(("gap", i1))
-        else:
-            for ln in range(i1 + 1, i2 + 1):
-                touched.append(("line", ln))
-    if touched and touched_line_hits_inline_tests(tuple(touched), ranges):
-        span_str = ", ".join(f"{s}-{e}" for s, e in ranges[:3])
-        return (
-            f"\n[Inline-Test Isolation Warning in {path_str}]: edit touches pre-existing #[cfg(test)]/mod tests lines ({span_str}). "
-            "Patch submission blocks edits to pre-existing inline tests; leave existing inline tests untouched "
-            "and put regression tests in write_regression_test."
-        )
-    return ""
+    """Return an error/warning string when an edit touches a pre-existing inline #[cfg(test)]/mod tests region."""
+    return _CONSTRAINTS.inline_test_edit_error(orig_code, updated_code, path_str, regression_hint=True)
 
 
 def _detect_inline_test_patch_conflicts(patch_text: str, originals: dict) -> list[str]:
     """Flag hunks in production .rs files that overlap pre-existing inline #[cfg(test)]/mod tests regions."""
-    if not patch_text:
-        return []
-    findings: list[str] = []
-    current = ""
-    old_path = ""
-    old_line = 0
-    touched: list[tuple[str, int]] = []
-    has_change = False
+    def _read_orig(rel: Path) -> bytes | None:
+        orig = originals.get(rel)
+        return orig[0] if orig and orig[0] is not None else None
 
-    def _flush():
-        if not current or not has_change or not touched or not _is_non_test_rs_path(current):
-            return
-        orig = originals.get(Path(current))
-        if not orig or orig[0] is None:
-            return
-        ranges = inline_test_line_ranges(orig[0].decode("utf-8", errors="replace"))
-        if ranges and touched_line_hits_inline_tests(tuple(touched), ranges):
-            tag = f"{current}: hunk overlaps a pre-existing inline #[cfg(test)]/mod tests region"
-            if tag not in findings:
-                findings.append(tag)
-
-    for line in patch_text.splitlines():
-        if line.startswith("--- "):
-            old_path = line[4:].split("\t", 1)[0].strip()
-        elif line.startswith("+++ "):
-            _flush()
-            touched = []
-            has_change = False
-            new_path = line[4:].split("\t", 1)[0].strip()
-            raw = new_path if new_path != "/dev/null" else old_path
-            if raw.startswith(("a/", "b/")):
-                raw = raw[2:]
-            current = raw
-        elif line.startswith("@@ "):
-            _flush()
-            touched = []
-            has_change = False
-            m = re.match(r"^@@ -(\d+)(?:,(\d+))? \+", line)
-            old_line = int(m.group(1)) if m else 0
-        elif line.startswith("-") and not line.startswith("---"):
-            has_change = True
-            touched.append(("line", old_line))
-            old_line += 1
-        elif line.startswith("+") and not line.startswith("+++"):
-            has_change = True
-            gap = old_line - 1
-            if ("gap", gap) not in touched:
-                touched.append(("gap", gap))
-        elif line.startswith(" "):
-            old_line += 1
-    _flush()
-    return findings[:6]
+    return _CONSTRAINTS.detect_inline_test_patch_conflicts(patch_text, _read_orig)
 
 
 def _format_line_window(text: str, center_line: int, radius: int = 3) -> str:
@@ -364,12 +250,6 @@ def _check_rust_syntax(path_str: str, content: str, original_content: str | None
                 scope_stack.pop()
 
 
-def _strip_in_module_tests(text: str) -> str:
-    """Strip temporary in-module regression test blocks from Rust source code."""
-    pattern = r"(?ms)\r?\n// __TEST_REGRESSION_START: [^\n]+\r?\n.*?// __TEST_REGRESSION_END: [^\n]+(?:\r?\n)?"
-    return re.sub(pattern, "", text)
-
-
 def _extract_in_module_test_block(text: str) -> str:
     """Return the normalized temporary in-module regression block(s) embedded in text."""
     pattern = r"(?ms)// __TEST_REGRESSION_START: [^\n]+\r?\n.*?// __TEST_REGRESSION_END: [^\n]+"
@@ -405,35 +285,6 @@ def _detect_doctest_line_shift(old_text: str, new_text: str, path_str: str) -> s
             "Avoid unnecessary line additions/deletions above existing doctests unless required.]"
         )
     return ""
-
-
-def _capture_file_entry(fpath: Path) -> tuple[bytes, int, int] | None:
-    if not fpath.is_file():
-        return None
-    st = fpath.stat()
-    return (fpath.read_bytes(), st.st_mode, st.st_mtime_ns)
-
-
-def _restore_file_entry(fpath: Path, data, preserve_mtime: bool = False) -> None:
-    if data is None:
-        if fpath.is_file() or fpath.is_symlink():
-            fpath.unlink()
-        return
-    raw_bytes = data[0]
-    mode = data[1]
-    mtime_ns = data[2] if (preserve_mtime and len(data) > 2) else None
-    fpath.parent.mkdir(parents=True, exist_ok=True)
-    if isinstance(raw_bytes, str):
-        fpath.write_text(raw_bytes, encoding="utf-8")
-    else:
-        fpath.write_bytes(raw_bytes)
-    fpath.chmod(mode)
-    if mtime_ns is not None:
-        try:
-            st = fpath.stat()
-            os.utime(fpath, ns=(st.st_atime_ns, mtime_ns))
-        except OSError:
-            pass
 
 
 def _resolve_crate_test_target(manifest_file: Path) -> tuple[str, str | None]:
@@ -1655,13 +1506,26 @@ class PatchState:
             for reg_rel, data in backup.items():
                 _restore_file_entry(root / reg_rel, data, preserve_mtime=True)
 
+    def _submittable_paths(self) -> list[Path]:
+        candidates = [
+            path for path in self.changed_paths()
+            if path not in self.regression_tests and not _CONSTRAINTS.is_prohibited_path(path.as_posix())
+        ]
+        if not candidates:
+            return []
+        conflicts = _detect_inline_test_patch_conflicts(self.build_patch(candidates), self.originals)
+        if conflicts:
+            bad = {Path(msg.split(": ", 1)[0]) for msg in conflicts}
+            candidates = [path for path in candidates if path not in bad]
+        return candidates
+
     def auto_submit_verified_patch(self, allow_snapshot_fallback: bool = True, allow_unverified_fallback: bool = False) -> str:
         with self._lock:
             if self.patch:
                 return self.patch
 
             def _try_current():
-                selected = [path for path in self.changed_paths() if path not in self.regression_tests]
+                selected = self._submittable_paths()
                 targets = {(m, name) for m, name, _, _ in self._regression_targets()}
                 if selected and ((targets and targets <= self._passed_regressions) or self._env_lockfile_blocked):
                     if not self._env_lockfile_blocked and self.require_reproduction and not self.reproduced_cleanly():
@@ -1706,7 +1570,7 @@ class PatchState:
                         self._restore_snapshot(cur_snap)
 
             if allow_unverified_fallback:
-                selected = [path for path in self.changed_paths() if path not in self.regression_tests]
+                selected = self._submittable_paths()
                 has_test_attempt = bool(
                     self.regression_tests
                     or self.in_module_regressions
@@ -1717,7 +1581,7 @@ class PatchState:
                     cur_snap = self._capture_snapshot()
                     try:
                         self._restore_snapshot(self._last_compiling_snapshot)
-                        snap_selected = [p for p in self.changed_paths() if p not in self.regression_tests]
+                        snap_selected = self._submittable_paths()
                         if snap_selected:
                             if self.post_strip_check and shutil.which("cargo"):
                                 self.run_post_strip_check(snap_selected)
@@ -1740,7 +1604,7 @@ class PatchState:
                             cur_snap = self._capture_snapshot()
                             try:
                                 self._restore_snapshot(self._last_compiling_snapshot)
-                                snap_selected = [p for p in self.changed_paths() if p not in self.regression_tests]
+                                snap_selected = self._submittable_paths()
                                 if snap_selected:
                                     self.run_post_strip_check(snap_selected)
                                     self.patch = self.build_patch(snap_selected)
@@ -2041,15 +1905,9 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             relative = target.relative_to(root)
             if relative in state.regression_tests:
                 raise ValueError("Use write_regression_test to modify temporary regression tests")
-            if relative.name == "Cargo.lock":
-                raise ValueError("Modifying Cargo.lock is prohibited to preserve offline dependency resolution.")
-            forbidden_dirs = [part for part in relative.parts[:-1] if part in ("tests", "benches")]
-            if forbidden_dirs:
-                raise ValueError(
-                    f"Editing or creating files in {forbidden_dirs[0]}/ is prohibited to avoid benchmark "
-                    "evaluation conflicts. Use write_regression_test to create temporary tests at "
-                    "tests/test_regression_<name>.rs, or modify production code in src/."
-                )
+            reason = _CONSTRAINTS.prohibited_write_reason(relative.as_posix(), allow_regression_hint=True)
+            if reason:
+                raise ValueError(reason)
             if not relative.parts or (content is not None and not isinstance(content, str)):
                 raise ValueError("Provide a file path and string or null content")
             if target.exists() and not target.is_file():
@@ -2081,6 +1939,24 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                             )
             if content is not None:
                 _check_rust_syntax(relative.as_posix(), content, original_content=original_text)
+            if relative.suffix == ".rs" and relative not in state.regression_tests:
+                if relative in state.originals:
+                    orig_entry = state.originals[relative]
+                    orig_for_inline = (
+                        orig_entry[0].decode("utf-8", errors="replace")
+                        if orig_entry and orig_entry[0] is not None
+                        else ""
+                    )
+                else:
+                    orig_for_inline = (
+                        _strip_in_module_tests(original_text)
+                        if original_text is not None and relative in state.in_module_regressions
+                        else (original_text or "")
+                    )
+                if orig_for_inline:
+                    inline_block_msg = _edited_inline_test_warning(orig_for_inline, content, relative.as_posix())
+                    if inline_block_msg:
+                        raise ValueError(inline_block_msg)
             if relative not in state.originals:
                 state.originals[relative] = _capture_file_entry(target)
             if relative in state.in_module_regressions and (content is None or "// __TEST_REGRESSION_START:" not in content):
@@ -2143,9 +2019,8 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             if target_src and target_src.strip():
                 target = resolve_path(target_src.strip())
                 relative = target.relative_to(root)
-                forbidden_dirs = [part for part in relative.parts[:-1] if part in ("tests", "benches")]
-                if forbidden_dirs or target.suffix != ".rs" or not target.is_file():
-                    raise ValueError("target_src must be an existing .rs source file outside tests/ and benches/")
+                if _CONSTRAINTS.is_prohibited_path(relative.as_posix()) or target.suffix != ".rs" or not target.is_file():
+                    raise ValueError("target_src must be an existing non-test .rs source file")
                 clean_stem = re.sub(r"[^A-Za-z0-9_]+", "_", Path(path).stem).strip("_") or "case"
                 mod_name = clean_stem if clean_stem.startswith("__test_regression_") else f"__test_regression_{clean_stem}"
                 if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", mod_name):
@@ -2287,9 +2162,6 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             snippet = _format_edit_snippet(updated, line_ranges, context=6)
             out_text = f"{write_result}\n{snippet}" if snippet else write_result
             if target.suffix == ".rs" and relative not in state.regression_tests:
-                inline_warn = _edited_inline_test_warning(content, updated, rel_key)
-                if inline_warn:
-                    out_text += inline_warn
                 shift_notice = _detect_doctest_line_shift(content, updated, rel_key)
                 if shift_notice:
                     out_text += shift_notice
@@ -2395,7 +2267,10 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                 return ("After the last write, pass each temporary regression test with cargo_test "
                         f"with at least one test executed.{detail}")
             if paths is None and submit:
-                source_candidates = [p.as_posix() for p in changed if p not in state.regression_tests]
+                source_candidates = [
+                    p.as_posix() for p in changed
+                    if p not in state.regression_tests and not _CONSTRAINTS.is_prohibited_path(p.as_posix())
+                ]
                 if not source_candidates:
                     return "No changes to submit."
                 paths = source_candidates
@@ -2408,7 +2283,10 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                 unrepro = [name for manifest, name in targets if (manifest, name) not in state._reproduced_regressions]
                 if unrepro:
                     repro_notice = f"\nNotice: The following temporary regression test(s) have not been confirmed failing before repair: {', '.join(unrepro)}.\n"
-                source_candidates = [p.as_posix() for p in changed if p not in state.regression_tests]
+                source_candidates = [
+                    p.as_posix() for p in changed
+                    if p not in state.regression_tests and not _CONSTRAINTS.is_prohibited_path(p.as_posix())
+                ]
                 test_compile_warn = ""
                 if source_candidates:
                     affected_manifests = set()
@@ -2435,11 +2313,17 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                 relative = resolve_path(path).relative_to(root)
                 if relative in state.regression_tests:
                     raise ValueError(f"Temporary regression test must not be submitted: {path}")
+                reason = _CONSTRAINTS.prohibited_write_reason(relative.as_posix(), allow_regression_hint=True)
+                if reason:
+                    raise ValueError(reason)
                 if relative not in changed:
                     raise ValueError(f"Not a changed file: {path}")
                 if relative not in selected:
                     selected.append(relative)
-            omitted = set(changed) - set(selected) - state.regression_tests
+            omitted = {
+                p for p in changed
+                if p not in selected and p not in state.regression_tests and not _CONSTRAINTS.is_prohibited_path(p.as_posix())
+            }
             if omitted:
                 names = ", ".join(sorted(path.as_posix() for path in omitted))
                 raise ValueError(f"Include all other changed files or revert them and rerun tests: {names}")

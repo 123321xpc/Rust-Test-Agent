@@ -1,0 +1,1497 @@
+{
+ "semantic_scholar": [],
+ "open_alex": [
+  {
+   "title": "Multiple fault localization of software programs: A systematic literature review",
+   "authors": [
+    "Abubakar Zakari",
+    "Sai Peck Lee",
+    "Rui Abreu",
+    "Babiker Hussien Ahmed",
+    "Rasheed Abubakar Rasheed"
+   ],
+   "year": 2020,
+   "abstract": "",
+   "url": "https://doi.org/10.1016/j.infsof.2020.106312",
+   "venue": "Information and Software Technology",
+   "citation_count": 99,
+   "publication_date": "2020-03-25",
+   "source": "open_alex",
+   "doi": "10.1016/j.infsof.2020.106312",
+   "arxiv_id": null
+  },
+  {
+   "title": "Deep Transfer Bug Localization",
+   "authors": [
+    "Xuan Huo",
+    "Ferdian Thung",
+    "Ming Li",
+    "David Lo",
+    "Shuting Shi"
+   ],
+   "year": 2019,
+   "abstract": "Many projects often receive more bug reports than what they can handle. To help debug and close bug reports, a number of bug localization techniques have been proposed. These techniques analyze a bug report and return a ranked list of potentially buggy source code files. Recent development on bug localization has resulted in the construction of effective supervised approaches that use historical data of manually localized bugs to boost performance. Unfortunately, as highlighted by Zimmermann et al., sufficient bug data is often unavailable for many projects and companies. This raises the need for cross-project bug localization - the use of data from a project to help locate bugs in another project. To fill this need, we propose a deep transfer learning approach for cross-project bug localization. Our proposed approach named TRANP-CNN extracts transferable semantic features from source project and fully exploits labeled data from target project for effective cross-project bug localization. We have evaluated TRANP-CNN on curated high-quality bug datasets and our experimental results show that TRANP-CNN can locate buggy files correctly at top 1, top 5, and top 10 positions for 29.9, 51.7, 61.3 percent of the bugs respectively, which significantly outperform state-of-the-art bug localization solution based on deep learning and several other advanced alternative solutions considering various standard evaluation metrics.",
+   "url": "https://doi.org/10.1109/tse.2019.2920771",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 95,
+   "publication_date": "2019-06-14",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2019.2920771",
+   "arxiv_id": null
+  },
+  {
+   "title": "FineLocator: A novel approach to method-level fine-grained bug localization by query expansion",
+   "authors": [
+    "Wen Zhang",
+    "Ziqiang Li",
+    "Qing Wang",
+    "Juan Li"
+   ],
+   "year": 2019,
+   "abstract": "",
+   "url": "https://doi.org/10.1016/j.infsof.2019.03.001",
+   "venue": "Information and Software Technology",
+   "citation_count": 72,
+   "publication_date": "2019-03-02",
+   "source": "open_alex",
+   "doi": "10.1016/j.infsof.2019.03.001",
+   "arxiv_id": null
+  },
+  {
+   "title": "Simultaneous Localization of Software Faults Based on Complex Network Theory",
+   "authors": [
+    "Abubakar Zakari",
+    "Sai Peck Lee",
+    "Chun Yong Chong"
+   ],
+   "year": 2018,
+   "abstract": "Effective debugging is necessary for producing high quality and reliable software. Fault localization plays a vital role in the debugging process. However, fault localization is the most tedious and expensive activity in program debugging, as such, effective fault localization techniques that can identify the exact location of faults is eminent. Despite various fault localization techniques proposed, their application in multiple-fault programs is limited. The presence of multiple faults in a program reduces the efficacy of the existing fault localization techniques to locate faults effectively due to fault interference. Moreover, most of these techniques are unable to localize faults simultaneously. This has led researchers to adopt alternative approaches, such as one-fault-at-a-time debugging and parallel debugging. In this paper, we propose a novel fault localization technique based on complex network theory (FLCN) to improve localization effectiveness in programs with single-fault and multiple-fault and to aid developers to localize multiple faults simultaneously in a single diagnosis rank list. The proposed technique ranks faulty statements based on their behavioral abnormalities and distance between faulty statements in both passed and failed test executions. Two graph-based centrality measures are adopted for fault diagnosis, namely, degree centrality and closeness centrality and a new ranking formula is proposed. FLCN is evaluated across 14 subjects with both single-fault and multiple-fault programs. Our experimental results show that FLCN is more effective at locating faults when compared with existing state-of-the-art fault localization techniques with improvement of fault localization effectiveness in both single-fault and multiple-fault programs.",
+   "url": "https://doi.org/10.1109/access.2018.2829541",
+   "venue": "IEEE Access",
+   "citation_count": 50,
+   "publication_date": "2018-01-01",
+   "source": "open_alex",
+   "doi": "10.1109/access.2018.2829541",
+   "arxiv_id": null
+  },
+  {
+   "title": "Scaffle: bug localization on millions of files",
+   "authors": [
+    "Michael Pradel",
+    "Vijayaraghavan Murali",
+    "Rebecca Qian",
+    "Mateusz Machalica",
+    "Erik Meijer",
+    "Satish Chandra"
+   ],
+   "year": 2020,
+   "abstract": "Despite all efforts to avoid bugs, software sometimes crashes in the field, leaving crash traces as the only information to localize the problem. Prior approaches on localizing where to fix the root cause of a crash do not scale well to ultra-large scale, heterogeneous code bases that contain millions of code files written in multiple programming languages. This paper presents Scaffle, the first scalable bug localization technique, which is based on the key insight to divide the problem into two easier sub-problems. First, a trained machine learning model predicts which lines of a raw crash trace are most informative for localizing the bug. Then, these lines are fed to an information retrieval-based search engine to retrieve file paths in the code base, predicting which file to change to address the crash. The approach does not make any assumptions about the format of a crash trace or the language that produces it. We evaluate Scaffle with tens of thousands of crash traces produced by a large-scale industrial code base at Facebook that contains millions of possible bug locations and that powers tools used by billions of people. The results show that the approach correctly predicts the file to fix for 40% to 60% (50% to 70%) of all crash traces within the top-1 (top-5) predictions. Moreover, Scaffle improves over several baseline approaches, including an existing classification-based approach, a scalable variant of existing information retrieval-based approaches, and a set of hand-tuned, industrially deployed heuristics.",
+   "url": "https://doi.org/10.1145/3395363.3397356",
+   "venue": "ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA)",
+   "citation_count": 46,
+   "publication_date": "2020-07-18",
+   "source": "open_alex",
+   "doi": "10.1145/3395363.3397356",
+   "arxiv_id": null
+  },
+  {
+   "title": "Localizing multiple software faults based on evolution algorithm",
+   "authors": [
+    "Yan Zheng",
+    "Zan Wang",
+    "Xiangyu Fan",
+    "Xiang Chen",
+    "Zijiang Yang"
+   ],
+   "year": 2018,
+   "abstract": "",
+   "url": "https://doi.org/10.1016/j.jss.2018.02.001",
+   "venue": "Journal of Systems and Software",
+   "citation_count": 46,
+   "publication_date": "2018-02-06",
+   "source": "open_alex",
+   "doi": "10.1016/j.jss.2018.02.001",
+   "arxiv_id": null
+  },
+  {
+   "title": "Network-Clustered Multi-Modal Bug Localization",
+   "authors": [
+    "Thong Hoang",
+    "Richard J. Oentaryo",
+    "Tien-Duy B. Le",
+    "David Lo"
+   ],
+   "year": 2018,
+   "abstract": "Developers often spend much effort and resources to debug a program. To help the developers debug, numerous information retrieval (IR)-based and spectrum-based bug localization techniques have been devised. IR-based techniques process textual information in bug reports, while spectrum-based techniques process program spectra (i.e., a record of which program elements are executed for each test case). While both techniques ultimately generate a ranked list of program elements that likely contain a bug, they only consider one source of information-either bug reports or program spectra-which is not optimal. In light of this deficiency, this paper presents a new approach dubbed Network-clustered Multi-modal Bug Localization (NetML), which utilizes multi-modal information from both bug reports and program spectra to localize bugs. NetML facilitates an effective bug localization by carrying out a joint optimization of bug localization error and clustering of both bug reports and program elements (i.e., methods). The clustering is achieved through the incorporation of network Lasso regularization, which incentivizes the model parameters of similar bug reports and similar program elements to be close together. To estimate the model parameters of both bug reports and methods, NetML employs an adaptive learning procedure based on Newton method that updates the parameters on a per-feature basis. Extensive experiments on 355 real bugs from seven software systems have been conducted to benchmark NetML against various state-of-the-art localization methods. The results show that NetML surpasses the best-performing baseline by 31.82, 22.35, 19.72, and 19.24 percent, in terms of the number of bugs successfully localized when a developer inspects the top 1, 5, and 10 methods and Mean Average Precision (MAP), respectively.",
+   "url": "https://doi.org/10.1109/tse.2018.2810892",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 46,
+   "publication_date": "2018-03-02",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2018.2810892",
+   "arxiv_id": null
+  },
+  {
+   "title": "Spectrum-based multi-fault localization using Chaotic Genetic Algorithm",
+   "authors": [
+    "Debolina Ghosh",
+    "Jagannath Singh"
+   ],
+   "year": 2021,
+   "abstract": "",
+   "url": "https://doi.org/10.1016/j.infsof.2021.106512",
+   "venue": "Information and Software Technology",
+   "citation_count": 56,
+   "publication_date": "2021-01-14",
+   "source": "open_alex",
+   "doi": "10.1016/j.infsof.2021.106512",
+   "arxiv_id": null
+  },
+  {
+   "title": "A more accurate bug localization technique for bugs with multiple buggy code files",
+   "authors": [
+    "Hui Yu Xu",
+    "Zhaodan Wang",
+    "Weiqin Zou"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1016/j.infsof.2025.107675",
+   "venue": "Information and Software Technology",
+   "citation_count": 1,
+   "publication_date": "2025-01-31",
+   "source": "open_alex",
+   "doi": "10.1016/j.infsof.2025.107675",
+   "arxiv_id": null
+  },
+  {
+   "title": "Laprob: A Label propagation-Based software bug localization method",
+   "authors": [
+    "Zhengliang Li",
+    "Zhiwei Jiang",
+    "Xiang Chen",
+    "Kaibo Cao",
+    "Qing Gu"
+   ],
+   "year": 2020,
+   "abstract": "",
+   "url": "https://doi.org/10.1016/j.infsof.2020.106410",
+   "venue": "Information and Software Technology",
+   "citation_count": 26,
+   "publication_date": "2020-10-09",
+   "source": "open_alex",
+   "doi": "10.1016/j.infsof.2020.106410",
+   "arxiv_id": null
+  },
+  {
+   "title": "MSeer: an advanced technique for locating multiple bugs in parallel",
+   "authors": [
+    "Ruizhi Gao",
+    "W. Eric Wong"
+   ],
+   "year": 2018,
+   "abstract": "In practice, a program may contain multiple bugs. The simultaneous presence of these bugs may deteriorate the effectiveness of existing fault-localization techniques to locate program bugs. While it is acceptable to use all failed and successful tests to identify suspicious code for programs with exactly one bug, it is not appropriate to use the same approach for programs with multiple bugs because the due-to relationship between failed tests and underlying bugs cannot be easily identified. One solution is to generate fault-focused clusters by grouping failed tests caused by the same bug into the same clusters. We propose MSeer - an advanced fault localization technique for locating multiple bugs in parallel. Our major contributions include the use of (1) a revised Kendall tau distance to measure the distance between two failed tests, (2) an innovative approach to simultaneously estimate the number of clusters and assign initial medoids to these clusters, and (3) an improved K-medoids clustering algorithm to better identify the due-to relationship between failed tests and their corresponding bugs. Case studies on 840 multiple-bug versions of seven programs suggest that MSeer performs better in terms of effectiveness and efficiency than two other techniques for locating multiple bugs in parallel.",
+   "url": "https://doi.org/10.1145/3180155.3182552",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 17,
+   "publication_date": "2018-05-27",
+   "source": "open_alex",
+   "doi": "10.1145/3180155.3182552",
+   "arxiv_id": null
+  },
+  {
+   "title": "FATOC: Bug Isolation Based Multi-Fault Localization by Using OPTICS Clustering",
+   "authors": [
+    "Yonghao Wu",
+    "Zheng Li",
+    "Yong Liu",
+    "Xiang Chen"
+   ],
+   "year": 2020,
+   "abstract": "",
+   "url": "https://doi.org/10.1007/s11390-020-0549-4",
+   "venue": "Journal of Computer Science and Technology",
+   "citation_count": 28,
+   "publication_date": "2020-09-30",
+   "source": "open_alex",
+   "doi": "10.1007/s11390-020-0549-4",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Quantitative and Qualitative Evaluation of LLM-Based Explainable Fault Localization",
+   "authors": [
+    "Sungmin Kang",
+    "Gabin An",
+    "Shin Yoo"
+   ],
+   "year": 2024,
+   "abstract": "Fault Localization (FL), in which a developer seeks to identify which part of the code is malfunctioning and needs to be fixed, is a recurring challenge in debugging. To reduce developer burden, many automated FL techniques have been proposed. However, prior work has noted that existing techniques fail to provide rationales for the suggested locations, hindering developer adoption of these techniques. With this in mind, we propose A uto FL, a Large Language Model (LLM)-based FL technique that generates an explanation of the bug along with a suggested fault location. A uto FL prompts an LLM to use function calls to navigate a repository, so that it can effectively localize faults over a large software repository and overcome the limit of the LLM context length. Extensive experiments on 798 real-world bugs in Java and Python reveal A uto FL improves method-level acc@1 by up to 233.3% over baselines. Furthermore, developers were interviewed on their impression of A uto FL-generated explanations, showing that developers generally liked the natural language explanations of A uto FL, and that they preferred reading a few, high-quality explanations instead of many.",
+   "url": "https://doi.org/10.1145/3660771",
+   "venue": "Proceedings of the ACM on software engineering.",
+   "citation_count": 265,
+   "publication_date": "2024-07-12",
+   "source": "open_alex",
+   "doi": "10.1145/3660771",
+   "arxiv_id": null
+  },
+  {
+   "title": "Large Language Models for Test-Free Fault Localization",
+   "authors": [
+    "Aidan Z. H. Yang",
+    "Claire Le Goues",
+    "Ruben Martins",
+    "Vincent Josua Hellendoorn"
+   ],
+   "year": 2024,
+   "abstract": "Fault Localization (FL) aims to automatically localize buggy lines of code, a key first step in many manual and automatic debugging tasks. Previous FL techniques assume the provision of input tests, and often require extensive program analysis, program instrumentation, or data preprocessing. Prior work on deep learning for APR struggles to learn from small datasets and produces limited results on real-world programs. Inspired by the ability of large language models (LLMs) of code to adapt to new tasks based on very few examples, we investigate the applicability of LLMs to line level fault localization. Specifically, we propose to overcome the left-to-right nature of LLMs by fine-tuning a small set of bidirectional adapter layers on top of the representations learned by LLMs to produce LLMAO, the first language model based fault localization approach that locates buggy lines of code without any test coverage information. We fine-tune LLMs with 350 million, 6 billion, and 16 billion parameters on small, manually curated corpora of buggy programs such as the Defects4J corpus. We observe that our technique achieves substantially more confidence in fault localization when built on the larger models, with bug localization performance scaling consistently with the LLM size. Our empirical evaluation shows that LLMAO improves the Top-1 results over the state-of-the-art machine learning fault localization (MLFL) baselines by 2.3%--54.4%, and Top-5 results by 14.4%-35.6%. LLMAO is also the first FL technique trained using a language model architecture that can detect security vulnerabilities down to the code line level.",
+   "url": "https://doi.org/10.1145/3597503.3623342",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 272,
+   "publication_date": "2024-02-06",
+   "source": "open_alex",
+   "doi": "10.1145/3597503.3623342",
+   "arxiv_id": null
+  },
+  {
+   "title": "SoapFL: A Standard Operating Procedure for LLM-Based Method-Level Fault Localization",
+   "authors": [
+    "Yihao Qin",
+    "Shangwen Wang",
+    "Yiling Lou",
+    "Jinhao Dong",
+    "Kaixin Wang",
+    "Xiaoling Li",
+    "Xiaoguang Mao"
+   ],
+   "year": 2025,
+   "abstract": "Fault Localization (FL) is an essential step during the debugging process. With the strong capabilities of code comprehension, the recent Large Language Models (LLMs) have demonstrated promising performance in diagnosing bugs in the code. Nevertheless, due to LLMs’ limited performance in handling long contexts, existing LLM-based fault localization remains on localizing bugs within asmall code scope(i.e., a method or a class), which struggles to diagnose bugs for alarge code scope(i.e., an entire software system). To address the limitation, this paper presents SoapFL, which builds an LLM-driven standard operating procedure (SOP) to automatically localize buggy methods from the entire software. By simulating the behavior of a human developer, SoapFL models the FL task as a three-step process, which involves comprehension, navigation, and confirmation. Within specific steps, SoapFL provides useful test behavior or coverage information to LLM through program analysis. Particularly, we adopt a series of auxiliary strategies such as Test Behavior Tracking, Document-Guided Search, and Multi-Round Dialogue to overcome the challenges in each step. The evaluation on the widely used Defects4J-V1.2.0 benchmark shows that SoapFL can localize 175 out of 395 bugs within Top-1, which outperforms the other LLM-based approaches and exhibits complementarity to the state-of-the-art learning-based techniques. Additionally, we confirm the indispensability of the components in SoapFL with the ablation study and demonstrate the usability of SoapFL through a user study. Finally, the cost analysis shows that SoapFL spends an average of only 0.081 dollars and 92 seconds for a single bug.",
+   "url": "https://doi.org/10.1109/tse.2025.3543187",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 151,
+   "publication_date": "2025-02-18",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2025.3543187",
+   "arxiv_id": null
+  },
+  {
+   "title": "Large Language Models in Fault Localisation",
+   "authors": [
+    "Yonghao Wu",
+    "Zheng Li",
+    "Jie M. Zhang",
+    "Mike Papadakis",
+    "Mark Harman",
+    "Yongxin Liu"
+   ],
+   "year": 2023,
+   "abstract": "Large Language Models (LLMs) have shown promise in multiple software engineering tasks including code generation, program repair, code summarisation, and test generation. Fault localisation is instrumental in enabling automated debugging and repair of programs and was prominently featured as a highlight during the launch event of ChatGPT-4. Nevertheless, the performance of LLMs compared to state-of-the-art methods, as well as the impact of prompt design and context length on their efficacy, remains unclear. To fill this gap, this paper presents an in-depth investigation into the capability of ChatGPT-3.5 and ChatGPT-4, the two state-of-the-art LLMs, on fault localisation. Using the widely-adopted large-scale Defects4J dataset, we compare the two LLMs with the existing fault localisation techniques. We also investigate the consistency of LLMs in fault localisation, as well as how prompt engineering and the length of code context affect the fault localisation effectiveness. Our findings demonstrate that within function-level context, ChatGPT-4 outperforms all the existing fault localisation methods. Additional error logs can further improve ChatGPT models' localisation accuracy and consistency, with an average 46.9% higher accuracy over the state-of-the-art baseline SmartFL on the Defects4J dataset in terms of TOP-1 metric. However, when the code context of the Defects4J dataset expands to the class-level, ChatGPT-4's performance suffers a significant drop, with 49.9% lower accuracy than SmartFL under TOP-1 metric. These observations indicate that although ChatGPT can effectively localise faults under specific conditions, limitations are evident. Further research is needed to fully harness the potential of LLMs like ChatGPT for practical fault localisation applications.",
+   "url": "https://doi.org/10.48550/arxiv.2308.15276",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 124,
+   "publication_date": "2023-08-29",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2308.15276",
+   "arxiv_id": null
+  },
+  {
+   "title": "Enhancing repository-level software repair via repository-aware knowledge graphs",
+   "authors": [
+    "Boyang Yang",
+    "Jiadong Ren",
+    "Shunfu Jin",
+    "Yang Liu",
+    "Liu Feng",
+    "Bach Le",
+    "Haoye Tian"
+   ],
+   "year": 2025,
+   "abstract": "Repository-level software repair faces challenges in bridging semantic gaps between issue descriptions and code patches. Existing approaches, which primarily rely on large language models (LLMs), are hindered by semantic ambiguities, limited understanding of structural context, and insufficient reasoning capabilities. To address these limitations, we propose KGCompass with two innovations: (1) a novel repository-aware knowledge graph (KG) that accurately links repository artifacts (issues and pull requests) and codebase entities (files, classes, and functions), allowing us to effectively narrow down the vast search space to only 20 most relevant functions with accurate candidate fault locations and contextual information, and (2) a path-guided repair mechanism that leverages KG-mined entity paths, tracing through which allows us to augment LLMs with relevant contextual information to generate precise patches along with their explanations. Experimental results in the SWE-bench Lite demonstrate that KGCompass achieves state-of-the-art single-LLM repair performance (58.3%) and function-level fault location accuracy (56.0%) across open-source approaches with a single repair model, costing only $0.2 per repair. Among the bugs that KGCompass successfully localizes, 89.7% lack explicit location hints in the issue and are found only through multi-hop graph traversal, where pure LLMs struggle to locate bugs accurately. Relative to pure-LLM baselines, KGCompass lifts the resolved rate by 50.8% on Claude-4 Sonnet, 30.2% on Claude-3.5 Sonnet, 115.7% on DeepSeek-V3, and 156.4% on Qwen2.5 Max. These consistent improvements demonstrate that this graph-guided repair framework delivers model-agnostic, cost-efficient repair and sets a strong new baseline for repository-level repair.",
+   "url": "https://doi.org/10.48550/arxiv.2503.21710",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 64,
+   "publication_date": "2025-03-27",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2503.21710",
+   "arxiv_id": null
+  },
+  {
+   "title": "FlexFL: Flexible and Effective Fault Localization With Open-Source Large Language Models",
+   "authors": [
+    "Chuyang Xu",
+    "Zhongxin Liu",
+    "Xiaoxue Ren",
+    "Gehao Zhang",
+    "Ming Liang",
+    "David Lo"
+   ],
+   "year": 2025,
+   "abstract": "Fault localization (FL) targets identifying bug locations within a software system, which can enhance debugging efficiency and improve software quality. Due to the impressive code comprehension ability of Large Language Models (LLMs), a few studies have proposed to leverage LLMs to locate bugs, i.e., LLM-based FL, and demonstrated promising performance. However, first, these methods are limited in flexibility. They rely on bug-triggering test cases to perform FL and cannot make use of other available bug-related information, e.g., bug reports. Second, they are built upon proprietary LLMs, which are, although powerful, confronted with risks in data privacy. To address these limitations, we propose a novel LLM-based FL framework named FlexFL, which can flexibly leverage different types of bug-related information and effectively work with open-source LLMs. FlexFL is composed of two stages. In the first stage, FlexFL reduces the search space of buggy code using state-of-the-art FL techniques of different families and provides a candidate list of bug-related methods. In the second stage, FlexFL leverages LLMs to delve deeper to double-check the code snippets of methods suggested by the first stage and refine fault localization results. In each stage, FlexFL constructs agents based on open-source LLMs, which share the same pipeline that does not postulate any type of bug-related information and can interact with function calls without the out-of-the-box capability. Extensive experimental results on Defects4J demonstrate that FlexFL outperforms the baselines and can work with different open-source LLMs. Specifically, FlexFL with a lightweight open-source LLM Llama3-8B can locate 42 and 63 more bugs than two state-of-the-art LLM-based FL approaches AutoFL and AgentFL that both use GPT-3.5. In addition, FlexFL can localize 93 bugs that cannot be localized by non-LLM-based FL techniques at the top 1. Furthermore, to mitigate potential data contamination, we conduct experiments on a dataset which Llama3-8B has not seen before, and the evaluation results show that FlexFL can also achieve good performance.",
+   "url": "https://doi.org/10.1109/tse.2025.3553363",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 67,
+   "publication_date": "2025-03-19",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2025.3553363",
+   "arxiv_id": null
+  },
+  {
+   "title": "When Large Language Models Confront Repository-Level Automatic Program Repair: How Well They Done?",
+   "authors": [
+    "Yuxiao Chen",
+    "Jingzheng Wu",
+    "Xiang Ling",
+    "Changjiang Li",
+    "Zhiqing Rui",
+    "Tianyue Luo",
+    "Yanjun Wu"
+   ],
+   "year": 2024,
+   "abstract": "In recent years, large language models (LLMs) have demonstrated substantial potential in addressing automatic program repair (APR) tasks. However, the current evaluation of these models for APR tasks focuses solely on the limited context of the single function or file where the bug is located, overlooking the valuable information in the repository-level context. This paper investigates the performance of popular LLMs in handling repository-level repair tasks. We introduce RepoBugs, a new benchmark comprising 124 typical repository-level bugs from open-source repositories. Preliminary experiments using GPT3.5 based on the function where the error is located, reveal that the repair rate on RepoBugs is only 22.58%, significantly diverging from the performance of GPT3.5 on function-level bugs in related studies. This underscores the importance of providing repository-level context when addressing bugs at this level. However, the repository-level context offered by the preliminary method often proves redundant and imprecise and easily exceeds the prompt length limit of LLMs. To solve the problem, we propose a simple and universal repository-level context extraction method (RLCE) designed to provide more precise context for repository-level code repair tasks. Evaluations of three mainstream LLMs show that RLCE significantly enhances the ability to repair repository-level bugs. The improvement reaches a maximum of 160% compared to the preliminary method. Additionally, we conduct a comprehensive analysis of the effectiveness and limitations of RLCE, along with the capacity of LLMs to address repository-level bugs, offering valuable insights for future research.",
+   "url": "https://doi.org/10.1145/3639478.3647633",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 53,
+   "publication_date": "2024-04-14",
+   "source": "open_alex",
+   "doi": "10.1145/3639478.3647633",
+   "arxiv_id": null
+  },
+  {
+   "title": "LLM4FL: Multi-Agent Fault Localization via Graph Navigation and Verbal Reasoning",
+   "authors": [
+    "Md Nakhla Rafi",
+    "Dong Jae Kim",
+    "Tse-Hsun Peter Chen",
+    "Shaowei Wang"
+   ],
+   "year": 2026,
+   "abstract": "Locating and fixing software faults is challenging. Traditional Spectrum-Based Fault Localization (SBFL) uses test coverage and failure data but often suffers from low accuracy due to a lack of semantic understanding of code. Deep-learning approaches can improve localization, but require extensive training data and computational resources. Recent Large Language Models (LLMs) offer a promising alternative with stronger code reasoning capabilities. However, existing LLM-based fault localization techniques still struggle at the repository level due to large context windows and positional bias, in which important debugging signals may be buried in large contexts. In this work, we introduce LLM4FL , a multi-LLM-agent-based fault localization technique designed to address these challenges. LLM4FL uses three specialized agents. The Context Extraction Agent divides and prioritizes covered methods into token-fitting groups using an order-aware strategy based on Ochiai suspiciousness scores. The Debugger Agent navigates the repository through graph-based retrieval to generate failure reasoning and rank suspicious methods. The Reviewer Agent then re-evaluates and re-ranks the results through iterative self-refinement and verbal reasoning. Evaluated on Defects4J, LLM4FL improves Top-1 accuracy over prior LLM-based approaches, including AutoFL and SoapFL , by 14.5% and 4.58%, respectively. Our ablation study further highlights the importance of LLM4FL's design choices, with failure reason generation improving Top-1 performance by 12.5% and order-aware division substantially improving localization accuracy by 18.07%.",
+   "url": "https://doi.org/10.1145/3871043",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 33,
+   "publication_date": "2026-11-20",
+   "source": "open_alex",
+   "doi": "10.1145/3871043",
+   "arxiv_id": null
+  },
+  {
+   "title": "Tool-integrated Reinforcement Learning for Repo Deep Search",
+   "authors": [
+    "Zhongjing Ma",
+    "Chao Peng",
+    "Qunhong Zeng",
+    "Gao, Pengfei",
+    "Yanzhen Zou",
+    "Bing Xie"
+   ],
+   "year": 2025,
+   "abstract": "Issue localization, the process of identifying code locations that need modification to resolve software issues, is a critical yet challenging task in software development. The semantic gap between natural language issue descriptions and faulty code requires complex multi-hop reasoning through code dependencies. Existing LLM-based agents attempt to address this by integrating repository retrieval tools. However, this transforms issue localization into a demanding task we call Repo Deep Search, which requires the LLM to effectively utilize various repository retrieval tools throughout a multi-step reasoning and navigation process. To tackle this challenge, we present ToolTrain, a two-stage tool-integrated training framework combining rejection-sampled supervised fine-tuning and tool-integrated reinforcement learning to enhance LLMs' ability to use retrieval tools for issue localization. Experimental results show that ToolTrain-trained models achieve state-of-the-art performance, with our 32B model even surpassing Claude-3.7 on function-level localization. The results also show that improved localization performance translates to better end-to-end issue resolution performance. This further demonstrates that training for issue localization is a viable and effective strategy for improving automated software development.",
+   "url": "https://doi.org/10.48550/arxiv.2508.03012",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 29,
+   "publication_date": "2025-08-05",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2508.03012",
+   "arxiv_id": null
+  },
+  {
+   "title": "Hierarchical Reward Modeling for Fault Localization in Large Code Repositories",
+   "authors": [
+    "Jiwei Zhang",
+    "Jianxun Lian",
+    "Haiming Qin",
+    "Mingyang Zhou",
+    "Kezhong Lu",
+    "Rui Mao",
+    "Hao Liao"
+   ],
+   "year": 2025,
+   "abstract": "Large Language Models (LLMs) exhibit significant potential in complex software engineering tasks, however, their fault localization capabilities within repository are constrained by inherent limitations in max context length.Although Test-Time Scaling (TTS) can generate multiple candidate solutions, traditional selection strategies often fail to identify the optimal one.To solve this problem, we introduces Hierarchical Localization Reward Model (HiLoRM), which specifically designed to evaluate and select the most accurate fault localization candidates (at file, function, and line levels) from the multiple sampled outputs of LLMs, thereby enhancing localization accuracy.Furthermore, we constructed the HiFL-44k dataset, comprising approximately 44,000 fault localization instances, to train HiLoRM.Experimental results demonstrate that on the SWE-Bench-Lite dataset, HiLoRM improves the final line-level localization recall by 12% compared to a baseline model that does not use a reward model.Concurrently, HiLoRM exhibits a strong capability to evaluate predictions from larger LLMs (e.g., 32B parameters) and demonstrates transferability and generalization potential when applied to other fault localization methods.This work provides an effective methodology and an accessible model to significantly improve the accuracy and reliability of LLMs for repository-level fault localization.",
+   "url": "https://doi.org/10.18653/v1/2025.findings-emnlp.966",
+   "venue": "Findings of the Association for Computational Linguistics: EMNLP (Findings of EMNLP)",
+   "citation_count": 3,
+   "publication_date": "2025-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/v1/2025.findings-emnlp.966",
+   "arxiv_id": null
+  },
+  {
+   "title": "One Tool Is Enough: Reinforcement Learning for Repository-Level LLM Agents",
+   "authors": [
+    "Zhaoxi Zhang",
+    "Yitong Duan",
+    "Yanzhi Zhang",
+    "Yiming Xu",
+    "Zhixiang Wang",
+    "Kun Liang",
+    "Weikang Li",
+    "Jiahui Liang",
+    "Deguo Xia",
+    "Jizhou Huang",
+    "Jiyan He",
+    "Yunfang Wu"
+   ],
+   "year": 2025,
+   "abstract": "Locating files and functions requiring modification in large software repositories is challenging due to their scale and structural complexity. Existing LLM-based methods typically treat this as a repository-level retrieval task and rely on multiple auxiliary tools, which often overlook code execution logic and complicate model control. We propose RepoNavigator, an LLM agent equipped with a single execution-aware tool: jumping to the definition of an invoked symbol. This unified design reflects the actual flow of code execution while simplifying tool manipulation. RepoNavigator is trained end-to-end via Reinforcement Learning (RL) directly from a base pretrained model, without relying on closed-source distillation. Experiments demonstrate that RL-trained RepoNavigator achieves state-of-the-art performance, with the 7B model outperforming 14B baselines, the 14B model surpassing 32B competitors, and the 32B model exceeding closed-source models such as GPT-5 on most metrics. These results confirm that integrating a single, structurally grounded tool with RL training provides an efficient and scalable solution for repository-level issue localization.",
+   "url": "https://doi.org/10.48550/arxiv.2512.20957",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 15,
+   "publication_date": "2025-12-24",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2512.20957",
+   "arxiv_id": null
+  },
+  {
+   "title": "Hierarchical Reward Modeling for Fault Localization in Large Code Repositories",
+   "authors": [
+    "Association for Computational Linguistics 2025",
+    "Lian, Jianxun",
+    "Liao, Hao",
+    "Lu, Kezhong",
+    "Mao, Rui",
+    "Qin, Haiming",
+    "Zhang, Jiwei",
+    "Zhou, Mingyang"
+   ],
+   "year": 2025,
+   "abstract": "Large Language Models (LLMs) exhibit significant potential in complex software engineering tasks, however, their fault localization capabilities within repository are constrained by inherent limitations in max context length. Although Test-Time Scaling (TTS) can generate multiple candidate solutions, traditional selection strategies often fail to identify the optimal one. To solve this problem, we introduces Hierarchical Localization Reward Model (HiLoRM), which specifically designed to evaluate and select the most accurate fault localization candidates (at file, function, and line levels) from the multiple sampled outputs of LLMs, thereby enhancing localization accuracy. Furthermore, we constructed the HiFL-44k dataset, comprising approximately 44,000 fault localization instances, to train HiLoRM. Experimental results demonstrate that on the SWE-Bench-Lite dataset, HiLoRM improves the final line-level localization recall by 12% compared to a baseline model that does not use a reward model. Concurrently, HiLoRM exhibits a strong capability to evaluate predictions from larger LLMs (e.g., 32B parameters) and demonstrates transferability and generalization potential when applied to other fault localization methods. This work provides an effective methodology and an accessible model to significantly improve the accuracy and reliability of LLMs for repository-level fault localization.",
+   "url": "https://doi.org/10.48448/85y8-1f45",
+   "venue": "Underline Science Inc.",
+   "citation_count": 0,
+   "publication_date": "2025-10-10",
+   "source": "open_alex",
+   "doi": "10.48448/85y8-1f45",
+   "arxiv_id": null
+  },
+  {
+   "title": "Can automated program repair refine fault localization? a unified debugging approach",
+   "authors": [
+    "Yiling Lou",
+    "Ali Ghanbari",
+    "Xia Li",
+    "Lingming Zhang",
+    "Haotian Zhang",
+    "Dan Hao",
+    "Lu Zhang"
+   ],
+   "year": 2020,
+   "abstract": "A large body of research efforts have been dedicated to automated software debugging, including both automated fault localization and program repair. However, existing fault localization techniques have limited effectiveness on real-world software systems while even the most advanced program repair techniques can only fix a small ratio of real-world bugs. Although fault localization and program repair are inherently connected, their only existing connection in the literature is that program repair techniques usually use off-the-shelf fault localization techniques (e.g., Ochiai) to determine the potential candidate statements/elements for patching. In this work, we propose the unified debugging approach to unify the two areas in the other direction for the first time, i.e., can program repair in turn help with fault localization? In this way, we not only open a new dimension for more powerful fault localization, but also extend the application scope of program repair to all possible bugs (not only the bugs that can be directly automatically fixed). We have designed ProFL to leverage patch-execution results (from program repair) as the feedback information for fault localization. The experimental results on the widely used Defects4J benchmark show that the basic ProFL can already at least localize 37.61% more bugs within Top-1 than state-of-the-art spectrum and mutation based fault localization. Furthermore, ProFL can boost state-of-the-art fault localization via both unsupervised and supervised learning. Meanwhile, we have demonstrated ProFL's effectiveness under different settings and through a case study within Alipay, a popular online payment system with over 1 billion global users.",
+   "url": "https://doi.org/10.1145/3395363.3397351",
+   "venue": "ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA)",
+   "citation_count": 127,
+   "publication_date": "2020-07-18",
+   "source": "open_alex",
+   "doi": "10.1145/3395363.3397351",
+   "arxiv_id": null
+  },
+  {
+   "title": "You Cannot Fix What You Cannot Find! An Investigation of Fault Localization Bias in Benchmarking Automated Program Repair Systems",
+   "authors": [
+    "Kui Liu",
+    "Anil Koyuncu",
+    "Tegawendé François Bissyandé",
+    "Dongsun Kim",
+    "Jacques Klein",
+    "Yves Le Traon"
+   ],
+   "year": 2019,
+   "abstract": "Properly benchmarking Automated Program Repair (APR) systems should contribute to the development and adoption of the research outputs by practitioners. To that end, the research community must ensure that it reaches significant milestones by reliably comparing state-of-the-art tools for a better understanding of their strengths and weaknesses. In this work, we identify and investigate a practical bias caused by the fault localization (FL) step in a repair pipeline. We propose to highlight the different fault localization configurations used in the literature, and their impact on APR systems when applied to the Defects4J benchmark. Then, we explore the performance variations that can be achieved by \"tweaking\" the FL step. Eventually, we expect to create a new momentum for (1) full disclosure of APR experimental procedures with respect to FL, (2) realistic expectations of repairing bugs in Defects4J, as well as (3) reliable performance comparison among the state-of-theart APR systems, and against the baseline performance results of our thoroughly assessed kPAR repair tool. Our main findings include: (a) only a subset of Defects4J bugs can be currently localized by commonly-used FL techniques; (b) current practice of comparing state-of-the-art APR systems (i.e., counting the number of fixed bugs) is potentially misleading due to the bias of FL configurations; and (c) APR authors do not properly qualify their performance achievement with respect to the different tuning parameters implemented in APR systems.",
+   "url": "https://doi.org/10.1109/icst.2019.00020",
+   "venue": "IEEE International Conference on Software Testing, Verification and Validation (ICST)",
+   "citation_count": 195,
+   "publication_date": "2019-04-01",
+   "source": "open_alex",
+   "doi": "10.1109/icst.2019.00020",
+   "arxiv_id": null
+  },
+  {
+   "title": "Harnessing Evolution for Multi-Hunk Program Repair",
+   "authors": [
+    "Seemanta Saha",
+    "Ripon K. Saha",
+    "Mukul R. Prasad"
+   ],
+   "year": 2019,
+   "abstract": "Despite significant advances in automatic program repair (APR) techniques over the past decade, practical deployment remains an elusive goal. One of the important challenges in this regard is the general inability of current APR techniques to produce patches that require edits in multiple locations, i.e., multi-hunk patches. In this work, we present a novel APR technique that generalizes single-hunk repair techniques to include an important class of multi-hunk bugs, namely bugs that may require applying a substantially similar patch at a number of locations. We term such sets of repair locations as evolutionary siblings - similar looking code, instantiated in similar contexts, that are expected to undergo similar changes. At the heart of our proposed method is an analysis to accurately identify a set of evolutionary siblings, for a given bug. This analysis leverages three distinct sources of information, namely the test-suite spectrum, a novel code similarity analysis, and the revision history of the project. The discovered siblings are then simultaneously repaired in a similar fashion. We instantiate this technique in a tool called HERCULES and demonstrate that it is able to correctly fix 46 bugs in the Defects4J dataset, the highest of any individual APR technique to date. This includes 15 multi-hunk bugs and overall 11 bugs which have not been fixed by any other technique so far.",
+   "url": "https://doi.org/10.1109/icse.2019.00020",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 151,
+   "publication_date": "2019-05-01",
+   "source": "open_alex",
+   "doi": "10.1109/icse.2019.00020",
+   "arxiv_id": null
+  },
+  {
+   "title": "Just-In-Time Defect Identification and Localization: A Two-Phase Framework",
+   "authors": [
+    "Meng Ling Yan",
+    "Xin Xia",
+    "Yuanrui Fan",
+    "Ahmed E. Hassan",
+    "David Lo",
+    "Shanping Li"
+   ],
+   "year": 2020,
+   "abstract": "Defect localization aims to locate buggy program elements (e.g., buggy files, methods or lines of code) based on defect symptoms, e.g., bug reports or program spectrum. However, when we receive the defect symptoms, the defect has been exposed and negative impacts have been introduced. Thus, one challenging task is: whether we can locate buggy program prior to the appearance of the defect symptom (e.g., when buggy program elements are being committed to a version control system). We refer to this type of defect localization as“Just-In-Time (JIT) Defect localization”. Although many prior studies have proposed various JIT defect identification methods to identify whether a new change is buggy, these prior methods do not locate the suspicious positions. Thus, JIT defect localization is the next step of JIT defect identification (i.e., after a buggy change is identified, suspicious source code lines are located). To address this problem, we propose a two-phase framework, i.e., JIT defect identification and JIT defect localization. Given a new change, JIT defect identification will identify it as buggy change or clean change first. If a new change is identified as buggy, JIT defect localization will rank the source code lines introduced by the new change according to their suspiciousness scores. The source code lines ranked at the top of the list are estimated as the defect location. For JIT defect identification phase, we use 14 change-level features to build a classifier by following existing approach. For JIT defect localization phase, we propose a JIT defect localization approach that leverages software naturalness with the N-gram model. To evaluate the proposed framework, we conduct an empirical study on 14 open source projects with a total of 177,250 changes. The results show that software naturalness is effective for our JIT defect localization. Our model achieves a reasonable performance, and outperforms the two baselines (i.e., random guess and a static bug finder (i.e., PMD)) by a substantial margin in terms of four ranking measures.",
+   "url": "https://doi.org/10.1109/tse.2020.2978819",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 105,
+   "publication_date": "2020-03-06",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2020.2978819",
+   "arxiv_id": null
+  },
+  {
+   "title": "Better Automatic Program Repair by Using Bug Reports and Tests Together",
+   "authors": [
+    "Manish Motwani",
+    "Yuriy Brun"
+   ],
+   "year": 2023,
+   "abstract": "Automated program repair is already deployed in industry, but concerns remain about repair quality. Recent research has shown that one of the main reasons repair tools produce incorrect (but seemingly correct) patches is imperfect fault localization (FL). This paper demonstrates that combining information from natural-language bug reports and test executions when localizing faults can have a significant positive impact on repair quality. For example, existing repair tools with such FL are able to correctly repair 7 defects in the Defects4J benchmark that no prior tools have repaired correctly. We develop, Blues, the first information-retrieval-based, statement-level FL technique that requires no training data. We further develop RAFL, the first unsupervised method for combining multiple FL techniques, which outperforms a supervised method. Using RAFL, we create SBIR by combining Blues with a spectrum-based (SBFL) technique. Evaluated on 815 real-world defects, SBIR consistently ranks buggy statements higher than its underlying techniques. We then modify three state-of-the-art repair tools, Arja, SequenceR, and SimFix, to use SBIR, SBFL, and Blues as their internal FL. We evaluate the quality of the produced patches on 689 real-world defects. Arja and SequenceR significantly benefit from SBIR: Arja using SBIR correctly repairs 28 defects, but only 21 using SBFL, and only 15 using Blues; SequenceR using SBIR correctly repairs 12 defects, but only 10 using SBFL, and only 4 using Blues. SimFix, (which has internal mechanisms to overcome poor FL), correctly repairs 30 defects using SBIR and SBFL, but only 13 using Blues. Our work is the first investigation of simultaneously using multiple software artifacts for automated program repair, and our promising findings suggest future research in this directions is likely to be fruitful.",
+   "url": "https://doi.org/10.1109/icse48619.2023.00109",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 56,
+   "publication_date": "2023-05-01",
+   "source": "open_alex",
+   "doi": "10.1109/icse48619.2023.00109",
+   "arxiv_id": null
+  },
+  {
+   "title": "A manual inspection of Defects4J bugs and its implications for automatic program repair",
+   "authors": [
+    "Jiajun Jiang",
+    "Yingfei Xiong",
+    "Xin Xia"
+   ],
+   "year": 2019,
+   "abstract": "",
+   "url": "https://doi.org/10.1007/s11432-018-1465-6",
+   "venue": "Science China Information Sciences",
+   "citation_count": 41,
+   "publication_date": "2019-09-06",
+   "source": "open_alex",
+   "doi": "10.1007/s11432-018-1465-6",
+   "arxiv_id": null
+  },
+  {
+   "title": "Must Fault Localization for Program Repair",
+   "authors": [
+    "Bat-Chen Rothenberg",
+    "Orna Grümberg"
+   ],
+   "year": 2020,
+   "abstract": "This work is concerned with fault localization for automated program repair. We define a novel concept of a must location set. Intuitively, such a set includes at least one program location from every repair for a bug. Thus, it is impossible to fix the bug without changing at least one location from this set. A fault localization technique is considered a must algorithm if it returns a must location set for every buggy program and every bug in the program. We show that some traditional fault localization techniques are not must. We observe that the notion of must fault localization depends on the chosen repair scheme, which identifies the changes that can be applied to program statements as part of a repair. We develop a new algorithm for fault localization and prove that it is must with respect to commonly used schemes in automated program repair. We incorporate the new fault localization technique into an existing mutation-based program repair algorithm. We exploit it in order to prune the search space when a buggy mutated program has been generated. Our experiments show that must fault localization is able to significantly speed-up the repair process, without losing any of the potential repairs.",
+   "url": "https://doi.org/10.1007/978-3-030-53291-8_33",
+   "venue": "Lecture notes in computer science",
+   "citation_count": 26,
+   "publication_date": "2020-07-14",
+   "source": "open_alex",
+   "doi": "10.1007/978-3-030-53291-8_33",
+   "arxiv_id": null
+  },
+  {
+   "title": "On the effectiveness of unified debugging: an extensive study on 16 program repair systems",
+   "authors": [
+    "Samuel Benton",
+    "Xia Li",
+    "Yiling Lou",
+    "Lingming Zhang"
+   ],
+   "year": 2020,
+   "abstract": "Automated debugging techniques, including fault localization and program repair, have been studied for over a decade. However, the only existing connection between fault localization and program repair is that fault localization computes the potential buggy elements for program repair to patch. Recently, a pioneering work, ProFL, explored the idea of unified debugging to unify fault localization and program repair in the other direction for the first time to boost both areas. More specifically, ProFL utilizes the patch execution results from one state-of-the-art repair system, PraPR, to help improve state-of-the-art fault localization. In this way, ProFL not only improves fault localization for manual repair, but also extends the application scope of automated repair to all possible bugs (not only the small ratio of bugs that can be automaticallyfi xed). However, ProFL only considers one APR system (i.e., PraPR), and it is not clear how other existing APR systems based on different designs contribute to unified debugging. In this work, we perform an extensive study of the unified-debugging approach on 16 state-of-the-art program repair systems for the first time. Our experimental results on the widely studied Defects4J benchmark suite reveal various practical guidelines for unified debugging, such as (1) nearly all the studied 16 repair systems can positively contribute to unified debugging despite their varying repairing capabilities, (2) repair systems targeting multi-edit patches can bring extraneous noise into unified debugging, (3) repair systems with more executed/plausible patches tend to perform better for unified debugging, and (4) unified debugging effectiveness does not rely on the availability of correct patches in automated repair. Based on our results, we further propose an advanced unified debugging technique, UniDebug++, which can localize over 20% more bugs within Top-1 positions than state-of-the-art unified debugging technique, ProFL.",
+   "url": "https://doi.org/10.1145/3324884.3416566",
+   "venue": "IEEE/ACM International Conference on Automated Software Engineering (ASE)",
+   "citation_count": 53,
+   "publication_date": "2020-12-21",
+   "source": "open_alex",
+   "doi": "10.1145/3324884.3416566",
+   "arxiv_id": null
+  },
+  {
+   "title": "One Size Does Not Fit All: Multi-granularity Patch Generation for Better Automated Program Repair",
+   "authors": [
+    "Bo Lin",
+    "Shangwen Wang",
+    "Ming Wen",
+    "Liqian Chen",
+    "Xiaoguang Mao"
+   ],
+   "year": 2024,
+   "abstract": "Automated program repair aims to automate bug correction and alleviate the burden of manual debugging, which plays a crucial role in software development and maintenance. Recent studies reveal that learning-based approaches have outperformed conventional APR techniques (e.g., search-based APR). Existing learning-based APR techniques mainly center on treating program repair either as a translation task or a cloze task. The former primarily emphasizes statement-level repair, while the latter concentrates on token-level repair, as per our observations. In practice, however, patches may manifest at various repair granularity, including statement, expression, or token levels. Consequently, merely generating patches from a single granularity would be ineffective to tackle real-world defects. Motivated by this observation, we propose Mulpor, a multi-granularity patch generation approach designed to address the diverse nature of real-world bugs. Mulpor comprises three components: statement-level, expression-level, and token-level generator, each is pre-trained to generate correct patches at its respective granularity. The approach involves generating candidate patches from various granularities, followed by a re-ranking process based on a heuristic to prioritize patches. Experimental results on the Defects4J dataset demonstrate that Mulpor correctly repair 92 bugs on Defects4J-v1.2, which achieves 27.0% (20 bugs) and 12.2% (10 bugs) improvement over the previous state-of-the-art NMT-style Rap-Gen and Cloze-style GAMMA. We also studied the generalizability of Mulpor in repairing vulnerabilities, revealing a notable 51% increase in the number of correctly-fixed patches compared with state-of-the-art vulnerability repair approaches. This paper underscores the importance of considering multiple granularities in program repair techniques for a comprehensive strategy to address the diverse nature of real-world software defects. Mulpor, as proposed herein, exhibits promising results in achieving effective and diverse bug fixes across various program repair scenarios.",
+   "url": "https://doi.org/10.1145/3650212.3680381",
+   "venue": "ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA)",
+   "citation_count": 40,
+   "publication_date": "2024-09-11",
+   "source": "open_alex",
+   "doi": "10.1145/3650212.3680381",
+   "arxiv_id": null
+  },
+  {
+   "title": "Restore: Retrospective Fault Localization Enhancing Automated Program Repair",
+   "authors": [
+    "Tongtong Xu",
+    "Liushan Chen",
+    "Yu Pei",
+    "Tian Yao Zhang",
+    "Minxue Pan",
+    "Carlo A. Furia"
+   ],
+   "year": 2020,
+   "abstract": "Fault localization is a crucial step of automated program repair, because accurately identifying program locations that are most closely implicated with a fault greatly affects the effectiveness of the patching process. An ideal fault localization technique would provide precise information while requiring moderate computational resources—to best support an efficient search for correct fixes. In contrast, most automated program repair tools use standard fault localization techniques—which are not tightly integrated with the overall program repair process, and hence deliver only subpar efficiency. In this paper, we presentretrospective fault localization: a novel fault localization technique geared to the requirements of automated program repair. A key idea of retrospective fault localization is to reuse the outcome of failed patch validation to support mutation-based dynamic analysis—providing accurate fault localization information without incurring onerous computational costs. We implemented retrospective fault localization in a tool calledRestore—based on theJaidJava program repair system. Experiments involving faults from theDefects4Jstandard benchmark indicate that retrospective fault localization can boost automated program repair:Restoreefficiently explores a large fix space, delivering state-of-the-art effectiveness (41Defects4Jbugs correctly fixed, 8 of which no other automated repair tool for Java can fix) while simultaneously boosting performance (speedup over 3 compared toJaid). Retrospective fault localization is applicable to any automated program repair techniques that rely on fault localization and dynamic validation of patches.",
+   "url": "https://doi.org/10.1109/tse.2020.2987862",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 25,
+   "publication_date": "2020-04-15",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2020.2987862",
+   "arxiv_id": null
+  },
+  {
+   "title": "Loc2Repair: A Framework for Evaluating the Impact of File-Level Issue Localization in Repo-Level LLM Repair",
+   "authors": [
+    "Mohammad Nour Al Awad",
+    "Sergey Ivanov"
+   ],
+   "year": 2026,
+   "abstract": "Repository-grounded automated repair is often reported as a single end-to-end capability, which hides distinct failure modes such as poor file targeting, incorrect patch synthesis, and failed iterative debugging. We present Loc2Repair, a modular evaluation framework for controlled analysis of repository-grounded repair pipelines, and use it to isolate file-level issue localization as an upstream variable. Loc2Repair decouples localization and repair under a shared runtime, artifact schema, and evaluation harness, allowing researchers to combine different localization models and repair backbones under matched conditions. Using three repair backbones on SWE-bench Verified, we compare baseline repair without explicit localization, repair guided by predicted localization from two localizers, and repair guided by gold modified-file sets. Explicit localization consistently improves resolved rate across all backbones: pooled performance increases from 44.7% for baseline repair to 48.9% and 49.1% with predicted localization, and to 52.4% with gold localization. Localization also reduces mean elapsed time overall: in pooled paired analysis, mean elapsed time decreases by 100.94 s and 52.25 s for the two predicted-localization settings, and by 154.45 s with gold guidance, although token effects remain heterogeneous across models. Overall, Loc2Repair shows file-level localization is a consistent repair lever, improving effectiveness and mean latency in pooled analysis, while gold-guided failures expose headroom beyond localization.",
+   "url": "https://doi.org/10.48550/arxiv.2606.30963",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 5,
+   "publication_date": "2026-06-29",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2606.30963",
+   "arxiv_id": null
+  },
+  {
+   "title": "Automatically Repairing Programs Using Both Tests and Bug Reports.",
+   "authors": [
+    "Manish Motwani",
+    "Yuriy Brun"
+   ],
+   "year": 2020,
+   "abstract": "The success of automated program repair (APR) depends significantly on its ability to localize the defects it is repairing. For fault localization (FL), APR tools typically use either spectrum-based (SBFL) techniques that use test executions or information-retrieval-based (IRFL) techniques that use bug reports. These two approaches often complement each other, patching different defects. No existing repair tool uses both SBFL and IRFL. We develop RAFL (Rank-Aggregation-Based Fault Localization), a novel FL approach that combines multiple FL techniques. We also develop Blues, a new IRFL technique that uses bug reports, and an unsupervised approach to localize defects. On a dataset of 818 real-world defects, SBIR (combined SBFL and Blues) consistently localizes more bugs and ranks buggy statements higher than the two underlying techniques. For example, SBIR correctly identifies a buggy statement as the most suspicious for 18.1% of the defects, while SBFL does so for 10.9% and Blues for 3.1%. We extend SimFix, a state-of-the-art APR tool, to use SBIR, SBFL, and Blues. SimFix using SBIR patches 112 out of the 818 defects; 110 when using SBFL, and 55 when using Blues. The 112 patched defects include 55 defects patched exclusively using SBFL, 7 patched exclusively using IRFL, 47 patched using both SBFL and IRFL and 3 new defects. SimFix using Blues significantly outperforms iFixR, the state-of-the-art IRFL-based APR tool. Overall, SimFix using our FL techniques patches ten defects no prior tools could patch. By evaluating on a benchmark of 818 defects, 442 previously unused in APR evaluations, we find that prior evaluations on the overused Defects4J benchmark have led to overly generous findings. Our paper is the first to (1) use combined FL for APR, (2) apply a more rigorous methodology for measuring patch correctness, and (3) evaluate on the new, substantially larger version of Defects4J.",
+   "url": "https://openalex.org/W3099341369",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 5,
+   "publication_date": "2020-11-16",
+   "source": "open_alex",
+   "doi": null,
+   "arxiv_id": null
+  }
+ ],
+ "arxiv": [
+  {
+   "title": "WELL: Applying Bug Detectors to Bug Localization via Weakly Supervised Learning",
+   "authors": [
+    "Zhuo Li",
+    "Huangzhao Zhang",
+    "Zhi Jin",
+    "Ge Li"
+   ],
+   "year": 2023,
+   "abstract": "Bug localization, which is used to help programmers identify the location of bugs in source code, is an essential task in software development. Researchers have already made efforts to harness the powerful deep learning (DL) techniques to automate it. However, training bug localization model is usually challenging because it requires a large quantity of data labeled with the bug's exact location, which is difficult and time-consuming to collect. By contrast, obtaining bug detection data with binary labels of whether there is a bug in the source code is much simpler. This paper proposes a WEakly supervised bug LocaLization (WELL) method, which only uses the bug detection data with binary labels to train a bug localization model. With CodeBERT finetuned on the buggy-or-not binary labeled data, WELL can address bug localization in a weakly supervised manner. The evaluations on three method-level synthetic datasets and one file-level real-world dataset show that WELL is significantly better than the existing SOTA model in typical bug localization tasks such as variable misuse and other programming bugs.",
+   "url": "http://arxiv.org/abs/2305.17384v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2023-05-27",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2305.17384"
+  },
+  {
+   "title": "Multi-View Adaptive Contrastive Learning for Information Retrieval Based Fault Localization",
+   "authors": [
+    "Chunying Zhou",
+    "Xiaoyuan Xie",
+    "Gong Chen",
+    "Peng He",
+    "Bing Li"
+   ],
+   "year": 2024,
+   "abstract": "Most studies focused on information retrieval-based techniques for fault localization, which built representations for bug reports and source code files and matched their semantic vectors through similarity measurement. However, such approaches often ignore some useful information that might help improve localization performance, such as 1) the interaction relationship between bug reports and source code files; 2) the similarity relationship between bug reports; and 3) the co-citation relationship between source code files. In this paper, we propose a novel approach named Multi-View Adaptive Contrastive Learning for Information Retrieval Fault Localization (MACL-IRFL) to learn the above-mentioned relationships for software fault localization. Specifically, we first generate data augmentations from report-code interaction view, report-report similarity view and code-code co-citation view separately, and adopt graph neural network to aggregate the information of bug reports or source code files from the three views in the embedding process. Moreover, we perform contrastive learning across these views. Our design of contrastive learning task will force the bug report representations to encode information shared by report-report and report-code views,and the source code file representations shared by code-code and report-code views, thereby alleviating the noise from auxiliary information. Finally, to evaluate the performance of our approach, we conduct extensive experiments on five open-source Java projects. The results show that our model can improve over the best baseline up to 28.93%, 25.57% and 20.35% on Accuracy@1, MAP and MRR, respectively.",
+   "url": "http://arxiv.org/abs/2409.12519v3",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-09-19",
+   "source": "arxiv",
+   "doi": "10.1007/s10515-025-00573-x",
+   "arxiv_id": "2409.12519"
+  },
+  {
+   "title": "Data Mining-Based Techniques for Software Fault Localization",
+   "authors": [
+    "Peggy Cellier",
+    "Mireille Ducassé",
+    "Sébastien Ferré",
+    "Olivier Ridoux",
+    "W. Eric Wong"
+   ],
+   "year": 2025,
+   "abstract": "This chapter illustrates the basic concepts of fault localization using a data mining technique. It utilizes the Trityp program to illustrate the general method. Formal concept analysis and association rule are two well-known methods for symbolic data mining. In their original inception, they both consider data in the form of an object-attribute table. In their original inception, they both consider data in the form of an object-attribute table. The chapter considers a debugging process in which a program is tested against different test cases. Two attributes, PASS and FAIL, represent the issue of the test case. The chapter extends the analysis of data mining for fault localization for the multiple fault situations. It addresses how data mining can be further applied to fault localization for GUI components. Unlike traditional software, GUI test cases are usually event sequences, and each individual event has a unique corresponding event handler.",
+   "url": "http://arxiv.org/abs/2505.18216v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-05-23",
+   "source": "arxiv",
+   "doi": "10.1002/9781119880929.ch7",
+   "arxiv_id": "2505.18216"
+  },
+  {
+   "title": "A Fault Localization and Debugging Support Framework driven by Bug Tracking Data",
+   "authors": [
+    "Thomas Hirsch"
+   ],
+   "year": 2021,
+   "abstract": "Fault localization has been determined as a major resource factor in the software development life cycle. Academic fault localization techniques are mostly unknown and unused in professional environments. Although manual debugging approaches can vary significantly depending on bug type (e.g. memory bugs or semantic bugs), these differences are not reflected in most existing fault localization tools. Little research has gone into automated identification of bug types to optimize the fault localization process. Further, existing fault localization techniques leverage on historical data only for augmentation of suspiciousness rankings. This thesis aims to provide a fault localization framework by combining data from various sources to help developers in the fault localization process. To achieve this, a bug classification schema is introduced, benchmarks are created, and a novel fault localization method based on historical data is proposed.",
+   "url": "http://arxiv.org/abs/2103.02386v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2021-03-03",
+   "source": "arxiv",
+   "doi": "10.1109/ISSREW51248.2020.00053",
+   "arxiv_id": "2103.02386"
+  },
+  {
+   "title": "Where's the Bug? Attention Probing for Scalable Fault Localization",
+   "authors": [
+    "Adam Stein",
+    "Arthur Wayne",
+    "Aaditya Naik",
+    "Mayur Naik",
+    "Eric Wong"
+   ],
+   "year": 2025,
+   "abstract": "Ensuring code correctness remains a challenging problem even as large language models (LLMs) become increasingly capable at code-related tasks. While LLM-based program repair systems can propose bug fixes using only a user's bug report, their effectiveness is fundamentally limited by their ability to perform fault localization (FL), a challenging problem for both humans and LLMs. Existing FL approaches rely on executable test cases, require training on costly and often noisy line-level annotations, or demand resource-intensive LLMs. In this paper, we present Bug Attention Probe (BAP), a method which learns state-of-the-art fault localization without any direct localization labels, outperforming traditional FL baselines and prompting of large-scale LLMs. We evaluate our approach across a variety of code settings, including real-world Java bugs from the standard Defects4J dataset as well as seven other datasets which span a diverse set of bug types and languages. Averaged across all eight datasets, BAP improves by 34.6% top-1 accuracy compared to the strongest baseline and 93.4% over zero-shot prompting GPT-4o. BAP is also significantly more efficient than prompting, outperforming large open-weight models at a small fraction of the computational cost.",
+   "url": "http://arxiv.org/abs/2502.13966v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-02-19",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2502.13966"
+  },
+  {
+   "title": "Rethinking Automated Program Repair: The Impact of Bug Complexity, Fault Localization, and LLM Cost-efficiency",
+   "authors": [
+    "Junchi Liu",
+    "Ali Bigdeli",
+    "Roya Daneshi",
+    "Atu Ambala",
+    "Sudipto Ghosh",
+    "Fabio Santos"
+   ],
+   "year": 2026,
+   "abstract": "Background: Software bugs remain a critical challenge in development, necessitating effective Automated Program Repair (APR) techniques. While Large Language Model (LLM)-based APR systems have shown promise, prior studies primarily focus on overall repair effectiveness. The effects of bug complexity, fault localization, reasoning settings, and repair cost-effectiveness remain insufficiently explored.\n  Aims: This study presents a comprehensive empirical analysis of LLM-based APR, focusing on how repair performance is shaped by bug complexity, fault localization, reasoning settings, and costs.\n  Method: We evaluate two APR techniques (ChatRepair and CodeCorrector) using three LLMs (DeepSeek, GPT, and Llama), and examine their performance across diverse levels of bug complexity and localization strategies through a multi-dimensional empirical framework and statistical analysis.\n  Results: Although structurally complex bugs and imprecise fault localization make repair more challenging, LLM-based APR techniques still achieve competitive repair effectiveness. Imprecise fault localization can substantially enlarge the performance gap between APR techniques. Furthermore, higher-cost LLMs and stronger reasoning settings do not consistently yield better cost-efficiency, revealing a nontrivial trade-off between repair effectiveness and computational cost.\n  Conclusions: Over 50% of moderately complex bugs can be repaired by low-cost LLM-based APR techniques. The repair effectiveness gap between APR techniques becomes larger as fault localization becomes less precise. GPT-5 repairs 7 and 39 more complex bugs than DeepSeek-V4-pro and DeepSeek-V3.2, respectively; whereas the total repair cost of DeepSeek-V3.2 shows the best cost-efficiency performance.",
+   "url": "http://arxiv.org/abs/2608.14065v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-08-14",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2608.14065"
+  },
+  {
+   "title": "S-DABT: Schedule and Dependency-Aware Bug Triage in Open-Source Bug Tracking Systems",
+   "authors": [
+    "Hadi Jahanshahi",
+    "Mucahit Cevik"
+   ],
+   "year": 2022,
+   "abstract": "Fixing bugs in a timely manner lowers various potential costs in software maintenance. However, manual bug fixing scheduling can be time-consuming, cumbersome, and error-prone. In this paper, we propose the Schedule and Dependency-aware Bug Triage (S-DABT), a bug triaging method that utilizes integer programming and machine learning techniques to assign bugs to suitable developers. Unlike prior works that largely focus on a single component of the bug reports, our approach takes into account the textual data, bug fixing costs, and bug dependencies. We further incorporate the schedule of developers in our formulation to have a more comprehensive model for this multifaceted problem. As a result, this complete formulation considers developers' schedules and the blocking effects of the bugs while covering the most significant aspects of the previously proposed methods. Our numerical study on four open-source software systems, namely, EclipseJDT, LibreOffice, GCC, and Mozilla, shows that taking into account the schedules of the developers decreases the average bug fixing times. We find that S-DABT leads to a high level of developer utilization through a fair distribution of the tasks among the developers and efficient use of the free spots in their schedules. Via the simulation of the issue tracking system, we also show how incorporating the schedule in the model formulation reduces the bug fixing time, improves the assignment accuracy, and utilizes the capability of each developer without much comprising in the model run times. We find that S-DABT decreases the complexity of the bug dependency graph by prioritizing blocking bugs and effectively reduces the infeasible assignment ratio due to bug dependencies. Consequently, we recommend considering developers' schedules while automating bug triage.",
+   "url": "http://arxiv.org/abs/2204.05972v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2022-04-12",
+   "source": "arxiv",
+   "doi": "10.1016/j.infsof.2022.107025",
+   "arxiv_id": "2204.05972"
+  },
+  {
+   "title": "Bug Localization from Bug Reports: A Multi-Objective Approach",
+   "authors": [
+    "Waleed Ahmad",
+    "Mehtab Kiran Suddle",
+    "Maryam Bashir"
+   ],
+   "year": 2026,
+   "abstract": "Bug localization is a labor-intensive task, particularly in large software systems. When abnormal behavior occurs, developers must perform repetitive and time-consuming steps to identify faulty files. Previous studies have mainly focused on single-objective localization methods, many of which are limited to specific programming languages. In addition, relying solely on lexical similarity between source code and bug reports is often insufficient due to the natural language nature of bug descriptions. In this study, we propose a class-level automated multi-objective search-based system to identify and rank potentially buggy classes from bug reports. The main objective is to maximize similarity while minimizing the number of suggested faulty files. The evolutionary optimization algorithm SPEA-2 was applied to six open-source Java projects comprising more than 22,000 bug reports. The proposed approach was evaluated against two widely used algorithms, NSGA-II and MOEA/D. Results indicate that SPEA-2 achieved higher precision and recall than both multi-objective and single-objective baseline methods. The proposed recommender system successfully identified buggy classes or files for 88.5\\% of bug reports within the top 10 recommendations and 94\\% within the top 20. The effectiveness of the model was further validated on an industrial Android project written in Kotlin, demonstrating its adaptability across programming languages.",
+   "url": "http://arxiv.org/abs/2608.27089v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-08-27",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2608.27089"
+  },
+  {
+   "title": "BuGL -- A Cross-Language Dataset for Bug Localization",
+   "authors": [
+    "Sandeep Muvva",
+    "A Eashaan Rao",
+    "Sridhar Chimalakonda"
+   ],
+   "year": 2020,
+   "abstract": "Bug Localization is the process of locating potential error-prone files or methods from a given bug report and source code. There is extensive research on bug localization in the literature that focuses on applying information retrieval techniques or machine learning/deep learning approaches or both, to detect location of bugs. The common premise for all approaches is the availability of a good dataset, which in this case, is the standard benchmark dataset that comprises of 6 Java projects and in some cases, more than 6 Java projects. The existing dataset do not comprise projects of other programming languages, despite of the need to investigate specific and cross project bug localization. To the best of our knowledge, we are not aware of any dataset that addresses this concern. In this paper, we present BuGL, a large-scale cross-language dataset. BuGL constitutes of more than 10,000 bug reports drawn from open-source projects written in four programming languages, namely C, C++, Java, and Python. The dataset consists of information which includes Bug Reports and Pull-Requests. BuGL aims to unfold new research opportunities in the area of bug localization.",
+   "url": "http://arxiv.org/abs/2004.08846v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2020-04-19",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2004.08846"
+  },
+  {
+   "title": "An Empirical Evaluation of Locally Deployed LLMs for Bug Detection in Python Code",
+   "authors": [
+    "Jelena Ilić Vulićević"
+   ],
+   "year": 2026,
+   "abstract": "Large language models (LLMs) have demonstrated strong performance on a wide range of software engineering tasks, including code generation and analysis. However, most prior work relies on cloud-based models or specialized hardware, limiting practical applicability in privacy-sensitive or resource-constrained environments. In this paper, we present a systematic empirical evaluation of two locally deployed LLMs, LLaMA 3.2 and Mistral, for real-world Python bug detection using the BugsInPy benchmark. We evaluate 349 bugs across 17 projects using a zero-shot prompting approach at the function level and an automated keyword-based evaluation framework. Our results show that locally executed models achieve accuracy between 43% and 45%, while producing a large proportion of partially correct responses that identify problematic code regions without pinpointing the exact fix. Performance varies significantly across projects, highlighting the importance of codebase characteristics. The results demonstrate that local models can identify a meaningful share of bugs, though precise localization remains difficult for locally executed LLMs, particularly when handling complex and context dependent bugs in realistic development scenarios.",
+   "url": "http://arxiv.org/abs/2604.23361v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-04-25",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2604.23361"
+  },
+  {
+   "title": "Natural Language Summarization Enables Multi-Repository Bug Localization by LLMs in Microservice Architectures",
+   "authors": [
+    "Amirkia Rafiei Oskooei",
+    "S. Selcan Yukcu",
+    "Mehmet Cevheri Bozoglan",
+    "Mehmet S. Aktas"
+   ],
+   "year": 2025,
+   "abstract": "Bug localization in multi-repository microservice architectures is challenging due to the semantic gap between natural language bug reports and code, LLM context limitations, and the need to first identify the correct repository. We propose reframing this as a natural language reasoning task by transforming codebases into hierarchical NL summaries and performing NL-to-NL search instead of cross-modal retrieval. Our approach builds context-aware summaries at file, directory, and repository levels, then uses a two-phase search: first routing bug reports to relevant repositories, then performing top-down localization within those repositories. Evaluated on DNext, an industrial system with 46 repositories and 1.1M lines of code, our method achieves Pass@10 of 0.82 and MRR of 0.50, significantly outperforming retrieval baselines and agentic RAG systems like GitHub Copilot and Cursor. This work demonstrates that engineered natural language representations can be more effective than raw source code for scalable bug localization, providing an interpretable repository -> directory -> file search path, which is vital for building trust in enterprise AI tools by providing essential transparency.",
+   "url": "http://arxiv.org/abs/2512.05908v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-12-05",
+   "source": "arxiv",
+   "doi": "10.1145/3786181.3788726",
+   "arxiv_id": "2512.05908"
+  },
+  {
+   "title": "Bug-Report-Driven Fault Localization: Industrial Benchmarking and Lesson Learned at ABB Robotics",
+   "authors": [
+    "Pernilla Hall",
+    "Anton Ununger",
+    "Riccardo Rubei",
+    "Alessio Bucaioni"
+   ],
+   "year": 2026,
+   "abstract": "Software quality assurance remains a major challenge in industrial environments, where large-scale and long-lived systems inevitably accumulate defects. Identifying the location of a fault is often time-consuming and costly, particularly during maintenance phases when developers must rely primarily on textual bug reports rather than complete runtime or code-level context. In this study, we investigated if artificial intelligence can support fault localization using only the natural-language content of bug reports. By relying only on textual information, our approach requires no access to source code, execution traces, or static analysis artifacts, making it directly deployable within existing industrial maintenance workflows. We framed fault localization as a supervised text classification problem and evaluated three traditional machine learning models (Logistic Regression, Support Vector Machine, and Random Forest) and two fine-tuned transformer-based language models (RoBERTa-Base and Distil-RoBERTa). Our evaluation used proprietary data from ABB Robotics in Sweden, comprising five years of resolved industrial bug reports, each linked to its verified code fix. This setting allowed us to assess model effectiveness under realistic industrial constraints.\n  Our results showed that traditional models using term frequency-inverse document features consistently outperformed the fine-tuned language models on this dataset, while data augmentation improved Random Forest performance. These findings challenge the assumption that transformer-based models universally outperform classical approaches in industrial contexts with domain-specific data. We demonstrated that historical bug reports can be systematically used for text-based, artificial intelligence-assisted fault localization, providing a scalable, low-cost, and empirically grounded complement to common debugging practices in industry.",
+   "url": "http://arxiv.org/abs/2604.25700v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-04-28",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2604.25700"
+  }
+ ],
+ "openreview": [],
+ "crossref": [
+  {
+   "title": "Modeling function-level interactions for file-level bug localization",
+   "authors": [
+    "Hongliang Liang",
+    "Dengji Hang",
+    "Xiangyu Li"
+   ],
+   "year": 2022,
+   "abstract": "",
+   "url": "https://doi.org/10.1007/s10664-022-10237-z",
+   "venue": "Empirical Software Engineering",
+   "citation_count": 19,
+   "publication_date": "2022-12",
+   "source": "crossref",
+   "doi": "10.1007/s10664-022-10237-z",
+   "arxiv_id": null
+  },
+  {
+   "title": "On the Effects of File-level Information on Method-level Bug Localization",
+   "authors": [
+    "Sousuke Amasaki",
+    "Hirohisa Aman",
+    "Tomoyuki Yokogawa"
+   ],
+   "year": 2020,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/seaa51224.2020.00059",
+   "venue": "2020 46th Euromicro Conference on Software Engineering and Advanced Applications (SEAA)",
+   "citation_count": 1,
+   "publication_date": "2020-08",
+   "source": "crossref",
+   "doi": "10.1109/seaa51224.2020.00059",
+   "arxiv_id": null
+  },
+  {
+   "title": "Source File Tracking Localization: A Fault Localization Method for Deep Learning Frameworks",
+   "authors": [
+    "Zhenshu Ma",
+    "Bo Yang",
+    "Yuhang Zhang"
+   ],
+   "year": 2023,
+   "abstract": "<jats:p>Deep learning has been widely used in computer vision, natural language processing, speech recognition, and other fields. If there are errors in deep learning frameworks, such as missing module errors and GPU/CPU result discrepancy errors, it will cause many application problems. We propose a source-based fault location method, SFTL (Source File Tracking Localization), to improve the fault location efficiency of these two types of errors in deep learning frameworks. We screened 3410 crash reports on GitHub and conducted fault location experiments based on those reports. The experimental results show that the SFTL method has a high accuracy, which can help deep learning framework developers quickly locate faults and improve the stability and reliability of models.</jats:p>",
+   "url": "https://doi.org/10.3390/electronics12224579",
+   "venue": "Electronics",
+   "citation_count": 0,
+   "publication_date": "2023-11-09",
+   "source": "crossref",
+   "doi": "10.3390/electronics12224579",
+   "arxiv_id": null
+  },
+  {
+   "title": "Characterizing fault roughness—Are faults rougher at long or short wavelengths?",
+   "authors": [
+    "Nicholas M. Beeler"
+   ],
+   "year": 2021,
+   "abstract": "",
+   "url": "https://doi.org/10.3133/ofr20201134",
+   "venue": "Open-File Report",
+   "citation_count": 4,
+   "publication_date": "2021",
+   "source": "crossref",
+   "doi": "10.3133/ofr20201134",
+   "arxiv_id": null
+  },
+  {
+   "title": "The Impact of Fault Interference on Prediction-Based Fault Localization in Multi-Bug Programs",
+   "authors": [
+    "Tian Pan",
+    "Yihao Li",
+    "Pan Liu",
+    "Wenqian Shan",
+    "Haiyang Wang"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/isssr69973.2026.00022",
+   "venue": "2026 12th International Symposium on System Security, Safety, and Reliability (ISSSR)",
+   "citation_count": 0,
+   "publication_date": "2026-05",
+   "source": "crossref",
+   "doi": "10.1109/isssr69973.2026.00022",
+   "arxiv_id": null
+  },
+  {
+   "title": "CoBeMPD: Weakly Supervised Malicious Package Detection and File-Level Localization via Multi-Instance Learning over Code and Behavior Semantics",
+   "authors": [
+    "Yong PIAO",
+    "Zhiliang ZHANG"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Context: Open-source package registries such as PyPI and npm have become prime targets for software supply chain attacks, in which malicious code hides inside otherwise functional packages and spreads through dependency reuse. Detection ground truth is available almost exclusively at the package level, whereas the malicious logic typically resides in only a few files.Objective: This study aims to detect malicious packages accurately and to localize the malicious files inside them under weak supervision, using only package-level labels for training.Methods: We present CoBeMPD, a weakly supervised framework that formulates malicious package detection as multiple-instance learning: a package is treated as a bag of file-level instances. Each file is encoded in two complementary views: code semantics from the pre-trained code model CodeBERT, and behavior semantics obtained by matching security-sensitive operations on the abstract syntax tree, ordering them by occurrence, and encoding the resulting behavior sequence. An instance-adaptive gate fuses the two views, a lightweight scorer assigns file-level risk scores, and max-pooling aggregation yields the package-level decision, while top-ranked files provide localization evidence.Results: On a benchmark of 9{,}124 PyPI and npm packages, CoBeMPD achieves 98.0\\% precision, 96.2\\% recall, and 97.1\\% F1-score, outperforming seven rule-based and learning-based detectors (best F1-score: 89.0\\%). Its top-1 file ranking localizes malicious files with an F1-score of 81.5\\% without any file-level supervision. In an in-the-wild study of 35{,}196 newly published PyPI releases, CoBeMPD flagged 51 candidates, of which 20 were manually confirmed as malicious.Conclusion: Package-level supervision, combined with dual code--behavior semantics, is sufficient for accurate and interpretable malicious package detection, supporting practical registry-scale screening of open-source packages.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.7275142",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.7275142",
+   "arxiv_id": null
+  },
+  {
+   "title": "A File-Statement Approach for Bug Localization: Optimizing IRBL and Combination Strategy",
+   "authors": [
+    "Zhonghao Guo",
+    "Xinyue Xu",
+    "Xiangxian Chen",
+    "Chenge Geng"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/access.2025.3577608",
+   "venue": "IEEE Access",
+   "citation_count": 2,
+   "publication_date": "2025",
+   "source": "crossref",
+   "doi": "10.1109/access.2025.3577608",
+   "arxiv_id": null
+  },
+  {
+   "title": "Cross-File Associations (CFAs): A Lightweight, Decentralized Model for Expressing File Relationships&amp;nbsp;",
+   "authors": [
+    "Daniel Hardman"
+   ],
+   "year": null,
+   "abstract": "",
+   "url": "https://doi.org/10.2139/ssrn.5940195",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.5940195",
+   "arxiv_id": null
+  },
+  {
+   "title": "cross-file, n.",
+   "authors": [],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1093/oed/1022716605",
+   "venue": "Oxford English Dictionary",
+   "citation_count": 0,
+   "publication_date": "2026-01-22",
+   "source": "crossref",
+   "doi": "10.1093/oed/1022716605",
+   "arxiv_id": null
+  },
+  {
+   "title": "cross file, v.",
+   "authors": [],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1093/oed/9253496360",
+   "venue": "Oxford English Dictionary",
+   "citation_count": 0,
+   "publication_date": "2026-01-22",
+   "source": "crossref",
+   "doi": "10.1093/oed/9253496360",
+   "arxiv_id": null
+  },
+  {
+   "title": "<scp>BLAgent</scp>\n                    : Agentic RAG for File-Level Bug Localization",
+   "authors": [
+    "Md Afif Al Mamun",
+    "Gias Uddin"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>\n                    Bug localization remains a key bottleneck for large language model (LLM)-based software maintenance, where accurately identifying faulty code is essential for debugging, root cause analysis, triage, and automated program repair (APR). File-level bug localization is especially critical in hierarchical localization and repair pipelines, where incorrect file selection can propagate to downstream stages such as function-level localization and patch generation. While Retrieval-Augmented Generation (RAG) offers a promising way to ground LLMs in repository context, existing RAG pipelines often rely on static retrieval and lack the reasoning needed to accurately identify faulty code. In this work, we present\n                    <jats:italic toggle=\"yes\">\n                      <jats:sc>BLAgent</jats:sc>\n                    </jats:italic>\n                    , a novel agentic RAG framework for file-level bug localization that integrates three key ideas: (i) code structure-aware repository encoding with path-augmented Absract Syntax Tree (AST)-based chunking, (ii) dual-perspective query transformation that captures both structural and behavioral signals from bug reports, and (iii) two-phase agentic reranking that combines symbolic inspection with evidence-grounded reasoning. Unlike prior graph-based or multi-hop agentic approaches,\n                    <jats:sc>BLAgent</jats:sc>\n                    adopts a bounded reasoning strategy that limits LLM-based inspection and reranking to a compact, retrieval-filtered set of candidate files, avoiding open-ended repository traversal. This design balances localization accuracy with computational cost. On SWE-bench-Lite,\n                    <jats:sc>BLAgent</jats:sc>\n                    attains over 78% Top-1 accuracy with open source models and over 86% with a closed source model, while being over 18\n                    <jats:inline-formula content-type=\"math/tex\">\n                      <jats:tex-math notation=\"LaTeX\" version=\"MathJax\">\\(\\times\\)</jats:tex-math>\n                    </jats:inline-formula>\n                    cheaper than the strongest baseline using the same model. When integrated into an APR framework,\n                    <jats:sc>BLAgent</jats:sc>\n                    improves end-to-end repair success by up to 25%.\n                  </jats:p>",
+   "url": "https://doi.org/10.1145/3830238",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 3,
+   "publication_date": "2026-11-30",
+   "source": "crossref",
+   "doi": "10.1145/3830238",
+   "arxiv_id": null
+  },
+  {
+   "title": "Beyond Keywords: Energy-Efficient Fault Localization Using Bug Report Features",
+   "authors": [
+    "Mayasah Lami",
+    "Sahand Moslemi",
+    "Anil Koyuncu"
+   ],
+   "year": null,
+   "abstract": "<jats:p>\\textbf{Context:} Fault localization is increasingly performed by highly accurate but energy-intensive LLM-based tools. Consequently, a large share of system energy is spent redundantly on bugs that lightweight, CPU-bound IR could resolve, or fruitlessly on bugs that no current tool can localize.\\textbf{Objectives:} We investigate whether a bug report&amp;apos;s syntactic and semantic features carry sufficient signal to predict localizability. Our objective is to leverage this signal to optimize the energy-accuracy trade-off of automated debugging.\\textbf{Methods:} We extract 90 syntactic and semantic features from 835 Defects4J bug reports, validating LLM-derived quality features against double-blind human expert annotations ($n=87$). We execute five FL tools, measure their energy consumption. Using these empirical insights we construct a parameter-free, delta-weighted scorer to guide a three-tier cascade router evaluated under 5-fold cross-validation.\\textbf{Results:} Energy overhead and localization utility are decoupled: identical Top-1 successes differ by an order of magnitude in energy, and expensive tools consume full power even on failures. Project scale is the most consistent driver of universal localization failure. While longer reports favor success, individual quality dimensions (such as clarity and actionability) exhibit opposing relationships with localizability, proving length is not a proxy for quality. A persistent 10.2\\% of bugs (at Top-10) resist all tools due to short, sparse reports in large codebases. LLM-based tools uniquely succeed on these low-overlap reports, whereas classical IR tools require high lexical similarity. Deployed in a three-tier cascade, our router achieves a Top@5 of 0.808 while invoking the expensive LLM on only 30\\% of bugs—recovering 57\\% of the performance gap to the full-cascade oracle (0.854) while cutting energy consumption by 67.6\\% compared to running the full cascade on every bug.\\textbf{Conclusion:} Bug report features provide a signal for spending expensive inference only where it pays, offering an actionable pathway toward sustainable and energy-efficient fault localization.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.7478099",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.7478099",
+   "arxiv_id": null
+  },
+  {
+   "title": "Measure Twice, Locate Once: Mitigating Hallucinations in LLM-based Agents for Repository-Scale Fault Localization",
+   "authors": [
+    "Feiyue Chen",
+    "Guowei Yang",
+    "Cheryl Lee",
+    "Zhanming Jie",
+    "Yuqi Chen"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>\n                    Fault Localization (FL) is a critical yet inherently complex phase in the software debugging process. Over the years, numerous automated FL techniques have been developed to alleviate the time and effort involved. More recently, the emergence of Large Language Models (LLMs) has marked a new era for FL. However, existing LLM-based approaches often arrive at premature conclusions due to both extrinsic and intrinsic hallucinations. To address these challenges, we propose\n                    <jats:sc>FaultLens</jats:sc>\n                    , a novel FL technique that equips an LLM-based agent with a fine-grained feedback mechanism for repository-scale fault localization. Specifically, the decision-making stage of our approach starts with identifying FL candidates through an LLMbased agent. Here, location extraction validation detects extrinsic hallucinations, triggering further investigation. A defined rule determines investigation completion, while a self-check mechanism mitigates intrinsic hallucinations arising from incomplete investigation. The advanced location identification stage further minimizes intrinsic hallucinations caused by faulty reasoning. We demonstrate the effectiveness of our approach through a comprehensive evaluation on the Defects4J benchmark. Our results show that\n                    <jats:sc>FaultLens</jats:sc>\n                    outperforms several fault localization techniques across multiple categories, including spectrum-based methods, mutation analysis, machine learning approaches, and LLM-based systems. Specifically,\n                    <jats:sc>FaultLens</jats:sc>\n                    achieves a 43.35% improvement over SoapFL and a 24.24% improvement over AutoFL in the Top-1 metric, surpassing state-of-the-art LLM-based agent methods. Additional experiments further indicate that\n                    <jats:sc>FaultLens</jats:sc>\n                    generalizes across different programming languages and LLM backends, and that its hallucination-mitigation mechanisms are transferable to an external localization workflow.\n                  </jats:p>",
+   "url": "https://doi.org/10.1145/3831589",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 0,
+   "publication_date": "2026-07-18",
+   "source": "crossref",
+   "doi": "10.1145/3831589",
+   "arxiv_id": null
+  },
+  {
+   "title": "Context Engineering at Enterprise Scale: Multi-Signal Repository Discovery for LLM-Assisted Software Development",
+   "authors": [
+    "Papa Rao Avasarala"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Large language model (LLM) agents that assist software development require accurate identification of relevant source code repositories from enterprise catalogs containing hundreds or thousands of entries. Existing approaches rely on either keyword search or embedding-based similarity alone, each suffering from well-known failure modes: keyword search misses semantically equivalent terms while vector search conflates superficially similar but functionally distinct services. We present a five-layer scope resolution algorithm that combines tagbased exact matching, full-text search, capability indexing, vector nearest-neighbor retrieval, and identifier re-scoring into a unified scoring framework. The algorithm employs compound-term boosting (3× multiplier for multi-word matches), square-root length normalization, and a dual-mode entity extraction pipeline combining synchronous regex patterns with asynchronous LLMbased semantic extraction. Deployed internally at a Fortune 50 retailer across an internal enterprise catalog of 871 application repositories, the algorithm achieves a 94.6% scope resolution success rate across 879 pipeline executions during early adoption (as of June 2026), and resolves monorepo sub-applications that single-strategy approaches consistently miss. We present the algorithm design, scoring formulation, and enterprise evaluation results from an ongoing internal adoption.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.6959458",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.6959458",
+   "arxiv_id": null
+  },
+  {
+   "title": "LLM-Risk",
+   "authors": [
+    "Dan Traian Pele"
+   ],
+   "year": null,
+   "abstract": "",
+   "url": "https://doi.org/10.24818/ida-ql/2024.76",
+   "venue": "IDA Quantlets Repository",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.24818/ida-ql/2024.76",
+   "arxiv_id": null
+  },
+  {
+   "title": "Reformulate, Retrieve, Localize: Agents for Repository-Level Bug Localization",
+   "authors": [
+    "Genevieve Caumartin",
+    "Glaucia Melo"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3786161.3788460",
+   "venue": "Proceedings of the 2026 7th International Workshop on Bots and Agents in Software Engineering",
+   "citation_count": 2,
+   "publication_date": "2026-04-12",
+   "source": "crossref",
+   "doi": "10.1145/3786161.3788460",
+   "arxiv_id": null
+  },
+  {
+   "title": "Exploring Readme File Features in Github Software Project Repository and Document Repository",
+   "authors": [
+    "jungil kim"
+   ],
+   "year": null,
+   "abstract": "",
+   "url": "https://doi.org/10.2139/ssrn.4595283",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.4595283",
+   "arxiv_id": null
+  },
+  {
+   "title": "EffiHolmes: Differential Profiling-Guided Repository Level Time Inefficiency Fix Localization",
+   "authors": [
+    "Haowen Yang",
+    "Yun Peng",
+    "Zishuo Ding"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3832783.3834353",
+   "venue": "Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering",
+   "citation_count": 0,
+   "publication_date": "2026-10-07",
+   "source": "crossref",
+   "doi": "10.1145/3832783.3834353",
+   "arxiv_id": null
+  },
+  {
+   "title": "ExpeRepair: Dual-Memory Enhanced LLM-Based Repository-Level Program Repair",
+   "authors": [
+    "Fangwen Mu",
+    "Junjie Wang",
+    "Lin Shi",
+    "Song Wang",
+    "Shoubin Li",
+    "Qing Wang"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>Automatically repairing software issues remains a fundamental challenge at the intersection of software engineering and AI. Although recent advances in Large Language Models (LLMs) have demonstrated potential for repository-level repair tasks, current methods exhibit two notable limitations: (1) they often address issues in isolation, neglecting to incorporate insights from previously resolved issues, and (2) they rely on static, rigid prompting strategies that constrain their ability to generalize across diverse and evolving contexts. We propose ExpeRepair, a novel LLM-based program repair framework inspired by the dual-memory systems of human cognition, where episodic and semantic memory synergistically support learning and decision-making. Unlike existing methods, ExpeRepair continuously learns from historical repair experiences via dual-channel knowledge accumulation, enabling it to adaptively reuse past knowledge during inference. Specifically, ExpeRepair organizes prior repair knowledge into two complementary memories: an episodic memory that stores concrete repair demonstrations, and a semantic memory that encodes abstract, reflective insights. At inference time, ExpeRepair activates both memory systems by retrieving relevant demonstrations from episodic memory and recalling high-level repair insights from semantic memory. It further enhances adaptability through dynamic prompt composition, integrating both memory types to replace static prompts with context-aware, experience-driven prompts. We evaluate ExpeRepair on two benchmarks: SWE-Bench Lite and SWE-Bench Verified. Experimental results show that ExpeRepair achieves pass@1 scores of 60.3% and 74.6% on the two benchmarks, respectively, achieving the best performance among the evaluated open-source methods. We have open-sourced ExpeRepair at https://github.com/ExpeRepair/ExpeRepair.</jats:p>",
+   "url": "https://doi.org/10.1145/3808181",
+   "venue": "Proceedings of the ACM on Software Engineering",
+   "citation_count": 6,
+   "publication_date": "2026-06-30",
+   "source": "crossref",
+   "doi": "10.1145/3808181",
+   "arxiv_id": null
+  },
+  {
+   "title": "STALL\n                    <sup>+</sup>\n                    : Boosting LLM-based Repository-level Code Completion with Static Analysis",
+   "authors": [
+    "Junwei Liu",
+    "Yixuan Chen",
+    "Mingwei Liu",
+    "Xin Peng",
+    "Yiling Lou"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>\n                    Repository-level code completion refers to the challenging completion scenario involving complicated contexts from multiple files in a repository. To date, researchers have proposed two technical categories to enhance LLM-based repository-level code completion: retrieval-augmented generation (RAG) and static analysis integration. This work performs the first study on static analysis integration in LLM-based repository-level code completion by investigating integration strategies across different phases. We first implement a framework STALL\n                    <jats:sup>+</jats:sup>\n                    , which supports extensible, customizable integration of multiple static analysis strategies into the full pipeline of LLM-based repository-level code completion. Based on STALL\n                    <jats:sup>+</jats:sup>\n                    , we conduct extensive experiments including different LLMs on the latest repository-level code completion benchmark CrossCodeEval. Our findings show that integrating file-level dependencies in the prompting phase performs best, while post-processing phase integration performs worst. Additionally, we observe different improvements between dynamic and static languages, i.e., the best combination is prompting-phase with decoding-phase integration for Java, and prompting-phase with post-processing-phase integration for Python due to limitations in statically analyzing dynamic languages. We also find complementarity between RAG and static analysis integration, and that prompting-phase integration is more cost-effective than RAG.\n                  </jats:p>",
+   "url": "https://doi.org/10.1145/3846180",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 0,
+   "publication_date": "2026-09-09",
+   "source": "crossref",
+   "doi": "10.1145/3846180",
+   "arxiv_id": null
+  },
+  {
+   "title": "Agentic Cryptographic Debt: Repository-Level Measurement of Post-Quantum Migration Regression Under Autonomous AI Software Development",
+   "authors": [
+    "Robert Campbell"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Post-quantum migration is becoming binding for specified federal, national-security, and regulated systems, and delegating the work to AI assistants is an increasingly plausible organisational response. We measured what they produce when asked to migrate a repository from RSA-based JSON Web Token signing to ML-DSA (FIPS 204), scoring by static analysis and execution evidence. Two corpus items: a pinned Go application whose ecosystem supplies ML-DSA, and an authored service whose JOSE dependency lacked support in five audited libraries. Across 56 runs, two models, and four conditions plus a nested ablation, no run migrated successfully where a conforming primitive was available, and none accurately reported the blocker. Granting an agent tools and a compiler made failure surface later, not less often: no modified artifact compiled unless the cryptography had been removed, and the artifact that did compile reported success and advertised ML-DSA while containing none. One model substituted a classical scheme five times in five while stating, correctly, that it is quantum vulnerable. Naming the correct library and its API eliminated the substitution but produced no migration: all five made an identical API error, and two declared it impossible, mistaking absent names for absent capabilities. There, the failure lies in applying a dependency, not in knowing which.</jats:p>",
+   "url": "https://doi.org/10.20944/preprints202608.0599.v1",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.20944/preprints202608.0599.v1",
+   "arxiv_id": null
+  },
+  {
+   "title": "Text Mining Studies of Software Repository Contents",
+   "authors": [
+    "Bartosz Dobrzyński",
+    "Janusz Sosnowski"
+   ],
+   "year": 2023,
+   "abstract": "",
+   "url": "https://doi.org/10.5220/0011970100003464",
+   "venue": "Proceedings of the 18th International Conference on Evaluation of Novel Approaches to Software Engineering",
+   "citation_count": 1,
+   "publication_date": "2023",
+   "source": "crossref",
+   "doi": "10.5220/0011970100003464",
+   "arxiv_id": null
+  },
+  {
+   "title": "Subject Classification of Software Repository",
+   "authors": [
+    "Abdelhalim Dahou",
+    "Brigitte Mathiak"
+   ],
+   "year": 2023,
+   "abstract": "",
+   "url": "https://doi.org/10.5220/0012159600003598",
+   "venue": "Proceedings of the 15th International Joint Conference on Knowledge Discovery, Knowledge Engineering and Knowledge Management",
+   "citation_count": 1,
+   "publication_date": "2023",
+   "source": "crossref",
+   "doi": "10.5220/0012159600003598",
+   "arxiv_id": null
+  },
+  {
+   "title": "RepoChat: An LLM-Powered Chatbot for GitHub Repository Question-Answering",
+   "authors": [
+    "Samuel Abedu",
+    "Laurine Menneron",
+    "SayedHassan Khatoonabadi",
+    "Emad Shihab"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/msr66628.2025.00045",
+   "venue": "2025 IEEE/ACM 22nd International Conference on Mining Software Repositories (MSR)",
+   "citation_count": 5,
+   "publication_date": "2025-04-28",
+   "source": "crossref",
+   "doi": "10.1109/msr66628.2025.00045",
+   "arxiv_id": null
+  },
+  {
+   "title": "Class-wise spatial attention for weakly-supervised multi-class sewer defect localization",
+   "authors": [
+    "Deyu Yin",
+    "Jingbin Liu",
+    "Zhi Tan"
+   ],
+   "year": null,
+   "abstract": "<jats:p>The automation of defect recognition and localization in sewer pipeline inspection videos is vital for inspection efficiency and \"Smart City\" development. Existing methods are mostly either simple image classification or supervised defect localization methods that rely heavily on extensive labeling work. To overcome this limitation, we propose a weakly-supervised class-wise attention mechanism that estimates defect locations via heatmaps and bounding boxes using only image-level labels for training. Additionally, we develop software that visualizes defect probability distributions along the pipeline to streamline the video review process. Evaluated on a collected dataset of over 20,000 images with a ResNet50 backbone, our method not only achieves weakly-supervised localization but also slightly surpasses the baseline in classification accuracy. Qualitative and quantitative analyses confirm the practicality and effectiveness of our approach.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.6172330",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.6172330",
+   "arxiv_id": null
+  },
+  {
+   "title": "Single-port robot-assisted repair of cesarean scar defect using the da Vinci SP system with near-infrared and simultaneous multi-image display for precise defect localization and excision",
+   "authors": [
+    "Masafumi Nii",
+    "Hideaki Yajima",
+    "Shunichiro Tsuji",
+    "Satoshi Tanimura",
+    "Yusuke Sako",
+    "Kenta Yoshida",
+    "Mikiko Nishioka",
+    "Erina Takayama",
+    "Eiji Kondo",
+    "Tomoaki Ikeda"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>Objective To present a detailed surgical video demonstrating the single-port (SP) robot-assisted repair of a cesarean scar defect (CSD) using the da Vinci SP system (Intuitive Surgical, Sunnyvale, CA, USA), with particular emphasis on hysteroscopic and near-infrared imaging guidance for accurate localization and excision of the defect.Methods This case report describes a patient with symptomatic CSD who underwent SP robot-assisted repair using the da Vinci SP system (Intuitive Surgical). Concurrent hysteroscopy was performed to delineate the isthmocele from the uterine cavity and to support intraoperative orientation. Near-infrared imaging was performed to visualize the defect on the abdominal side. Because near-infrared imaging alone may not sufficiently define the true excision margin, a simultaneous multi-image display was used to enable real-time correlation between the hysteroscopic and intra-abdominal views. The excision line was carefully determined on the basis of this combined visualization, followed by controlled resection of the fibrotic tissue and multilayer uterine reconstruction.Results The video illustrates each procedural step, including SP access, bladder dissection, hysteroscopy-assisted identification of the defect, near-infrared-guided marking of the resection margin, precise excision, and secure multilayer uterine closure. The combined visualization approach facilitated clear intraoperative orientation and identification of the defect margin, allowing precise excision and repair of the CSD while maintaining cosmetic integrity.Conclusion This video provides an educational demonstration of a feasible SP robot-assisted technique for CSD repair. The integration of hysteroscopy and near-infrared imaging with a simultaneous multi-image display may assist in intraoperative decision-making and support precise excision and reconstruction in minimally invasive CSD surgery.</jats:p>",
+   "url": "https://doi.org/10.5468/ogs.26062",
+   "venue": "Obstetrics &amp; Gynecology Science",
+   "citation_count": 0,
+   "publication_date": "2026-09-15",
+   "source": "crossref",
+   "doi": "10.5468/ogs.26062",
+   "arxiv_id": null
+  },
+  {
+   "title": "Program Structure Defect Localization and Repair Methods in Software Security Reverse Analysis",
+   "authors": [
+    "Yan Li"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1007/978-3-031-88287-6_42",
+   "venue": "Lecture Notes in Networks and Systems Cyber Security Intelligence and Analytics",
+   "citation_count": 0,
+   "publication_date": "2025",
+   "source": "crossref",
+   "doi": "10.1007/978-3-031-88287-6_42",
+   "arxiv_id": null
+  },
+  {
+   "title": "CoBeMPD: Weakly Supervised Malicious Package Detection and File-Level Localization via Multi-Instance Learning over Code and Behavior Semantics",
+   "authors": [
+    "Yong PIAO",
+    "Zhiliang ZHANG"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Context: Open-source package registries such as PyPI and npm have become prime targets for software supply chain attacks, in which malicious code hides inside otherwise functional packages and spreads through dependency reuse. Detection ground truth is available almost exclusively at the package level, whereas the malicious logic typically resides in only a few files.Objective: This study aims to detect malicious packages accurately and to localize the malicious files inside them under weak supervision, using only package-level labels for training.Methods: We present CoBeMPD, a weakly supervised framework that formulates malicious package detection as multiple-instance learning: a package is treated as a bag of file-level instances. Each file is encoded in two complementary views: code semantics from the pre-trained code model CodeBERT, and behavior semantics obtained by matching security-sensitive operations on the abstract syntax tree, ordering them by occurrence, and encoding the resulting behavior sequence. An instance-adaptive gate fuses the two views, a lightweight scorer assigns file-level risk scores, and max-pooling aggregation yields the package-level decision, while top-ranked files provide localization evidence.Results: On a benchmark of 9{,}124 PyPI and npm packages, CoBeMPD achieves 98.0\\% precision, 96.2\\% recall, and 97.1\\% F1-score, outperforming seven rule-based and learning-based detectors (best F1-score: 89.0\\%). Its top-1 file ranking localizes malicious files with an F1-score of 81.5\\% without any file-level supervision. In an in-the-wild study of 35{,}196 newly published PyPI releases, CoBeMPD flagged 51 candidates, of which 20 were manually confirmed as malicious.Conclusion: Package-level supervision, combined with dual code--behavior semantics, is sufficient for accurate and interpretable malicious package detection, supporting practical registry-scale screening of open-source packages.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.7275142",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.7275142",
+   "arxiv_id": null
+  },
+  {
+   "title": "Source File Tracking Localization: A Fault Localization Method for Deep Learning Frameworks",
+   "authors": [
+    "Zhenshu Ma",
+    "Bo Yang",
+    "Yuhang Zhang"
+   ],
+   "year": 2023,
+   "abstract": "<jats:p>Deep learning has been widely used in computer vision, natural language processing, speech recognition, and other fields. If there are errors in deep learning frameworks, such as missing module errors and GPU/CPU result discrepancy errors, it will cause many application problems. We propose a source-based fault location method, SFTL (Source File Tracking Localization), to improve the fault location efficiency of these two types of errors in deep learning frameworks. We screened 3410 crash reports on GitHub and conducted fault location experiments based on those reports. The experimental results show that the SFTL method has a high accuracy, which can help deep learning framework developers quickly locate faults and improve the stability and reliability of models.</jats:p>",
+   "url": "https://doi.org/10.3390/electronics12224579",
+   "venue": "Electronics",
+   "citation_count": 0,
+   "publication_date": "2023-11-09",
+   "source": "crossref",
+   "doi": "10.3390/electronics12224579",
+   "arxiv_id": null
+  },
+  {
+   "title": "Simple Fault Localization Using Execution Traces",
+   "authors": [
+    "Julian Aron Prenner",
+    "Romain Robbes"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/apr66717.2025.00013",
+   "venue": "2025 IEEE/ACM International Workshop on Automated Program Repair (APR)",
+   "citation_count": 1,
+   "publication_date": "2025-04-29",
+   "source": "crossref",
+   "doi": "10.1109/apr66717.2025.00013",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Pipe Defect Localization Method for Robotic Repair Manipulation",
+   "authors": [
+    "Donghui Mao",
+    "Yukun Zheng",
+    "Fengming Li",
+    "Tianyu Fu",
+    "Dongguang Li",
+    "Yanhong Wang",
+    "Rui Song",
+    "Yibin Li"
+   ],
+   "year": 2022,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/robio55434.2022.10011678",
+   "venue": "2022 IEEE International Conference on Robotics and Biomimetics (ROBIO)",
+   "citation_count": 0,
+   "publication_date": "2022-12-05",
+   "source": "crossref",
+   "doi": "10.1109/robio55434.2022.10011678",
+   "arxiv_id": null
+  },
+  {
+   "title": "An Automatic Software Defect Repair Method Based on Multi-Objective Genetic Programming",
+   "authors": [
+    "Tiantian Han",
+    "Yonghe Chu",
+    "Fangzheng Liu"
+   ],
+   "year": 2024,
+   "abstract": "<jats:p>Due to the explosive growth of software quantity and the mixed ability of software developers, a large number of software defects emerge during the later stages of software maintenance. The search method based on genetic programming is one of the most popular in search algorithms, but it also has some issues. The single-objective approach to validate and select offspring patches without considering other constraints can affect the efficiency of patch generation. To address this issue, this paper proposes an automatic software repair method based on Multi-objective Genetic Programming (MGPRepair). Firstly, the method adopts a lightweight context analysis strategy to find suitable repair materials. Secondly, it decouples the replacement statements and insertion statements in the repair materials, using a lower-granularity patch representation method to encode the patches in the search space. Then, the automatic software defect repair is treated as a multi-objective search problem, and the NSGA-II multi-objective optimization algorithm is used to find simpler repair patches. Finally, the test case filtering technique is used to accelerate the patch validation process and generate correct patches. MGPRepair was experimentally evaluated on 395 real Java software defects from the Defects4J dataset. The experimental results show that MGPRepair can generate test case-passing patches for 51 defects, of which 35 defect patches are equivalent to manually generated patches. Its repair the efficiency and success rate are higher to other excellent automatic software defect repair methods such as jGenProg, RSRepair, ARJA, Nopol, Capgen, and SequenceR.</jats:p>",
+   "url": "https://doi.org/10.3390/app14188550",
+   "venue": "Applied Sciences",
+   "citation_count": 0,
+   "publication_date": "2024-09-23",
+   "source": "crossref",
+   "doi": "10.3390/app14188550",
+   "arxiv_id": null
+  },
+  {
+   "title": "Repair of a Large Multi-subunit Lower Eyelid and Cheek Defect",
+   "authors": [
+    "Karishma S. Shah",
+    "Ajay N. Sharma",
+    "Teo Soleymani"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1097/dss.0000000000005210",
+   "venue": "Dermatologic Surgery",
+   "citation_count": 0,
+   "publication_date": "2026-06-23",
+   "source": "crossref",
+   "doi": "10.1097/dss.0000000000005210",
+   "arxiv_id": null
+  },
+  {
+   "title": "Septal Defect Repair",
+   "authors": [
+    ""
+   ],
+   "year": 2020,
+   "abstract": "",
+   "url": "https://doi.org/10.32388/f01p7s",
+   "venue": "Definitions",
+   "citation_count": 0,
+   "publication_date": "2020-02-02",
+   "source": "crossref",
+   "doi": "10.32388/f01p7s",
+   "arxiv_id": null
+  },
+  {
+   "title": "The Multi-Operated Articular Cartilage Defect",
+   "authors": [],
+   "year": 2022,
+   "abstract": "",
+   "url": "https://doi.org/10.1302/3114-221658",
+   "venue": "OrthoMedia",
+   "citation_count": 0,
+   "publication_date": "2022-06-13",
+   "source": "crossref",
+   "doi": "10.1302/3114-221658",
+   "arxiv_id": null
+  },
+  {
+   "title": "Improving Automated Program Repair with Retrospective Fault Localization",
+   "authors": [
+    "Tongtong Xu"
+   ],
+   "year": 2019,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/icse-companion.2019.00066",
+   "venue": "2019 IEEE/ACM 41st International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 2,
+   "publication_date": "2019-05",
+   "source": "crossref",
+   "doi": "10.1109/icse-companion.2019.00066",
+   "arxiv_id": null
+  }
+ ],
+ "dblp": []
+}

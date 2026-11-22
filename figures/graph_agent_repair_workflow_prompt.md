@@ -9,7 +9,7 @@
 
 修复后，依次进行自动检查和 Verifier 独立审查，然后输出补丁。检查或审查发现问题时，系统可根据反馈返回修复、重新规划或重新定位；预算耗尽时也可能输出尚待验证的补丁。
 
-实现依据：`baselines/graph/multi_agent.py` 中的 `route_after_navigation`、`AGENT_GRAPH_EDGES` 和 `run_graph_agent`，以及 `baselines/graph/agent_prompts.py` 中的角色定义。
+实现依据：`agents/graph/multi_agent.py` 中的 `route_after_navigation`、`AGENT_GRAPH_EDGES` 和 `run_graph_agent`，以及 `agents/graph/agent_prompts.py` 中的角色定义。
 
 ## 绘图模型提示词
 

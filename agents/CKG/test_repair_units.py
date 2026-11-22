@@ -173,3 +173,22 @@ def test_full_orchestrator_closes_units_and_preserves_prerequisite_on_escalation
     records = [json.loads(line) for line in trace_path.read_text().splitlines()]
     assert not any(e for e in records if e["event"] == "repair_unit_rollback" and e["affected_units"])
     assert any(e["event"] == "repair_unit_verification" and e["complete"] for e in records)
+
+
+def test_cross_file_edit_batch_registers_all_paths_in_repair_unit(setup):
+    _, state, tools, coord, _, _ = setup
+    assert coord.select()["unit_id"] == "a"
+    args = {
+        "edits": [
+            {"path": "src/a.rs", "old_text": "{ 0 }", "new_text": "{ 5 }"},
+            {"path": "src/b.rs", "old_text": "{ 0 }", "new_text": "{ 6 }"},
+        ]
+    }
+    rev_before = state._revision
+    coord.before_tool("edit_file", args)
+    out = tools["edit_file"].invoke(args)
+    assert "Updated 2 files atomically" in out
+    coord.observe("edit_file", args, out, rev_before)
+    unit_a = coord._unit("a")
+    assert "src/a.rs" in unit_a["paths"] and "src/b.rs" in unit_a["paths"]
+    assert {"src/a.rs", "src/b.rs"} <= unit_a["touched"]

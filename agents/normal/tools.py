@@ -20,6 +20,17 @@ from langchain_core.tools import tool
 _ORIGINAL_SUBPROCESS_RUN = subprocess.run
 
 
+def _load_constraints():
+    path = Path(__file__).resolve().parents[1] / "shared" / "file_constraints.py"
+    spec = importlib.util.spec_from_file_location("shared_file_constraints", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_CONSTRAINTS = _load_constraints()
+
+
 def _format_edit_snippet(content: str, line_ranges: list[tuple[int, int]], context: int = 3) -> str:
     lines = content.splitlines()
     if not lines or not line_ranges:
@@ -371,11 +382,47 @@ class PatchState:
             git(work, "add", "--force", "--all")
             return git(work, "diff", "--cached", "--no-ext-diff", "--no-color", "--binary", baseline).decode("utf-8", errors="replace")
 
+    def read_original_bytes(self, relative: Path) -> bytes | None:
+        with self._lock:
+            if relative in self.originals:
+                entry = self.originals[relative]
+                return entry[0] if entry is not None else None
+            root = self.root.resolve()
+            if self._is_git:
+                try:
+                    res = subprocess.run(
+                        ["git", "show", f"HEAD:{relative.as_posix()}"],
+                        cwd=root,
+                        capture_output=True,
+                    )
+                    if res.returncode == 0:
+                        return res.stdout
+                except Exception:
+                    pass
+                return None
+            source = root / relative
+            return source.read_bytes() if source.is_file() else None
+
+    def submittable_paths(self) -> list[Path]:
+        with self._lock:
+            candidates = [
+                p for p in self.changed_paths()
+                if not _CONSTRAINTS.is_prohibited_path(p.as_posix())
+            ]
+            if not candidates:
+                return []
+            patch = self.build_patch(candidates)
+            conflicts = _CONSTRAINTS.detect_inline_test_patch_conflicts(patch, self.read_original_bytes)
+            if conflicts:
+                bad = {Path(msg.split(": ", 1)[0]) for msg in conflicts}
+                candidates = [p for p in candidates if p not in bad]
+            return candidates
+
     def auto_submit_patch(self) -> str:
         with self._lock:
             if self.patch:
                 return self.patch
-            selected = self.changed_paths()
+            selected = self.submittable_paths()
             if not selected:
                 return ""
             patch = self.build_patch(selected)
@@ -537,16 +584,33 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
     @tool
     @synchronized
     def write_file(path: str, content: str | None) -> str:
-        """Write UTF-8 contents in the working copy; null deletes a file."""
+        """Write UTF-8 contents in the working copy; null deletes a file.
+
+        Modifying, deleting, or creating test/bench files, pre-existing inline
+        #[cfg(test)]/mod tests blocks, or generated/lock files (e.g. Cargo.lock,
+        target/, .cargo/, *.rs.bk, *.snap) is prohibited.
+        """
         try:
             target = resolve_path(path)
             relative = target.relative_to(root)
             if not relative.parts or (content is not None and not isinstance(content, str)):
                 raise ValueError("Provide a file path and string or null content")
+            reason = _CONSTRAINTS.prohibited_write_reason(relative.as_posix())
+            if reason:
+                raise ValueError(reason)
             if target.exists() and not target.is_file():
                 raise ValueError("Path is not a regular file")
             if content is None and not target.is_file():
                 raise ValueError("Cannot delete a missing file")
+            orig_bytes = state.read_original_bytes(relative)
+            if orig_bytes is not None:
+                inline_err = _CONSTRAINTS.inline_test_edit_error(
+                    orig_bytes.decode("utf-8", errors="replace"),
+                    content,
+                    relative.as_posix(),
+                )
+                if inline_err:
+                    raise ValueError(inline_err)
             if relative not in state.originals:
                 state.originals[relative] = ((target.read_bytes(), target.stat().st_mode) if target.is_file() else None)
             state.patch = ""
@@ -562,15 +626,31 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
     @tool
     @synchronized
     def edit_file(path: str, old_text: str, new_text: str) -> str:
-        """Replace one exact occurrence of old_text with new_text in an existing UTF-8 file."""
+        """Replace one exact occurrence of old_text with new_text in an existing UTF-8 file.
+
+        Modifying test/bench files, pre-existing inline #[cfg(test)]/mod tests
+        blocks, or generated/lock files is prohibited.
+        """
         try:
             target = resolve_path(path)
             relative = target.relative_to(root)
+            reason = _CONSTRAINTS.prohibited_write_reason(relative.as_posix())
+            if reason:
+                raise ValueError(reason)
             if not target.is_file():
                 raise ValueError(f"File does not exist: {path}")
             raw_bytes = target.read_bytes()
             content = raw_bytes.decode("utf-8")
             updated, line_range = _apply_exact_replacement(content, old_text, new_text)
+            orig_bytes = state.read_original_bytes(relative)
+            if orig_bytes is not None:
+                inline_err = _CONSTRAINTS.inline_test_edit_error(
+                    orig_bytes.decode("utf-8", errors="replace"),
+                    updated,
+                    relative.as_posix(),
+                )
+                if inline_err:
+                    raise ValueError(inline_err)
             if relative not in state.originals:
                 state.originals[relative] = (raw_bytes, target.stat().st_mode)
             state.patch = ""
@@ -581,23 +661,126 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         except (OSError, UnicodeError, ValueError) as exc:
             return f"Error editing {path}: {exc}"
 
+    def _prohibited_git_rename_targets() -> set[Path]:
+        if not state._is_git:
+            return set()
+        prohibited: set[Path] = set()
+        try:
+            raw = subprocess.run(
+                ["git", "-c", "core.quotepath=false", "status", "--porcelain", "-z", "-uall"],
+                cwd=root,
+                capture_output=True,
+                check=True,
+            ).stdout
+            tokens = raw.split(b"\x00")
+            idx = 0
+            while idx < len(tokens):
+                entry = tokens[idx]
+                idx += 1
+                if len(entry) < 4:
+                    continue
+                status = entry[:2].decode("ascii", errors="replace")
+                if status[0] in ("R", "C") or status[1] in ("R", "C"):
+                    p1 = Path(entry[3:].decode("utf-8", errors="surrogateescape"))
+                    p2 = Path(tokens[idx].decode("utf-8", errors="surrogateescape")) if idx < len(tokens) and tokens[idx] else None
+                    if p2 is not None:
+                        idx += 1
+                    if _CONSTRAINTS.is_prohibited_path(p1.as_posix()) or (p2 is not None and _CONSTRAINTS.is_prohibited_path(p2.as_posix())):
+                        prohibited.add(p1)
+                        if p2 is not None:
+                            prohibited.add(p2)
+        except Exception:
+            pass
+        return prohibited
+
+    def _revert_prohibited_changes(pre_snapshots: dict[Path, tuple | None]) -> list[str]:
+        reverted: list[str] = []
+        rename_targets = _prohibited_git_rename_targets()
+        for rel in state.changed_paths():
+            rel_posix = rel.as_posix()
+            violates = _CONSTRAINTS.is_prohibited_path(rel_posix) or rel in rename_targets
+            if not violates and rel.suffix == ".rs":
+                orig_bytes = state.read_original_bytes(rel)
+                if orig_bytes is not None:
+                    target_file = root / rel
+                    cur_text = (
+                        target_file.read_bytes().decode("utf-8", errors="replace")
+                        if target_file.is_file()
+                        else None
+                    )
+                    if _CONSTRAINTS.inline_test_edit_error(
+                        orig_bytes.decode("utf-8", errors="replace"),
+                        cur_text,
+                        rel_posix,
+                    ):
+                        violates = True
+            if not violates:
+                continue
+
+            if rel in pre_snapshots:
+                _CONSTRAINTS.restore_file_entry(root / rel, pre_snapshots[rel])
+            elif state._is_git:
+                subprocess.run(["git", "reset", "-q", "HEAD", "--", rel_posix], cwd=root, capture_output=True)
+                in_head = subprocess.run(
+                    ["git", "cat-file", "-e", f"HEAD:{rel_posix}"],
+                    cwd=root,
+                    capture_output=True,
+                ).returncode == 0
+                if in_head:
+                    subprocess.run(["git", "checkout", "-q", "--", rel_posix], cwd=root, capture_output=True)
+                else:
+                    target_file = root / rel
+                    if target_file.is_symlink() or target_file.is_file():
+                        target_file.unlink()
+                    elif target_file.is_dir():
+                        shutil.rmtree(target_file, onerror=_remove_readonly)
+            elif rel in state.originals:
+                _CONSTRAINTS.restore_file_entry(root / rel, state.originals[rel])
+            else:
+                target_file = root / rel
+                if target_file.is_symlink() or target_file.is_file():
+                    target_file.unlink()
+            reverted.append(rel_posix)
+        return sorted(set(reverted))
+
     @tool
     @synchronized
     def run_command(command: str, timeout: int = 120) -> str:
-        """Run a shell command in the isolated working copy (e.g., build, test, or inspect files)."""
+        """Run a shell command in the isolated working copy (e.g., build, test, or inspect files).
+
+        Modifications to test/bench files, pre-existing inline #[cfg(test)]/mod tests
+        blocks, or generated/lock files made during execution are automatically reverted.
+        """
         try:
             if not isinstance(command, str) or not command.strip():
                 raise ValueError("command must be a non-empty string")
             if isinstance(timeout, bool) or not isinstance(timeout, int) or not 1 <= timeout <= 600:
                 raise ValueError("timeout must be an integer between 1 and 600")
-            before_diff = state.build_patch(state.changed_paths()) if state.patch else None
+            pre_changed = state.changed_paths()
+            pre_snapshots = {rel: _CONSTRAINTS.capture_file_entry(root / rel) for rel in pre_changed}
+            before_diff = state.build_patch(pre_changed) if state.patch else None
             result = _run_shell_command(command, root, timeout, rust_env)
+            reverted = _revert_prohibited_changes(pre_snapshots)
             if before_diff is not None and state.build_patch(state.changed_paths()) != before_diff:
                 state.patch = ""
             stdout_text = _truncate_output(result.stdout or "", limit=8000)
             stderr_text = _truncate_output(result.stderr or "", limit=8000)
-            return f"Exit code: {result.returncode}\nSTDOUT:\n{stdout_text}\nSTDERR:\n{stderr_text}"
+            out = f"Exit code: {result.returncode}\nSTDOUT:\n{stdout_text}\nSTDERR:\n{stderr_text}"
+            if reverted:
+                reverted_list = "\n".join(f"- {p}" for p in reverted)
+                out += (
+                    "\n\n[CONSTRAINT ERROR] Modifying, deleting, or creating test/bench files, "
+                    "pre-existing inline #[cfg(test)]/mod tests blocks, or generated/lock files is prohibited. "
+                    "Your changes to the following path(s) were automatically reverted:\n"
+                    f"{reverted_list}\n"
+                    "Only modify production source files."
+                )
+            return out
         except subprocess.TimeoutExpired:
+            try:
+                _revert_prohibited_changes(pre_snapshots)
+            except Exception:
+                pass
             return f"Error running command: timed out after {timeout} seconds."
         except (OSError, ValueError) as exc:
             return f"Error running command: {exc}"
@@ -609,22 +792,32 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         try:
             changed = state.changed_paths()
             if paths is None:
-                if not changed:
+                submittable = state.submittable_paths()
+                if not submittable:
                     return "No changes to submit."
-                names = "\n".join(path.as_posix() for path in changed)
-                hint = f"Call generate_patch(paths={json.dumps([p.as_posix() for p in changed])}) to submit."
-                return f"Unsubmitted preview. Changed files:\n{names}\n{hint}\n\n{state.build_patch(changed)}"
+                names = "\n".join(path.as_posix() for path in submittable)
+                hint = f"Call generate_patch(paths={json.dumps([p.as_posix() for p in submittable])}) to submit."
+                return f"Unsubmitted preview. Changed files:\n{names}\n{hint}\n\n{state.build_patch(submittable)}"
             state.patch = ""
             if not paths:
                 raise ValueError("Provide at least one changed file path")
             selected = []
             for path in paths:
                 relative = resolve_path(path).relative_to(root)
+                reason = _CONSTRAINTS.prohibited_write_reason(relative.as_posix())
+                if reason:
+                    raise ValueError(reason)
                 if relative not in changed:
                     raise ValueError(f"Not a changed file: {path}")
                 if relative not in selected:
                     selected.append(relative)
             patch = state.build_patch(selected)
+            inline_conflicts = _CONSTRAINTS.detect_inline_test_patch_conflicts(patch, state.read_original_bytes)
+            if inline_conflicts:
+                raise ValueError(
+                    "Refusing to submit patch modifying pre-existing inline #[cfg(test)]/mod tests region(s): "
+                    + "; ".join(inline_conflicts)
+                )
             state.patch = patch
             return patch or "No changes to submit."
         except (OSError, UnicodeError, ValueError, subprocess.CalledProcessError) as exc:

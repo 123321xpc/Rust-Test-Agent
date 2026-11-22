@@ -521,35 +521,42 @@ class InstantEmptySubmitTestModel(BaseModel):
         return action
 
 
-def resolve_api_env(api: str | None = None, api_limit: int | None = None) -> None:
+API_PROFILE_PREFIXES = {"yj": "YJ", "ollama1": "OLLAMA_1", "ollama2": "OLLAMA_2"}
+
+
+def resolve_api_env(api: str | None = None, api_limit: int | None = None, model: str | None = None) -> None:
     """Resolve API profile (defaulting to yj) and API_LIMIT into os.environ."""
+    if model is not None and not model.strip():
+        raise ValueError("--model must not be empty")
+    model_override = model.strip() if model is not None else None
     if api_limit is not None:
         if isinstance(api_limit, bool) or api_limit < 1:
             raise ValueError("--api-limit must be a positive integer")
         os.environ["API_LIMIT"] = str(api_limit)
     if api is not None:
         profile = api.strip().lower()
-        if profile not in ("yj", "ollama"):
-            raise ValueError("--api must be one of yj, ollama")
-        prefix = profile.upper()
+        if profile not in API_PROFILE_PREFIXES:
+            raise ValueError(f"--api must be one of {', '.join(API_PROFILE_PREFIXES)}")
+        prefix = API_PROFILE_PREFIXES[profile]
         base_url = keys_config.get(f"{prefix}_BASE_URL")
         api_key = keys_config.get(f"{prefix}_API_KEY")
-        model = keys_config.get(f"{prefix}_MODEL")
-        if not base_url or not api_key or not model:
-            raise ValueError(f"Set {prefix}_BASE_URL, {prefix}_API_KEY, and {prefix}_MODEL in .env")
+        resolved_model = model_override or keys_config.get(f"{prefix}_MODEL")
+        if not base_url or not api_key or not resolved_model:
+            raise ValueError(f"Set {prefix}_BASE_URL, {prefix}_API_KEY, and {prefix}_MODEL (or --model) in .env")
         os.environ["BASE_URL"] = base_url
         os.environ["API_KEY"] = api_key
-        os.environ["MODEL"] = model
+        os.environ["MODEL"] = resolved_model
         return
-    if keys_config.get("API_KEY") and keys_config.get("MODEL"):
+    if keys_config.get("API_KEY") and (model_override or keys_config.get("MODEL")):
+        os.environ["MODEL"] = model_override or keys_config["MODEL"]
         return
     base_url = keys_config.get("YJ_BASE_URL")
     api_key = keys_config.get("YJ_API_KEY")
-    model = keys_config.get("YJ_MODEL")
-    if base_url and api_key and model:
+    resolved_model = model_override or keys_config.get("YJ_MODEL")
+    if base_url and api_key and resolved_model:
         os.environ["BASE_URL"] = base_url
         os.environ["API_KEY"] = api_key
-        os.environ["MODEL"] = model
+        os.environ["MODEL"] = resolved_model
 
 
 def get_model(args: ModelArguments, commands: list[Command] | None = None):
@@ -563,5 +570,5 @@ def get_model(args: ModelArguments, commands: list[Command] | None = None):
     resolve_api_env()
     model_name = keys_config.get("MODEL")
     if not model_name:
-        raise ValueError("Set YJ_*/OLLAMA_* (or MODEL and API_KEY) in the repository root .env file")
+        raise ValueError("Set YJ_*/OLLAMA_1_*/OLLAMA_2_* (or MODEL and API_KEY) in the repository root .env file")
     return OpenAIModel(replace(args, model_name=model_name), commands)

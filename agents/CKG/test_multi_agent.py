@@ -657,3 +657,191 @@ def test_fast_path_and_qa_reject_reset_fixer_history(monkeypatch, tmp_path):
         assert fixer_histories == [None, None]
     finally:
         state.close()
+
+
+def test_p0_p1_routing_compile_fail_gate_and_fallback_preserve(tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = tmp_path / "cli_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "cli_demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "args.rs").write_text("pub struct Args { pub flag: bool }\n", encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text("pub mod args;\npub fn run(_a: args::Args) {}\n", encoding="utf-8")
+    _, state = tools_mod.make_tools(repo, post_strip_check=False)
+    try:
+        # 1. Single-file CLI option in multi-file repo routes to planned
+        bb_cli = {
+            "issue_contract": ma.extract_issue_contract("Add `--overwrite` flag to `Args`"),
+            "localization": {
+                "candidate_chains": [{"chain_id": "C1", "nodes": [{"path": "src/args.rs", "symbol": "Args"}]}],
+                "needs_architecture_planning": False,
+            },
+        }
+        rt, _ = ma.route_after_navigation(bb_cli, state)
+        assert rt == "planned"
+
+        # 2. submit_qa_decision blocks APPROVE when active regression fails to compile
+        state.regression_tests.add(Path("tests/test_regression_macro.rs"))
+        (state.root / "tests").mkdir(exist_ok=True)
+        (state.root / "tests" / "test_regression_macro.rs").write_text("#[test] fn t() {}\n", encoding="utf-8")
+        state._compile_failed_regressions.add(("Cargo.toml", "test_regression_macro"))
+        tlist, _ = ma._make_handoff_tools("verifier", state, {"_last_det_qa": {}}, {})
+        dec = tlist[0].invoke({"decision": "APPROVE", "summary": "looks good"})
+        assert "Error: cannot APPROVE while temporary regression test(s) fail to compile" in dec
+
+        # 3. _try_degraded_patch_fallback preserves substantive production diff even if hygiene conflict remains
+        (state.root / "src" / "lib.rs").write_text(
+            "pub mod args;\npub fn run(_a: args::Args) { dbg!(1); }\n", encoding="utf-8"
+        )
+        state.originals.setdefault(
+            Path("src/lib.rs"),
+            (b"pub mod args;\npub fn run(_a: args::Args) {}\n", 0o644, 0),
+        )
+        patch = ma._try_degraded_patch_fallback(
+            state, issue_contract=ma.extract_issue_contract("Fix `run`"), blackboard={}
+        )
+        assert "dbg!(1)" in patch
+    finally:
+        state.close()
+
+
+def test_ckg_impact_consumers_preloaded_and_budget_reaches_fixer(tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = tmp_path / "enum_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "enum_demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "token.rs").write_text("pub enum Tok {\n    Int,\n    Str,\n}\n", encoding="utf-8")
+    (repo / "src" / "eval.rs").write_text(
+        "use crate::token::Tok;\n"
+        "pub fn eval(t: Tok) -> i32 {\n"
+        "    match t {\n"
+        "        Tok::Int => 1,\n"
+        "        _ => 0,\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "lib.rs").write_text("pub mod token;\npub mod eval;\n", encoding="utf-8")
+
+    _, state = tools_mod.make_tools(repo, post_strip_check=False)
+    try:
+        bb = {
+            "issue_contract": ma.extract_issue_contract("Fix `Tok` handling"),
+            "localization": {
+                "summary": "Tok enum definition",
+                "candidate_chains": [{
+                    "chain_id": "C1",
+                    "nodes": [{"path": "src/token.rs", "symbol": "Tok", "role": "root_candidate", "line": 1}],
+                }],
+            },
+            "shared_ckg_notes": {"Tok": "enum Tok { Int, Str }"},
+        }
+        ma.route_after_navigation(bb, state)
+        assert "src/eval.rs" in bb.get("ckg_impact_consumers", [])
+        assert any(k.startswith("src/eval.rs:") for k in bb.get("shared_read_excerpts", {}))
+
+        shared_ctx = ma._build_shared_context(state.root, bb, bb["localization"]["candidate_chains"], max_chars=3000)
+        assert "src/eval.rs" in shared_ctx and "match t" in shared_ctx
+        card = ma.build_handoff_card(bb["issue_contract"], bb)
+        assert "consumers=src/eval.rs" in card
+    finally:
+        state.close()
+
+
+def test_fixer_breaks_on_consecutive_no_handoff_and_blocks_unverified_qa_and_eof_append(monkeypatch, tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = _setup_fake_repo(tmp_path)
+    (repo / "src" / "lib.rs").write_text(
+        "pub fn bug() -> i32 { 0 }\n"
+        "pub fn h1() -> i32 { 1 }\n"
+        "pub fn h2() -> i32 { 2 }\n"
+        "pub fn h3() -> i32 { 3 }\n"
+        "pub fn h4() -> i32 { 4 }\n",
+        encoding="utf-8",
+    )
+    tlist, state = tools_mod.make_tools(repo, post_strip_check=False)
+    tmap = {t.name: t for t in tlist}
+    try:
+        eof_res = tmap["edit_file"].invoke({
+            "path": "src/lib.rs",
+            "old_text": "pub fn h4() -> i32 { 4 }",
+            "new_text": "pub fn h4() -> i32 { 4 }\npub fn extra() -> i32 { 5 }",
+        })
+        assert "Error" in eof_res and "EOF-Append Conflict Warning" in eof_res
+
+        state.require_reproduction = True
+        activity = {"probe_results": []}
+        ver_tools, _ = ma._make_handoff_tools("verifier", state, {"_last_det_qa": {"reproduction": "unverified"}}, activity)
+        blocked = ver_tools[0].invoke({"decision": "APPROVE", "summary": "looks good"})
+        assert "Error: cannot APPROVE an unverified or unreproduced patch" in blocked
+        activity["probe_results"].append({"status": "passed", "tests_passed": 1})
+        allowed = ver_tools[0].invoke({"decision": "APPROVE", "summary": "verified by probe"})
+        assert allowed == "QA decision recorded: APPROVE"
+
+        calls = {"n": 0}
+        def fake_run_role(*a, **kw):
+            calls["n"] += 1
+            state._revision += 1
+            return None, "no_handoff"
+
+        monkeypatch.setattr(ma, "_run_role_agent", fake_run_role)
+        coord = ma._repair_units.RepairUnitCoordinator(state, tmap, {"repair_plan": {"ordered_edits": [{"file": "src/lib.rs", "symbol": "bug", "description": "fix"}]}})
+        coord.configure({"ordered_edits": [{"file": "src/lib.rs", "symbol": "bug", "description": "fix"}]}, ["src/lib.rs"])
+        client = SimpleNamespace(calls_made=0, remaining_calls=50)
+        payload, outcome = ma._run_scheduled_fixer(
+            "sys", "usr", [], {"done": False, "payload": None},
+            coordinator=coord, allow_escalate=True, model="m", api_key="k", base_url=None,
+            client=client, trace=None, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda **k: None,
+            role_callback_cls=None, stage_cap=20, reserve_floor=0,
+        )
+        assert calls["n"] == 2
+        assert outcome == "unit_blocked" and payload["action"] == "escalate"
+    finally:
+        state.close()
+
+
+def test_related_existing_tests_and_verifier_probe_cap(tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = _setup_fake_repo(tmp_path)
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "cc_env.rs").write_text(
+        "#[test]\nfn clang_android() {\n    let _ = bug();\n}\n\n"
+        "#[test]\nfn unrelated() {\n    assert_eq!(1, 1);\n}\n",
+        encoding="utf-8",
+    )
+    tlist, state = tools_mod.make_tools(repo, post_strip_check=False)
+    try:
+        patch = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-pub fn bug() -> i32 { 0 }\n+pub fn bug() -> i32 { 1 }\n"
+        related = ma._find_related_existing_tests(state, patch)
+        assert related == ["tests/cc_env.rs::clang_android"]
+
+        calls = {"n": 0}
+        def fake_probe(**kw):
+            calls["n"] += 1
+            return '{"status": "passed", "tests_passed": 1}'
+
+        probe_tool = next(t for t in tlist if t.name == "verifier_probe")
+        fake_tool = ma._clone_tool_with_func(probe_tool, fake_probe)
+        activity = {}
+        wrapped_list = ma._wrap_tools_for_role(
+            "verifier", {"verifier_probe": fake_tool}, ["verifier_probe"],
+            [], {"done": False}, state, SimpleNamespace(calls_made=0), 0, 12, activity,
+        )
+        vp = next(t for t in wrapped_list if t.name == "verifier_probe")
+        for i in range(6):
+            res = vp.invoke({"probe_type": "assertion", "code": "assert!(true);"})
+            if i >= 3:
+                assert "Verifier pacing notice" in res
+        capped = vp.invoke({"probe_type": "assertion", "code": "assert!(true);"})
+        assert "Verifier probe cap (6) reached" in capped
+        assert calls["n"] == 6
+    finally:
+        state.close()

@@ -1,0 +1,1603 @@
+{
+ "semantic_scholar": [],
+ "open_alex": [
+  {
+   "title": "RepairAgent: An Autonomous, LLM-Based Agent for Program Repair",
+   "authors": [
+    "Islem Bouzenia",
+    "Prémkumar Dévanbu",
+    "Michael Pradel"
+   ],
+   "year": 2025,
+   "abstract": "Automated program repair has emerged as a powerful technique to mitigate the impact of software bugs on system reliability and user experience. This paper introduces Repair Agent, the first work to address the program repair challenge through an autonomous agent based on a large language model (LLM). Unlike existing deep learning-based approaches, which prompt a model with a fixed prompt or in a fixed feedback loop, our work treats the LLM as an agent capable of autonomously planning and executing actions to fix bugs by invoking suitable tools. Repair Agent freely interleaves gathering information about the bug, gathering repair ingredients, and validating fixes, while deciding which tools to invoke based on the gathered information and feedback from previous fix attempts. Key contributions that enable Repair Agent include a set of tools that are useful for program repair, a dynamically updated prompt format that allows the LLM to interact with these tools, and a finite state machine that guides the agent in invoking the tools. Our evaluation on the popular Defects4J dataset demonstrates Repair Agent's effectiveness in autonomously repairing 164 bugs, including 39 bugs not fixed by prior techniques. Interacting with the LLM imposes an average cost of 270k tokens per bug, which, under the current pricing of OpenAI's GPT-3.5 model, translates to 14 cents per bug. To the best of our knowledge, this work is the first to present an autonomous, LLM-based agent for program repair, paving the way for future agent-based techniques in software engineering.",
+   "url": "https://doi.org/10.1109/icse55347.2025.00157",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 660,
+   "publication_date": "2025-04-26",
+   "source": "open_alex",
+   "doi": "10.1109/icse55347.2025.00157",
+   "arxiv_id": null
+  },
+  {
+   "title": "Automated Program Repair via Conversation: Fixing 162 out of 337 Bugs for $0.42 Each using ChatGPT",
+   "authors": [
+    "Chunqiu Steven Xia",
+    "Lingming Zhang"
+   ],
+   "year": 2024,
+   "abstract": "Automated Program Repair (APR) aims to automatically generate patches for buggy programs. Traditional APR techniques suffer from a lack of patch variety as they rely heavily on handcrafted or mined bug fixing patterns and cannot easily generalize to other bug/fix types. To address this limitation, recent APR work has been focused on leveraging modern Large Language Models (LLMs) to directly generate patches for APR. Such LLM-based APR tools work by first constructing an input prompt built using the original buggy code and then querying the LLM to either fill-in (cloze-style APR) the correct code at the bug location or to produce a completely new code snippet as the patch. While the LLM-based APR tools are able to achieve state-of-the-art results, they still follow the classic Generate and Validate (GV) repair paradigm of first generating lots of patches by sampling from the same initial prompt and then validating each one afterwards. This not only leads to many repeated patches that are incorrect, but also misses the crucial and yet previously ignored information in test failures as well as in plausible patches. To address these aforementioned limitations, we propose ChatRepair, the first fully automated conversation-driven APR approach that interleaves patch generation with instant feedback to perform APR in a conversational style. ChatRepair first feeds the LLM with relevant test failure information to start with, and then learns from both failures and successes of earlier patching attempts of the same bug for more powerful APR. For earlier patches that failed to pass all tests, we combine the incorrect patches with their corresponding relevant test failure information to construct a new prompt for the LLM to generate the next patch. In this way, we can avoid making the same mistakes. For earlier patches that passed all the tests (i.e., plausible patches), we further ask the LLM to generate alternative variations of the original plausible patches. In this way, we can further build on and learn from earlier successes to generate more plausible patches to increase the chance of having correct patches. While our approach is general, we implement ChatRepair using state-of-the-art dialogue-based LLM – ChatGPT. Our evaluation on the widely studied Defects4j dataset shows that ChatRepair is able to achieve the new state-of-the-art in repair performance, achieving 114 and 48 correct fixes on Defects4j 1.2 and 2.0 respectively. By calculating the cost of accessing ChatGPT, we can fix 162 out of 337 bugs for $0.42 each!",
+   "url": "https://doi.org/10.1145/3650212.3680323",
+   "venue": "ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA)",
+   "citation_count": 575,
+   "publication_date": "2024-09-11",
+   "source": "open_alex",
+   "doi": "10.1145/3650212.3680323",
+   "arxiv_id": null
+  },
+  {
+   "title": "ThinkRepair: Self-Directed Automated Program Repair",
+   "authors": [
+    "Xin Yin",
+    "Chao Ni",
+    "Shaohua Wang",
+    "Zhenhao Li",
+    "Limin Zeng",
+    "Xiaohu Yang"
+   ],
+   "year": 2024,
+   "abstract": "Though many approaches have been proposed for Automated Program Repair (APR) and indeed achieved remarkable performance, they still have limitations in fixing bugs that require analyzing and reasoning about the logic of the buggy program. Recently, large language models (LLMs) instructed by prompt engineering have attracted much attention for their powerful ability to address many kinds of tasks including bug-fixing. However, the quality of the prompt will highly affect the ability of LLMs and manually constructing high-quality prompts is a costly endeavor. To address this limitation, we propose a self-directed LLM-based automated program repair, ThinkRepair, with two main phases: collection phase and fixing phase. The former phase automatically collects various chains of thoughts that constitute pre-fixed knowledge by instructing LLMs with the Chain-of-Thought (CoT) prompt. The latter phase targets fixing a bug by first selecting examples for few-shot learning and second automatically interacting with LLMs, optionally appending with feedback of testing information. Evaluations on two widely studied datasets (Defects4J and QuixBugs) by comparing ThinkRepair with 12 SOTA APRs indicate the priority of ThinkRepair in fixing bugs. Notably, ThinkRepair fixes 98 bugs and improves baselines by 27%∼344.4% on Defects4J V1.2. On Defects4J V2.0, ThinkRepair fixes 12∼65 more bugs than the SOTA APRs. Additionally, ThinkRepair also makes a considerable improvement on QuixBugs (31 for Java and 21 for Python at most).",
+   "url": "https://doi.org/10.1145/3650212.3680359",
+   "venue": "ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA)",
+   "citation_count": 199,
+   "publication_date": "2024-09-11",
+   "source": "open_alex",
+   "doi": "10.1145/3650212.3680359",
+   "arxiv_id": null
+  },
+  {
+   "title": "Evaluating Agent-Based Program Repair at Google",
+   "authors": [
+    "Pat Rondon",
+    "Renyao Wei",
+    "José Cambronero",
+    "Jürgen Cito",
+    "Aaron Sun",
+    "Siddhant Sanyam",
+    "Michele Tufano",
+    "Satish Chandra"
+   ],
+   "year": 2025,
+   "abstract": "Agent-based program repair offers to automatically resolve complex bugs end-to-end by combining the planning, tool use, and code generation abilities of modern LLMs. Recent work has explored the use of agent-based repair approaches on the popular open-source SWE-Bench [1], a collection of bugs from highly-rated GitHub Python projects. In addition, various agentic approaches such as SWE-Agent [2] have been proposed to solve bugs in this benchmark. This paper explores the viability of using an agentic approach to address bugs in an enterprise context. To investigate this, we curate an evaluation set of 178 bugs drawn from Google's issue tracking system. This dataset spans both human-reported (78) and machine-reported bugs (100). To establish a repair performance baseline on this benchmark, we implement Passerine, an agent similar in spirit to SWE-Agent that can work within Google's development environment. We show that with 20 trajectory samples and Gemini 1.5 Pro, Passerine can produce a patch that passes bug tests (i.e., plausible) for 73% of machine-reported and 25.6% of human-reported bugs in our evaluation set. After manual examination, we found that 43% of machine-reported bugs and 17.9% of human-reported bugs have at least one patch that is semantically equivalent to the ground-truth patch. These results establish a baseline on an industrially relevant benchmark, which as we show, contains bugs drawn from a different distribution—in terms of language diversity, size, and spread of changes, etc.—compared to those in the popular SWE-Bench dataset.",
+   "url": "https://doi.org/10.1109/icse-seip66354.2025.00038",
+   "venue": "IEEE/ACM International Conference on Software Engineering: Software Engineering in Practice (ICSE-SEIP)",
+   "citation_count": 57,
+   "publication_date": "2025-04-01",
+   "source": "open_alex",
+   "doi": "10.1109/icse-seip66354.2025.00038",
+   "arxiv_id": null
+  },
+  {
+   "title": "Understanding Automated Program Repair Agents through the Lens of Traceability: An Empirical Study",
+   "authors": [
+    "Ira Ceka",
+    "Hailie Mitchell",
+    "Saurabh Pujar",
+    "Luca Buratti",
+    "Shyam Ramji",
+    "Junfeng Yang",
+    "Gail E. Kaiser",
+    "Baishakhi Ray"
+   ],
+   "year": 2026,
+   "abstract": "Automated Program Repair (APR) agents leverage large language models (LLMs) to autonomously diagnose and patch software bugs using planning, reasoning, and tools. Although these agents show strong performance on leaderboards such as SWE-bench, little is understood about how they take actions, where they fail, and how their behavior compares to human developers. In this paper, we present the first systematic analysis of these limitations using 5 state-of-the-art APR agents. We trace the full decision-making pipelines of the 5 APR agents across 500 real-world repair tasks, from issue description to patch validation. Our study reveals that, while agents excel at simple fixes, they struggle with logic-intensive bugs, often generating verbose, overfitted patches that pass existing test suites without solving the root cause. Test generation and regression test selection remain major bottlenecks, as agents fail to reproduce issues or run relevant regression tests. Moreover, many agents operate with primitive tooling (e.g. bash scripts) and do not have access to debuggers or program analysis tools. These findings highlight key limitations of current APR systems and motivate several directions for next-generation APR design, including but not limited to: (1) a shift-left approach emphasizing early, high-quality test generation and validation to reduce spurious fixes and improve semantic correctness; (2) richer, more integrated tool ecosystems; (3) diversified agent architectures that combine complementary strengths; and (4) benchmarks that prioritize semantic repair quality and test-generation fidelity over surface-level success metrics.",
+   "url": "https://doi.org/10.1145/3832285",
+   "venue": "Proceedings of the ACM on software engineering.",
+   "citation_count": 34,
+   "publication_date": "2026-10-01",
+   "source": "open_alex",
+   "doi": "10.1145/3832285",
+   "arxiv_id": null
+  },
+  {
+   "title": "LLM-based Agents for Automated Bug Fixing: How Far Are We?",
+   "authors": [
+    "Xiangxin Meng",
+    "Zexiong Ma",
+    "Pengfei Gao",
+    "Chao Peng"
+   ],
+   "year": 2026,
+   "abstract": "Large language models (LLMs) and LLM-based Agents have been applied to fix bugs automatically, demonstrating the capability in addressing software defects by engaging in development environment interaction, iterative validation and code modification. However, systematic analysis of these agent systems remain limited, particularly regarding performance variations among top-performing ones. In this paper, we examine six repair systems on the SWE-bench Verified benchmark for automated bug fixing. We first assess each system’s overall performance, noting the instances solvable by all or none of these systems, and explore the capabilities of different systems. We also compare fault localization accuracy at file and code symbol levels and evaluate bug reproduction capabilities. Through analysis, we concluded that further optimization is needed in both the LLM capability itself and the design of Agentic flow to improve the effectiveness of Agents in bug fixing.",
+   "url": "https://doi.org/10.1145/3744916.3773269",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 42,
+   "publication_date": "2026-04-12",
+   "source": "open_alex",
+   "doi": "10.1145/3744916.3773269",
+   "arxiv_id": null
+  },
+  {
+   "title": "Agentic Bug Reproduction for Effective Automated Program Repair at Google",
+   "authors": [
+    "Cheng, Runxiang",
+    "Michele Tufano",
+    "Jürgen Cito",
+    "José Cambronero",
+    "Pat Rondon",
+    "Wei, Renyao",
+    "Aaron Sun",
+    "Chandra, Satish"
+   ],
+   "year": 2025,
+   "abstract": "Bug reports often lack sufficient detail for developers to reproduce and fix the underlying defects. Bug Reproduction Tests (BRTs), tests that fail when the bug is present and pass when it has been resolved, are crucial for debugging, but they are rarely included in bug reports, both in open-source and in industrial settings. Thus, automatically generating BRTs from bug reports has the potential to accelerate the debugging process and lower time to repair. This paper investigates automated BRT generation within an industry setting, specifically at Google, focusing on the challenges of a large-scale, proprietary codebase and considering real-world industry bugs extracted from Google's internal issue tracker. We adapt and evaluate a state-of-the-art BRT generation technique, LIBRO, and present our agent-based approach, BRT Agent, which makes use of a fine-tuned Large Language Model (LLM) for code editing. Our BRT Agent significantly outperforms LIBRO, achieving a 28% plausible BRT generation rate, compared to 10% by LIBRO, on 80 human-reported bugs from Google's internal issue tracker. We further investigate the practical value of generated BRTs by integrating them with an Automated Program Repair (APR) system at Google. Our results show that providing BRTs to the APR system results in 30% more bugs with plausible fixes. Additionally, we introduce Ensemble Pass Rate (EPR), a metric which leverages the generated BRTs to select the most promising fixes from all fixes generated by APR system. Our evaluation on EPR for Top-K and threshold-based fix selections demonstrates promising results and trade-offs. For example, EPR correctly selects a plausible fix from a pool of 20 candidates in 70% of cases, based on its top-1 ranking.",
+   "url": "https://doi.org/10.48550/arxiv.2502.01821",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 45,
+   "publication_date": "2025-02-03",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2502.01821",
+   "arxiv_id": null
+  },
+  {
+   "title": "SGAgent : Suggestion-Guided LLM-Based Multi-Agent Framework for Repository-Level Software Repair",
+   "authors": [
+    "Q Zhang",
+    "Chengyu Gao",
+    "Yu Han",
+    "Ye Shang",
+    "Chunrong Fang",
+    "Zhenyu Chen",
+    "Liang Xiao"
+   ],
+   "year": 2026,
+   "abstract": "The rapid advancement of Large Language Models (LLMs) has led to the emergence of intelligent agents capable of autonomously interacting with environments and invoking external tools. Recently, agent-based software repair approaches have received widespread attention, as repair agents can automatically analyze and localize bugs, generate patches, and achieve state-of-the-art performance on repository-level benchmarks (e.g., SWE-Bench). However, existing software repair approaches usually adopt a localize-then-fix paradigm , jumping directly from “where the bug is” to “how to fix it,” leaving a fundamental reasoning gap. To this end, we propose SGAgent , a S uggestion- G uided multi- Agent framework for repository-level software repair, which follows a localize-suggest-fix paradigm. Specifically, SGAgent introduces a suggestion to strengthen the transition from localization to repair. The suggester starts from the buggy locations and incrementally retrieves relevant context until it fully understands the bug, and then provides actionable repair suggestions. Moreover, we construct a Knowledge Graph (KG) from the target repository and develop a KG-based toolkit to enhance SGAgent ’s ability to enhance global contextual awareness and repository-level reasoning. Based on these components, three specialized sub-agents in SGAgent (i.e., localizer, suggester, and fixer) collaborate to achieve automated end-to-end software repair. We evaluated SGAgent on the SWE-Bench-Lite benchmark. Experimental results show that SGAgent with Claude-3.5 achieves 51.3% repair accuracy, 81.2% file-level, and 52.4% function-level localization accuracy with an average cost of $1.48 per instance, outperforming all baselines using the same base model. Moreover, SGAgent generalizes well across different base LLMs, further reaching a 60.7% resolution rate with Claude-4. When extended to vulnerability repair, SGAgent achieves a 48.0% resolution rate on VUL4J and VJBench, demonstrating strong generalization across tasks and programming languages.",
+   "url": "https://doi.org/10.1145/3818617",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 21,
+   "publication_date": "2026-11-04",
+   "source": "open_alex",
+   "doi": "10.1145/3818617",
+   "arxiv_id": null
+  },
+  {
+   "title": "Coding Agents: A Comprehensive Survey of Automated Bug Fixing Systems and Benchmarks",
+   "authors": [
+    "Meghana Puvvadi",
+    "Sai Kumar Arava",
+    "Adarsh Santoria",
+    "Sesha Sai Prasanna Chennupati",
+    "Harsha Vardhan Puvvadi"
+   ],
+   "year": 2025,
+   "abstract": "One of the trickiest problems in software engineering is automating software issue fixes, which calls for a thorough comprehension of contextual relationships, code semantics, and dynamic debugging techniques. The development of automatic program repair (APR) is examined in this survey, which traces a path from early template and constraint-based approaches to more recent developments powered by large language models (LLMs). Three main paradigms are compared here: retrieval-augmented approaches that integrate external knowledge sources, agent-based systems that use multi-agent frameworks, and agentless systems that use simplified repair pipelines. Real-world benchmarks that mimic actual engineering workflows and repository-level difficulties, such as SWE-bench, CODEAGENT-BENCH, and CodeRAG-Bench, are used to assess these cutting-edge technologies. This study demonstrates how agentic, agentless, and retrieval-augmented systems use LLMs to achieve previously unheard-of precision and scalability by following the shift from localized, single-file solutions to solving complicated, multi-file, and repository-wide difficulties. According to our findings, while complex agent architectures have potential, straightforward test-time scaling frequently produces better outcomes, especially when paired with containerized environments that allow for parallel exploration. Additionally, the survey looks at industrial applications, emphasizing effective connections with quality assurance and DevOps procedures. In order to further the development of more resilient and flexible APR frameworks that blend in perfectly with contemporary software engineering practices, we conclude by highlighting important issues in context handling and validation and suggesting future research directions in improved contextual models, human-AI collaboration, and multi-modal debugging systems.",
+   "url": "https://doi.org/10.1109/csnt64827.2025.10968728",
+   "venue": "IEEE International Conference on Communication Systems and Network Technologies (CSNT)",
+   "citation_count": 24,
+   "publication_date": "2025-03-07",
+   "source": "open_alex",
+   "doi": "10.1109/csnt64827.2025.10968728",
+   "arxiv_id": null
+  },
+  {
+   "title": "HAFixAgent: History-Aware Agentic Program Repair",
+   "authors": [
+    "Shi, Yu",
+    "Hao Li",
+    "Bram Adams",
+    "Ahmed E. Hassan"
+   ],
+   "year": 2025,
+   "abstract": "Automated program repair (APR) has recently shifted toward large language models and agent-based systems, while prior work shows that repository history can help repair single-line bugs. We conduct a large-scale empirical study of whether, how much, and under what conditions repository history improves agentic APR beyond this setting. We present HAFixAgent, a history-aware program repair agent that injects blame-derived repository context into its repair loop. Across 854 Defects4J (Java) and 501 BugsInPy (Python) bugs, we first show that bug-relevant history is widely available. We then evaluate HAFixAgent across three base models under perfect fault localization. The best history heuristic improves over non-history from +4.4% on Defects4J and +1.1% on BugsInPy with the strongest model to as much as +64.3% with weaker models. HAFixAgent also outperforms RepairAgent by +56.6% and BIRCH-feedback by +47.1% on the strongest model, showing that it is a strong repair agent independent of history. The three history heuristics are complementary: each repairs a different subset of bugs, so their hybrid significantly repairs more bugs than non-history (McNemar's test, p < 0.001), and this advantage persists under realistic spectrum-based fault localization. Individual history heuristics are generally no more expensive than non-history in agent steps or tokens under either localization setting, while the hybrid costs roughly twice a single run in a cascade setting.",
+   "url": "https://doi.org/10.48550/arxiv.2511.01047",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 10,
+   "publication_date": "2025-11-02",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2511.01047",
+   "arxiv_id": null
+  },
+  {
+   "title": "Collaborative Agents for Automated Program Repair in Ruby",
+   "authors": [
+    "Nikta Akbarpour",
+    "Mahdieh Sadat Benis",
+    "Fatemeh H. Fard",
+    "Ali Ouni",
+    "Mohamed Aymen Saied"
+   ],
+   "year": 2025,
+   "abstract": "Automated Program Repair (APR) has advanced rapidly with Large Language Models (LLMs), but most existing methods remain computationally expensive, and focused on a small set of languages. Ruby, despite its widespread use in web development and the persistent challenges faced by its developers, has received little attention in APR research. In this paper, we introduce RAMP, a novel lightweight framework that formulates program repair as a feedback-driven, iterative process for Ruby. RAMP employs a team of collaborative agents that generate targeted tests, reflect on errors, and refine candidate fixes until a correct solution is found. Unlike prior approaches, RAMP is designed to avoid reliance on large multilingual repair databases or costly fine-tuning, instead operating directly on Ruby through lightweight prompting and test-driven feedback. Evaluation on the XCodeEval benchmark shows that RAMP achieves a pass@1 of 67% on Ruby, outper-forming prior approaches. RAMP converges quickly within five iterations, and ablation studies confirm that test generation and self-reflection are key drivers of its performance. Further analysis shows that RAMP is particularly effective at repairing wrong answers, compilation errors, and runtime errors. Our approach provides new insights into multi-agent repair strategies, and establishes a foundation for extending LLM-based debugging tools to under-studied languages.",
+   "url": "https://doi.org/10.48550/arxiv.2511.03925",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 4,
+   "publication_date": "2025-11-06",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2511.03925",
+   "arxiv_id": null
+  },
+  {
+   "title": "Agentic Program Repair From Test Failures at Scale: A Neuro-Symbolic Approach With Static Analysis and Test Execution Feedback",
+   "authors": [
+    "Chandra Maddila",
+    "Adam Tait",
+    "Claire Chang",
+    "Daniel Cheng",
+    "Nauman Ahmad",
+    "Vijayaraghavan Murali",
+    "Marshall Roch",
+    "Arnaud Avondet",
+    "Aaron Meltzer",
+    "Victor Montalvao",
+    "Michael Hopko",
+    "Chris Waterson",
+    "Parth Thakkar",
+    "Renuka Fernandez",
+    "Kristian Kristensen",
+    "Sivan Barzily",
+    "Sherry Chen",
+    "Rui Abreu",
+    "Nachiappan Nagappan",
+    "Payam Shodjai",
+    "Killian Murphy",
+    "James Everingham",
+    "Aparna Ramani",
+    "Peter C. Rigby"
+   ],
+   "year": 2026,
+   "abstract": "Aim: With the advent of LLMs, sophisticated agentic program repair has become viable at large organizations with large codebases. In this work, we develop an Engineering Agent that fixes the source code based on test failures at scale across diverse software offerings internally. Method: Using Llama as the base, we employ the ReAct harness to develop an agent. We start with a test failure that was triaged by a rule-based test failure bot. We then set up an agentic harness and allow the agent to reason and run a set of 15 actions from reading a file to generating a patch. We provide feedback to the agent through static analysis and test failures so it can refine its solution. We leverage an LLM-as-a-Judge to ensure that the patch conforms to the standards followed by a human review to land fixes. Benchmark Findings: We curated offline benchmarks for our patch generator, the Engineering Agent loop, and the LLM-as-a-Judge. In offline evaluations we found that a specialized 70B model is highly competitive with the much larger but vanilla Llama-405B. In an ablation study, we found that the ReAct harness (neural model) benefited from the symbolic information from static analysis tools and test execution traces. A model that strikes a balance between the solve rate and error rate vs the cost and latency has a benchmark solve rate of 42.3% using an average 11.8 feedback iterations. Production Findings: In a three month period, 80% of the generated fixes were reviewed, of which 31.5% were landed (25.5% of the total number of generated fixes). Feedback from Engineers: We used open coding to extract qualitative themes from engineers' feedback. We saw positive feedback in the form of quick approvals, gratitude, and surprise. We also found mixed feedback when the Engineering Agent's solution was partially correct and it served as a good starting point.",
+   "url": "https://doi.org/10.1109/tse.2026.3696849",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 16,
+   "publication_date": "2026-05-26",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2026.3696849",
+   "arxiv_id": null
+  },
+  {
+   "title": "Debug like a Human: A Large Language Model Debugger via Verifying Runtime Execution Step by Step",
+   "authors": [
+    "Zhong Li",
+    "Zilong Wang",
+    "Jingbo Shang"
+   ],
+   "year": 2024,
+   "abstract": "Large language models (LLMs) are leading significant progress in code generation.Beyond one-pass code generation, recent works further integrate unit tests and program verifiers into LLMs to iteratively refine the generated programs.However, these works consider the generated program as an indivisible entity, which falls short for LLMs in debugging the programs, especially when the programs contain complex logic flows and data operations.In contrast, when human developers debug programs, they typically set breakpoints and selectively examine runtime execution information.The execution flow and the intermediate variables play a crucial role in the debugging process, yet they are underutilized in the existing literature on code generation.In this study, we introduce Large Language Model Debugger (LDB), a novel debugging framework that enables LLMs to refine their generated programs with the runtime execution information.Specifically, LDB segments programs into basic blocks and tracks the values of intermediate variables after each block throughout runtime execution.This allows LLMs to concentrate on simpler code units within the overall execution flow, verify their correctness against the task description block by block, and effectively pinpoint any potential errors.Experiments demonstrate that LDB consistently enhances the baseline performance by up to 9.8% across the HumanEval, MBPP, and TransCoder benchmarks, archiving new state-of-the-art performance in code debugging for various LLM selections.",
+   "url": "https://doi.org/10.18653/v1/2024.findings-acl.49",
+   "venue": "Findings of the Association for Computational Linguistics: ACL (Findings of ACL)",
+   "citation_count": 304,
+   "publication_date": "2024-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/v1/2024.findings-acl.49",
+   "arxiv_id": null
+  },
+  {
+   "title": "MEIC: Re-thinking RTL Debug Automation using LLMs",
+   "authors": [
+    "Ke Xu",
+    "Jialin Sun",
+    "Yuchen Hu",
+    "Xinwei Fang",
+    "Weiwei Shan",
+    "Xi Wang",
+    "Zhe Jiang"
+   ],
+   "year": 2024,
+   "abstract": "The deployment of Large Language Models (LLMs) for code debugging (e.g., C and Python) is widespread, benefiting from their ability to understand and interpret intricate concepts. However, in the semiconductor industry, utilising LLMs to debug Register Transfer Level (RTL) code is still insufficient, largely due to the underrepre-sentation of RTL-specific data in training sets. This work introduces a novel framework, Make Each Iteration Count (MEIC), which contrasts with traditional one-shot LLM-based debugging methods that heavily rely on prompt engineering, model tuning, and model training. MEIC utilises LLMs in an iterative process to overcome the limitation of LLMs in RTL code debugging, which is suitable for identifying and correcting both syntax and function errors, while effectively managing the uncertainties inherent in LLM operations. To evaluate our framework, we provide an open-source dataset comprising 178 common RTL programming errors. The experimental results demonstrate that the proposed debugging framework achieves fix rate of 93% for syntax errors and 78% for function errors, with up to 48x speedup in debugging processes when compared with experienced engineers. The Repo. of dataset and code: https://github.com/SEU-ACAL/reproduce-MEIC-ICCAD.",
+   "url": "https://doi.org/10.1145/3676536.3676801",
+   "venue": "",
+   "citation_count": 101,
+   "publication_date": "2024-10-27",
+   "source": "open_alex",
+   "doi": "10.1145/3676536.3676801",
+   "arxiv_id": null
+  },
+  {
+   "title": "DebugBench: Evaluating Debugging Capability of Large Language Models",
+   "authors": [
+    "Runchu Tian",
+    "Yining Ye",
+    "Yujia Qin",
+    "Xin Cong",
+    "Yankai Lin",
+    "Yinxu Pan",
+    "Yesai Wu",
+    "Hui, Haotian",
+    "Liu, Weichuan",
+    "Liu, Zhiyuan",
+    "Sun, Maosong"
+   ],
+   "year": 2024,
+   "abstract": "Large Language Models (LLMs) have demonstrated exceptional coding capability. However, as another critical component of programming proficiency, the debugging capability of LLMs remains relatively unexplored. Previous evaluations of LLMs' debugging ability are significantly limited by the risk of data leakage, the scale of the dataset, and the variety of tested bugs. To overcome these deficiencies, we introduce `DebugBench', an LLM debugging benchmark consisting of 4,253 instances. It covers four major bug categories and 18 minor types in C++, Java, and Python. To construct DebugBench, we collect code snippets from the LeetCode community, implant bugs into source data with GPT-4, and assure rigorous quality checks. We evaluate two commercial and four open-source models in a zero-shot scenario. We find that (1) while closed-source models exhibit inferior debugging performance compared to humans, open-source models relatively lower pass rate scores; (2) the complexity of debugging notably fluctuates depending on the bug category; (3) incorporating runtime feedback has a clear impact on debugging performance which is not always helpful. As an extension, we also compare LLM debugging and code generation, revealing a strong correlation between them for closed-source models. These findings will benefit the development of LLMs in debugging.",
+   "url": "https://doi.org/10.48550/arxiv.2401.04621",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 136,
+   "publication_date": "2024-01-09",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2401.04621",
+   "arxiv_id": null
+  },
+  {
+   "title": "Fixing Rust Compilation Errors using LLMs",
+   "authors": [
+    "Pantazis Deligiannis",
+    "Akash Lal",
+    "Nikita Mehrotra",
+    "Aseem Rastogi"
+   ],
+   "year": 2023,
+   "abstract": "The Rust programming language, with its safety guarantees, has established itself as a viable choice for low-level systems programming language over the traditional, unsafe alternatives like C/C++. These guarantees come from a strong ownership-based type system, as well as primitive support for features like closures, pattern matching, etc., that make the code more concise and amenable to reasoning. These unique Rust features also pose a steep learning curve for programmers. This paper presents a tool called RustAssistant that leverages the emergent capabilities of Large Language Models (LLMs) to automatically suggest fixes for Rust compilation errors. RustAssistant uses a careful combination of prompting techniques as well as iteration with an LLM to deliver high accuracy of fixes. RustAssistant is able to achieve an impressive peak accuracy of roughly 74% on real-world compilation errors in popular open-source Rust repositories. We plan to release our dataset of Rust compilation errors to enable further research.",
+   "url": "https://doi.org/10.48550/arxiv.2308.05177",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 43,
+   "publication_date": "2023-08-09",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2308.05177",
+   "arxiv_id": null
+  },
+  {
+   "title": "ChatDBG: Augmenting Debugging with Large Language Models",
+   "authors": [
+    "Kyla H. Levin",
+    "Nicolas van Kempen",
+    "Emery D. Berger",
+    "Stephen N. Freund"
+   ],
+   "year": 2025,
+   "abstract": "Debugging is a critical but challenging task for programmers. This paper proposes ChatDBG, an AI-powered debugging assistant. ChatDBG integrates large language models (LLMs) to significantly enhance the capabilities and user-friendliness of conventional debuggers. ChatDBG lets programmers engage in a collaborative dialogue with the debugger, allowing them to pose complex questions about program state, perform root cause analysis for crashes or assertion failures, and explore open-ended queries like ‘ why is x null? ’. To handle these queries, ChatDBG grants the LLM autonomy to take the wheel: it can act as an independent agent capable of querying and controlling the debugger to navigate through stacks and inspect program state. It then reports its findings and yields back control to the programmer. By leveraging the real-world knowledge embedded in LLMs, ChatDBG can diagnose issues identifiable only through the use of domain-specific reasoning. Our ChatDBG prototype integrates with standard debuggers including LLDB and GDB for native code and Pdb for Python. Our evaluation across a diverse set of code, including C/C++ code with known bugs and a suite of Python code including standalone scripts and Jupyter notebooks, demonstrates that ChatDBG can successfully analyze root causes, explain bugs, and generate accurate fixes for a wide range of real-world errors. For the Python programs, a single query led to an actionable bug fix 67% of the time; one additional follow-up query increased the success rate to 85%. ChatDBG has seen rapid uptake; it has already been downloaded more than 75,000 times.",
+   "url": "https://doi.org/10.1145/3729355",
+   "venue": "Proceedings of the ACM on software engineering.",
+   "citation_count": 59,
+   "publication_date": "2025-06-19",
+   "source": "open_alex",
+   "doi": "10.1145/3729355",
+   "arxiv_id": null
+  },
+  {
+   "title": "RustAssistant: Using LLMs to Fix Compilation Errors in Rust Code",
+   "authors": [
+    "Pantazis Deligiannis",
+    "Akash Lal",
+    "Nikita Mehrotra",
+    "Rishi Poddar",
+    "Aseem Rastogi"
+   ],
+   "year": 2025,
+   "abstract": "The Rust programming language, with its safety guarantees, has established itself as a viable choice for low-level systems programming language over the traditional, unsafe alternatives like C/C++. These guarantees come from a strong ownership-based type system, as well as primitive support for features like closures, pattern matching, etc., that make the code more concise and amenable to reasoning. These unique Rust features also pose a steep learning curve for programmers. This paper presents a tool called RustAssistant that leverages the emergent capabilities of Large Language Models (LLMs) to automatically suggest fixes for Rust compilation errors. RustAssistant uses a careful combination of prompting techniques as well as iteration between an LLM and the Rust compiler to deliver high accuracy of fixes. RustAssistant is able to achieve an impressive peak accuracy of roughly 74% on real-world compilation errors in popular open-source Rust repositories. We also contribute a dataset of Rust compilation errors to enable further research.",
+   "url": "https://doi.org/10.1109/icse55347.2025.00022",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 22,
+   "publication_date": "2025-04-26",
+   "source": "open_alex",
+   "doi": "10.1109/icse55347.2025.00022",
+   "arxiv_id": null
+  },
+  {
+   "title": "Clozemaster: Fuzzing Rust Compiler by Harnessing Llms for Infilling Masked Real Programs",
+   "authors": [
+    "Hongyan Gao",
+    "Yibiao Yang",
+    "Maolin Sun",
+    "Jiangchang Wu",
+    "Yuming Zhou",
+    "Baowen Xu"
+   ],
+   "year": 2025,
+   "abstract": "Ensuring the reliability of the Rust compiler is of paramount importance, given increasing adoption of Rust for critical systems development, due to its emphasis on memory and thread safety. However, generating valid test programs for the Rust compiler poses significant challenges, given Rust's complex syntax and strict requirements. With the growing popularity of large language models (LLMs), much research in software testing has explored using LLMs to generate test cases. Still, directly using LLMs to generate Rust programs often results in a large number of invalid test cases. Existing studies have indicated that test cases triggering historical compiler bugs can assist in software testing. Our investigation into Rust compiler bug issues supports this observation. Inspired by existing work and our empirical research, we introduce a bracket-based masking and filling strategy called clozeMask. The clozeMask strategy involves extracting test code from historical issue reports, identifying and masking code snippets with specific structures, and using an LLM to fill in the masked portions for synthesizing new test programs. This approach harnesses the generative capabilities of LLMs while retaining the ability to trigger Rust compiler bugs. It enables comprehensive testing of the compiler's behavior, particularly exploring edge cases. We implemented our approach as a prototype ClozeMaster. ClozeMaster has identified 27 confirmed bugs for rustc and mrustc, of which 10 have been fixed by developers. Furthermore, our experimental results indicate that ClozeMaster outperforms existing fuzzers in terms of code coverage and effectiveness.",
+   "url": "https://doi.org/10.1109/icse55347.2025.00175",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 26,
+   "publication_date": "2025-04-26",
+   "source": "open_alex",
+   "doi": "10.1109/icse55347.2025.00175",
+   "arxiv_id": null
+  },
+  {
+   "title": "COAST: Enhancing the Code Debugging Ability of LLMs through Communicative Agent Based Data Synthesis",
+   "authors": [
+    "Weiqing Yang",
+    "Hanbin Wang",
+    "Zhenghao Liu",
+    "Xinze Li",
+    "Yukun Yan",
+    "Shuo Wang",
+    "Yu Gu",
+    "Minghe Yu",
+    "Zhiyuan Liu",
+    "Yu Ge"
+   ],
+   "year": 2025,
+   "abstract": "Code debugging is a vital stage of software development, essential for ensuring the reliability and performance of Large Language Models (LLMs) in the code generation task.Human debugging typically follows a multistage process, which includes Bug Localization, Bug Identification, Code Repair, and Code Recognition.However, existing code debugging benchmarks predominantly focus on the Code Repair stage, which offers only a limited perspective on evaluating the debugging capabilities of LLMs.In this paper, we introduce DEBUGEVAL, a comprehensive benchmark for evaluating the debugging abilities of LLMs by emulating the multi-stage human debugging process.Through evaluating on DE-BUGEVAL, we observe that 7B-scale models consistently underperform compared to their larger counterparts, highlighting their limitations in comprehending code semantics.In this case, we propose the COmmunicative Agentbased data SynThesis (COAST) framework, which employs a multi-agent system to generate high-quality training data for supervised fine-tuning (SFT).Experimental results demonstrate that COAST-generated data outperform human-curated and GPT-4-generated data, enabling 7B-scale LLMs to achieve debugging performance comparable to GPT-3.5.",
+   "url": "https://doi.org/10.18653/v1/2025.findings-naacl.139",
+   "venue": "Findings of the Association for Computational Linguistics: NAACL",
+   "citation_count": 36,
+   "publication_date": "2025-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/v1/2025.findings-naacl.139",
+   "arxiv_id": null
+  },
+  {
+   "title": "Isolating Compiler Bugs by Generating Effective Witness Programs With Large Language Models",
+   "authors": [
+    "Haoxin Tu",
+    "Zhide Zhou",
+    "He Jiang",
+    "Imam Nur Bani Yusuf",
+    "Yuxian Li",
+    "Lingxiao Jiang"
+   ],
+   "year": 2024,
+   "abstract": "Compiler bugs pose a significant threat to safety-critical applications, and promptly as well as effectively isolating these bugs is crucial for assuring the quality of compilers. However, the limited availability of debugging information on reported bugs complicates the compiler bug isolation task. Existing compiler bug isolation approaches typically convert the problem into a test program mutation problem, but they are still limited by ineffective mutation strategies or high human effort requirements. Drawing inspiration from the recent progress of pre-trained Large Language Models (LLMs), such as ChatGPT, in code generation, we propose a new approach named LLM4CBI to utilize LLMs to generate effective test programs for compiler bug isolation. However, using LLMs directly for test program mutation may not yield the desired results due to the challenges associated with formulating precise prompts and selecting specialized prompts. To overcome the challenges, three new components are designed in LLM4CBI. First, LLM4CBI utilizes a program complexity-guided prompt production component, which leverages data and control flow analysis to identify the most valuable variables and locations in programs for mutation. Second, LLM4CBI employs a memorized prompt selection component, which adopts reinforcement learning to select specialized prompts for mutating test programs continuously. Third, a test program validation component is proposed to select specialized feedback prompts to avoid repeating the same mistakes during the mutation process. Compared with the state-of-the-art approaches (DiWi and RecBi) over 120 real bugs from the two most popular compilers, namely GCC and LLVM, our evaluation demonstrates the advantages of LLM4CBI: It can isolate 69.70%/21.74% and 24.44%/8.92% more bugs than DiWi and RecBi within Top-1/Top-5 ranked results. Additionally, we demonstrate that the LLMs component (i.e., GPT-3.5) used in LLM4CBI can be easily replaced by other LLMs while still achieving reasonable results in comparison to related studies.",
+   "url": "https://doi.org/10.1109/tse.2024.3397822",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 35,
+   "publication_date": "2024-05-07",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2024.3397822",
+   "arxiv_id": null
+  },
+  {
+   "title": "Let’s Fix this Together: Conversational Debugging with GitHub Copilot",
+   "authors": [
+    "Yasharth Bajpai",
+    "Bhavya Chopra",
+    "Param Biyani",
+    "Cagri Aslan",
+    "Dustin Coleman",
+    "Sumit Gulwani",
+    "Chris Parnin",
+    "Arjun Radhakrishna",
+    "Gustavo Soares"
+   ],
+   "year": 2024,
+   "abstract": "Despite advancements in IDE tooling, code understanding, generation, and automated repair, debugging continues to present significant challenges. Existing debugging strategies available to developers in literature are often too mechanical and rigid for day-to-day issues. Recent advances in Large Language Models (LLMs) promise practical solutions that allow for more free-form debugging strategies. While LLMs offer satisfactory assistance in some cases, they often leap to action without sufficient context, making implicit assumptions and providing inaccurate responses. Moreover, the dialogue between developers and LLMs predominantly takes the form of question-answer pairs, placing the burden of formulating the correct questions and sustaining multi-turn conversations on the developer. We introduce Robin, a novel multi-agent conversational AI-assistant within GitHub Copilot Chat, specifically designed for debugging. Robin moves beyond the question-answer pairs by introducing the investigate & respond pattern, that focuses on using information gathered automatically from the IDE or gathered interactively from the developer before responding. Robin incorporates a general debugging strategy to systematically analyze bugs to sustain collaborative interactions while ensuring that the conversation does not deviate from the debugging task at hand. Through a within-subjects user study with 16 industry professionals, we find that equipping Robin to-(1) leverage the insert expansion interaction pattern, (2) facilitate turn-taking, and (3) utilize debugging strategies-leads to lowered conversation barriers, a 2.5 x improvement in bug localization and a substantial 3.5x improvement in bug resolution compared to AI-assisted debugging in Visual Studio prior to Robin.",
+   "url": "https://doi.org/10.1109/vl/hcc60511.2024.00011",
+   "venue": "IEEE Symposium on Visual Languages and Human-Centric Computing (VL/HCC)",
+   "citation_count": 35,
+   "publication_date": "2024-09-02",
+   "source": "open_alex",
+   "doi": "10.1109/vl/hcc60511.2024.00011",
+   "arxiv_id": null
+  },
+  {
+   "title": "InspectCoder: Dynamic Analysis-Driven Self Repair through Interactive LLM-Debugger Collaboration",
+   "authors": [
+    "Yunkun Wang",
+    "Yue Zhang",
+    "Guochang Li",
+    "Chen Zhi",
+    "Binhua Li",
+    "Fei Huang",
+    "Yongbin Li",
+    "Shuiguang Deng"
+   ],
+   "year": 2026,
+   "abstract": "Complex logic errors in LLM-generated code are challenging to diagnose and repair. While existing LLM-based self-repair approaches conduct intensive static semantic analysis or rely on superficial execution logs, they miss the in-depth runtime behaviors that often expose bug root causes—lacking the interactive dynamic analysis capabilities that make human debugging effective. We present InspectCoder, the first agentic program repair system that empowers LLMs to actively conduct dynamic analysis via interactive debugger control. Our dual-agent framework enables strategic breakpoint placement, targeted state inspection, and incremental runtime experimentation within stateful debugger sessions. Unlike existing methods that follow fixed log collection procedures, InspectCoder adaptively inspects and perturbs relevant intermediate states at runtime, and leverages immediate process rewards from debugger feedback to guide multi-step reasoning, transforming LLM debugging paradigm from blind trial-and-error into systematic root cause diagnosis. We conduct comprehensive experiments on two challenging self-repair benchmarks: BigCodeBench-R and LiveCodeBench-R. InspectCoder achieves 5.10%–60.37% relative improvements in repair accuracy over the strongest baseline, while delivering 1.67x-2.24x superior bug-fix efficiency respectively.We also contribute InspectWare, an open-source middleware that abstracts debugger complexities and maintains stateful debugging sessions across mainstream Python testing frameworks. Our work provides actionable insight into the interactive LLM-debugger systems, demonstrating the significant potential of LLM-driven dynamic analysis for automated software engineering.",
+   "url": "https://doi.org/10.1145/3798238",
+   "venue": "Proceedings of the ACM on Programming Languages",
+   "citation_count": 16,
+   "publication_date": "2026-04-10",
+   "source": "open_alex",
+   "doi": "10.1145/3798238",
+   "arxiv_id": null
+  },
+  {
+   "title": "Exploring Interaction Patterns for Debugging: Enhancing Conversational Capabilities of AI-assistants",
+   "authors": [
+    "Bhavya Chopra",
+    "Yasharth Bajpai",
+    "Param Biyani",
+    "Gustavo Soares",
+    "Arjun Radhakrishna",
+    "Chris Parnin",
+    "Sumit Gulwani"
+   ],
+   "year": 2024,
+   "abstract": "The widespread availability of Large Language Models (LLMs) within Integrated Development Environments (IDEs) has led to their speedy adoption. Conversational interactions with LLMs enable programmers to obtain natural language explanations for various software development tasks. However, LLMs often leap to action without sufficient context, giving rise to implicit assumptions and inaccurate responses. Conversations between developers and LLMs are primarily structured as question-answer pairs, where the developer is responsible for asking the the right questions and sustaining conversations across multiple turns. In this paper, we draw inspiration from interaction patterns and conversation analysis -- to design Robin, an enhanced conversational AI-assistant for debugging. Through a within-subjects user study with 12 industry professionals, we find that equipping the LLM to -- (1) leverage the insert expansion interaction pattern, (2) facilitate turn-taking, and (3) utilize debugging workflows -- leads to lowered conversation barriers, effective fault localization, and 5x improvement in bug resolution rates.",
+   "url": "https://doi.org/10.48550/arxiv.2402.06229",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 14,
+   "publication_date": "2024-02-09",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2402.06229",
+   "arxiv_id": null
+  },
+  {
+   "title": "Aeneas: Rust verification by functional translation",
+   "authors": [
+    "Son Ho",
+    "Jonathan Protzenko"
+   ],
+   "year": 2022,
+   "abstract": "We present Aeneas, a new verification toolchain for Rust programs based on a lightweight functional translation. We leverage Rust’s rich region-based type system to eliminate memory reasoning for a large class of Rust programs, as long as they do not rely on interior mutability or unsafe code. Doing so, we relieve the proof engineer of the burden of memory-based reasoning, allowing them to instead focus on functional properties of their code. The first contribution of Aeneas is a new approach to borrows and controlled aliasing. We propose a pure, functional semantics for LLBC, a Low-Level Borrow Calculus that captures a large subset of Rust programs. Our semantics is value-based, meaning there is no notion of memory, addresses or pointer arithmetic. Our semantics is also ownership-centric, meaning that we enforce soundness of borrows via a semantic criterion based on loans rather than through a syntactic type-based lifetime discipline. We claim that our semantics captures the essence of the borrow mechanism rather than its current implementation in the Rust compiler. The second contribution of Aeneas is a translation from LLBC to a pure lambda-calculus. This allows the user to reason about the original Rust program through the theorem prover of their choice, and fulfills our promise of enabling lightweight verification of Rust programs. To deal with the well-known technical difficulty of terminating a borrow, we rely on a novel approach, in which we approximate the borrow graph in the presence of function calls. This in turn allows us to perform the translation using a new technical device called backward functions. We implement our toolchain in a mixture of Rust and OCaml; our chief case study is a low-level, resizing hash table, for which we prove functional correctness, the first such result in Rust. Our evaluation shows significant gains of verification productivity for the programmer. This paper therefore establishes a new point in the design space of Rust verification toolchains, one that aims to verify Rust programs simply, and at scale. Rust goes to great lengths to enforce static control of aliasing; the proof engineer should not waste any time on memory reasoning when so much already comes “for free”!",
+   "url": "https://doi.org/10.1145/3547647",
+   "venue": "Proceedings of the ACM on Programming Languages",
+   "citation_count": 117,
+   "publication_date": "2022-08-29",
+   "source": "open_alex",
+   "doi": "10.1145/3547647",
+   "arxiv_id": null
+  },
+  {
+   "title": "ThinkRepair: Self-Directed Automated Program Repair",
+   "authors": [
+    "Xin Yin",
+    "Chao Ni",
+    "Shaohua Wang",
+    "Zhenhao Li",
+    "Limin Zeng",
+    "Xiaohu Yang"
+   ],
+   "year": 2024,
+   "abstract": "Though many approaches have been proposed for Automated Program Repair (APR) and indeed achieved remarkable performance, they still have limitations in fixing bugs that require analyzing and reasoning about the logic of the buggy program. Recently, large language models (LLMs) instructed by prompt engineering have attracted much attention for their powerful ability to address many kinds of tasks including bug-fixing. However, the quality of the prompt will highly affect the ability of LLMs and manually constructing high-quality prompts is a costly endeavor. To address this limitation, we propose a self-directed LLM-based automated program repair, ThinkRepair, with two main phases: collection phase and fixing phase. The former phase automatically collects various chains of thoughts that constitute pre-fixed knowledge by instructing LLMs with the Chain-of-Thought (CoT) prompt. The latter phase targets fixing a bug by first selecting examples for few-shot learning and second automatically interacting with LLMs, optionally appending with feedback of testing information. Evaluations on two widely studied datasets (Defects4J and QuixBugs) by comparing ThinkRepair with 12 SOTA APRs indicate the priority of ThinkRepair in fixing bugs. Notably, ThinkRepair fixes 98 bugs and improves baselines by 27%∼344.4% on Defects4J V1.2. On Defects4J V2.0, ThinkRepair fixes 12∼65 more bugs than the SOTA APRs. Additionally, ThinkRepair also makes a considerable improvement on QuixBugs (31 for Java and 21 for Python at most).",
+   "url": "https://doi.org/10.1145/3650212.3680359",
+   "venue": "ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA)",
+   "citation_count": 199,
+   "publication_date": "2024-09-11",
+   "source": "open_alex",
+   "doi": "10.1145/3650212.3680359",
+   "arxiv_id": null
+  },
+  {
+   "title": "Yuga: Automatically Detecting Lifetime Annotation Bugs in the Rust Language",
+   "authors": [
+    "Vikram Nitin",
+    "Anne Mulhern",
+    "Sanjay Arora",
+    "Baishakhi Ray"
+   ],
+   "year": 2024,
+   "abstract": "The Rust programming language is becoming increasingly popular among systems programmers due to its efficient performance and robust memory safety guarantees. Rust employs an ownership model to ensure these guarantees by allowing each value to be owned by only one identifier at a time. It uses the concept of borrowing and lifetimes to enable other variables to temporarily borrow values. Despite its benefits, security vulnerabilities have been reported in Rust projects, often attributed to the use of “unsafe” Rust code. These vulnerabilities, in part, arise from incorrect lifetime annotations on function signatures. However, existing tools fail to detect these bugs, primarily because such bugs are rare, challenging to detect through dynamic analysis, and require explicit memory models. To overcome these limitations, we characterize incorrect lifetime annotations as a source of memory safety bugs and leverage this understanding to devise a novel static analysis tool,Yuga, to detect potential lifetime annotation bugs.Yugauses a multi-phase analysis approach, starting with a quick pattern-matching algorithm to identify potential buggy components and then conducting a flow and field-sensitive alias analysis to confirm the bugs. We also curate new datasets of lifetime annotation bugs.Yugasuccessfully detects bugs with good precision on these datasets, and we make the code and datasets publicly available.",
+   "url": "https://doi.org/10.1109/tse.2024.3447671",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 20,
+   "publication_date": "2024-08-22",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2024.3447671",
+   "arxiv_id": null
+  },
+  {
+   "title": "ProveNFix: Temporal Property-Guided Program Repair",
+   "authors": [
+    "Yahui Song",
+    "Xiang Gao",
+    "Wenhua Li",
+    "Wei-Ngan Chin",
+    "Abhik Roychoudhury"
+   ],
+   "year": 2024,
+   "abstract": "Model checking has been used traditionally for finding violations of temporal properties. Recently, testing or fuzzing approaches have also been applied to software systems to find temporal property violations. However, model checking suffers from state explosion, while fuzzing can only partially cover program paths. Moreover, once a violation is found, the fix for the temporal error is usually manual. In this work, we develop the first compositional static analyzer for temporal properties, and the analyzer supports a proof-based repair strategy to fix temporal bugs automatically. To enable a more flexible specification style for temporal properties, on top of the classic pre/post-conditions, we allow users to write a future -condition to modularly express the expected behaviors after the function call. Instead of requiring users to write specifications for each procedure, our approach automatically infers the procedure’s specification according to user-supplied specifications for a small number of primitive APIs. We further devise a term rewriting system to check the actual behaviors against its inferred specification. Our method supports the analysis of 1) memory usage bugs, 2) unchecked return values, 3) resource leaks, etc., with annotated specifications for 17 primitive APIs, and detects 515 vulnerabilities from over 1 million lines of code ranging from ten real-world C projects. Intuitively, the benefit of our approach is that a small set of properties can be specified once and used to analyze/repair a large number of programs. Experimental results show that our tool, P rove NF ix , detects 72.2 % more true alarms than the latest release of the Infer static analyzer. Moreover, we show the effectiveness of our repair strategy when compared to other state-of-the-art systems — fixing 5 % more memory leaks than SAVER, 40 % more resource leaks than FootPatch, and with a 90 % fix rate for null pointer dereferences.",
+   "url": "https://doi.org/10.1145/3643737",
+   "venue": "Proceedings of the ACM on software engineering.",
+   "citation_count": 24,
+   "publication_date": "2024-07-12",
+   "source": "open_alex",
+   "doi": "10.1145/3643737",
+   "arxiv_id": null
+  },
+  {
+   "title": "Repair Ingredients Are All You Need: Improving Large Language Model-Based Program Repair via Repair Ingredients Search",
+   "authors": [
+    "Jiayi Zhang",
+    "Kai Huang",
+    "Jian Zhang",
+    "Yang Liu",
+    "Chunyang Chen"
+   ],
+   "year": 2026,
+   "abstract": "Automated Program Repair (APR) techniques aim to automatically fix buggy programs. Among these, Large Language Model-based (LLM-based) approaches have shown great promise. Recent advances demonstrate that directly leveraging LLMs can achieve leading results. However, these techniques remain suboptimal in generating contextually relevant and accurate patches, as they often overlook repair ingredients crucial for practical program repair. In this paper, we propose ReinFix, a novel framework that enables LLMs to autonomously search for repair ingredients throughout both the reasoning and solution phases of bug fixing. In the reasoning phase, ReinFix integrates static analysis tools to retrieve internal ingredients, such as variable definitions, to assist the LLM in root cause analysis when it encounters difficulty understanding the context. During the solution phase, when the LLM lacks experience in fixing specific bugs, ReinFix searches for external ingredients from historical bug fixes with similar bug patterns, leveraging both the buggy code and its root cause to guide the LLM in identifying appropriate repair actions, thereby increasing the likelihood of generating correct patches. Evaluations on two popular benchmarks (Defects4J V1.2 and V2.0) demonstrate the effectiveness of our approach over SOTA baselines. Notably, ReinFix fixes 146 bugs, which is 32 more than the baselines on Defects4J V1.2. On Defects4J V2.0, ReinFix fixes 38 more bugs than the SOTA. Importantly, when evaluating on the recent benchmarks that are free of data leakage risk, ReinFix also maintains the best performance.",
+   "url": "https://doi.org/10.1145/3744916.3764534",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 23,
+   "publication_date": "2026-04-12",
+   "source": "open_alex",
+   "doi": "10.1145/3744916.3764534",
+   "arxiv_id": null
+  },
+  {
+   "title": "Rust-lancet: Automated Ownership-Rule-Violation Fixing with Behavior Preservation",
+   "authors": [
+    "Wenzhang Yang",
+    "Linhai Song",
+    "Yinxing Xue"
+   ],
+   "year": 2024,
+   "abstract": "As a relatively new programming language, Rust is designed to provide both memory safety and runtime performance. To achieve this goal, Rust conducts rigorous static checks against its safety rules during compilation, effectively eliminating memory safety issues that plague C/C++ programs. Although useful, the safety rules pose programming challenges to Rust programmers, since programmers can easily violate safety rules when coding in Rust, leading their code to be rejected by the Rust compiler, a fact underscored by a recent user study. There exists a desire to automate the process of fixing safety-rule violations to enhance Rust's programmability.",
+   "url": "https://doi.org/10.1145/3597503.3639103",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 13,
+   "publication_date": "2024-04-12",
+   "source": "open_alex",
+   "doi": "10.1145/3597503.3639103",
+   "arxiv_id": null
+  },
+  {
+   "title": "Adventure of a Lifetime: Extract Method Refactoring for Rust",
+   "authors": [
+    "Sewen Thy",
+    "Andreea Costea",
+    "Kiran Gopinathan",
+    "Ilya Sergey"
+   ],
+   "year": 2023,
+   "abstract": "We present a design and implementation of the automated \"Extract Method\" refactoring for Rust programs. Even though Extract Method is one of the most well-studied and widely used in practice automated refactorings, featured in all major IDEs for all popular programming languages, implementing it soundly for Rust is surprisingly non-trivial due to the restrictions of the Rust's ownership and lifetime-based type system. In this work, we provide a systematic decomposition of the Extract Method refactoring for Rust programs into a series of program transformations, each concerned with satisfying a particular aspect of Rust type safety, eventually producing a well-typed Rust program. Our key discovery is the formulation of Extract Method as a composition of naive function hoisting and a series of automated program repair procedures that progressively make the resulting program \"more well-typed\" by relying on the corresponding repair oracles. Those oracles include a novel static intra-procedural ownership analysis that infers correct sharing annotations for the extracted function's parameters, and the lifetime checker of rustc, Rust's reference compiler. We implemented our approach in a tool called REM---an automated Extract Method refactoring built on top of IntelliJ IDEA plugin for Rust. Our extensive evaluation on a corpus of changes in five popular Rust projects shows that REM (a) can extract a larger class of feature-rich code fragments into semantically correct functions than other existing refactoring tools, (b) can reproduce method extractions performed manually by human developers in the past, and (c) is efficient enough to be used in interactive development.",
+   "url": "https://doi.org/10.1145/3622821",
+   "venue": "Proceedings of the ACM on Programming Languages",
+   "citation_count": 10,
+   "publication_date": "2023-10-16",
+   "source": "open_alex",
+   "doi": "10.1145/3622821",
+   "arxiv_id": null
+  },
+  {
+   "title": "A study of common bug fix patterns in Rust",
+   "authors": [
+    "Mohammad Robati Shirzad",
+    "Patrick Lam"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1007/s10664-023-10437-1",
+   "venue": "Empirical Software Engineering",
+   "citation_count": 16,
+   "publication_date": "2024-02-12",
+   "source": "open_alex",
+   "doi": "10.1007/s10664-023-10437-1",
+   "arxiv_id": null
+  },
+  {
+   "title": "Miri: Practical Undefined Behavior Detection for Rust",
+   "authors": [
+    "Ralf Jung",
+    "Benjamin Joseph Kimock",
+    "Christian Rodrigo Aguilar Poveda",
+    "Eduardo Sánchez Muñoz",
+    "Oli Scherer",
+    "Qian Wang"
+   ],
+   "year": 2026,
+   "abstract": "The Rust programming language has two faces: on the one hand, it is a high-level language with a strong type system ensuring memory and thread safety. On the other hand, Rust crucially relies on unsafe code for cases where the compiler is unable to statically ensure basic safety properties. The challenges of writing unsafe Rust are similar to those of writing C or C++: a single mistake in the program can lead to Undefined Behavior , which means the program is no longer described by the language's Abstract Machine and can go wrong in arbitrary ways, often causing security issues. Ensuring the absence of Undefined Behavior bugs is therefore a high priority for unsafe Rust authors. In this paper we present Miri , the first tool that can find all de-facto Undefined Behavior in deterministic Rust programs. Some of the key non-trivial features of Miri include tracking of pointer provenance, validation of Rust type invariants, data-race detection, exploration of weak memory behaviors, and implementing enough basic OS APIs (such as file system access and concurrency primitives) to be able to run unchanged real-world Rust code. In an evaluation on more than 100 000 Rust libraries, Miri was able to successfully execute more than 70% of the tests across their combined test suites. Miri has found dozens of real-world bugs and has been integrated into the continuous integration of the Rust standard library and many prominent Rust libraries, preventing many more bugs from ever entering these codebases.",
+   "url": "https://doi.org/10.1145/3776690",
+   "venue": "Proceedings of the ACM on Programming Languages",
+   "citation_count": 26,
+   "publication_date": "2026-01-08",
+   "source": "open_alex",
+   "doi": "10.1145/3776690",
+   "arxiv_id": null
+  },
+  {
+   "title": "Rust-doctor: Enhanced Feature for Rust Ownership and Lifetime Repair with Balanced Training Data Generation",
+   "authors": [
+    "Wenzhang Yang",
+    "Xiaoning Ren",
+    "Cuifeng Gao",
+    "Yinxing Xue"
+   ],
+   "year": 2025,
+   "abstract": "As a relatively new programming language, Rust has gained significant popularity in recent years due to its safety features during compilation.However, Rust developers often face challenges stemming from its strict compilation checks due to the steep learning curve of safety rules.To make matters worse, the lack of training data and the unique semantics of Rust lead to poor performance in learning-based automated program repair techniques.To address these challenges, we propose a novel error injection approach to generate a balanced training dataset and leverage the Mid-level Intermediate Representation (MIR) as enhanced features for Rust's unique compilation error repair.Using these innovations, we fine-tuned a new code model, LLaRRA: Large Language and Rust Repair Assistant.Experimental results demonstrate that LLaRRA significantly outperforms state-of-the-art models in terms of Pass@K and Acc@K.",
+   "url": "https://doi.org/10.18653/v1/2025.findings-emnlp.179",
+   "venue": "Findings of the Association for Computational Linguistics: EMNLP (Findings of EMNLP)",
+   "citation_count": 0,
+   "publication_date": "2025-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/v1/2025.findings-emnlp.179",
+   "arxiv_id": null
+  },
+  {
+   "title": "Mostly Automated Proof Repair for Verified Libraries",
+   "authors": [
+    "Kiran Gopinathan",
+    "Mayank Keoliya",
+    "Ilya Sergey"
+   ],
+   "year": 2023,
+   "abstract": "The cost of maintaining formally specified and verified software is widely considered prohibitively high due to the need to constantly keep code and the proofs of its correctness in sync—the problem known as proof repair . One of the main challenges in automated proof repair for evolving code is to infer invariants for a new version of a once verified program that are strong enough to establish its full functional correctness. In this work, we present the first proof repair methodology for higher-order imperative functions, whose initial versions were verified in the Coq proof assistant and whose specifications remained unchanged. Our proof repair procedure is based on the combination of dynamic program alignment, enumerative invariant synthesis, and a novel technique for efficiently pruning the space of invariant candidates, dubbed proof-driven testing , enabled by the constructive nature of Coq’s proof certificates. We have implemented our approach in a mostly-automated proof repair tool called Sisyphus. Given an OCaml function verified in Coq and its unverified new version, Sisyphus produces a Coq proof for the new version, discharging most of the new proof goals automatically and suggesting high-confidence obligations for the programmer to prove for the cases when automation fails. We have evaluated Sisyphus on 10 OCaml programs taken from popular libraries, that manipulate arrays and mutable data structures, considering their verified original and unverified evolved versions. Sisyphus has managed to repair proofs for all those functions, suggesting correct invariants and generating a small number of easy-to-prove residual obligations.",
+   "url": "https://doi.org/10.1145/3591221",
+   "venue": "Proceedings of the ACM on Programming Languages",
+   "citation_count": 15,
+   "publication_date": "2023-06-06",
+   "source": "open_alex",
+   "doi": "10.1145/3591221",
+   "arxiv_id": null
+  },
+  {
+   "title": "Reliable Fix Patterns Inferred from Static Checkers for Automated Program Repair",
+   "authors": [
+    "Kui Liu",
+    "Jingtang Zhang",
+    "Li Li",
+    "Anil Koyuncu",
+    "Dongsun Kim",
+    "Chunpeng Ge",
+    "Zhe Liu",
+    "Jacques Klein",
+    "Tegawendé François Bissyandé"
+   ],
+   "year": 2023,
+   "abstract": "Fix pattern-based patch generation is a promising direction in automated program repair (APR). Notably, it has been demonstrated to produce more acceptable and correct patches than the patches obtained with mutation operators through genetic programming. The performance of pattern-based APR systems, however, depends on the fix ingredients mined from fix changes in development histories. Unfortunately, collecting a reliable set of bug fixes in repositories can be challenging. In this article, we propose investigating the possibility in an APR scenario of leveraging fix patterns inferred from code changes that address violations detected by static analysis tools. To that end, we build a fix pattern-based APR tool, Avatar , which exploits fix patterns of static analysis violations as ingredients for the patch generation of repairing semantic bugs. Evaluated on four benchmarks (i.e., Defects4J, Bugs.jar, BEARS, and QuixBugs), Avatar presents the potential feasibility of fixing semantic bugs with the fix patterns inferred from the patches for fixing static analysis violations and can correctly fix 26 semantic bugs when Avatar is implemented with the normal program repair pipeline. We also find that Avatar achieves performance metrics that are comparable to that of the closely related approaches in the literature. Compared with CoCoNut, Avatar can fix 18 new bugs in Defects4J and 3 new bugs in QuixBugs. When compared with HDRepair, JAID, and SketchFix, Avatar can newly fix 14 Defects4J bugs. In terms of the number of correctly fixed bugs, Avatar is also comparable to the program repair tools with the normal fault localization setting and presents better performance than most program repair tools. These results imply that Avatar is complementary to current program repair approaches. We further uncover that Avatar can present different bug-fixing performances when it is configured with different fault localization tools, and the stack trace information from the failed executions of test cases can be exploited to improve the bug-fixing performance of Avatar by fixing more bugs with fewer generated patch candidates. Overall, our study highlights the relevance of static bug-finding tools as indirect contributors of fix ingredients for addressing code defects identified with functional test cases (i.e., dynamic information).",
+   "url": "https://doi.org/10.1145/3579637",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 19,
+   "publication_date": "2023-05-26",
+   "source": "open_alex",
+   "doi": "10.1145/3579637",
+   "arxiv_id": null
+  }
+ ],
+ "arxiv": [
+  {
+   "title": "Demystifying Compiler Unstable Feature Usage and Impacts in the Rust Ecosystem",
+   "authors": [
+    "Chenghao Li",
+    "Yifei Wu",
+    "Wenbo Shen",
+    "Zichen Zhao",
+    "Rui Chang",
+    "Chengwei Liu",
+    "Yang Liu",
+    "Kui Ren"
+   ],
+   "year": 2023,
+   "abstract": "Rust programming language is gaining popularity rapidly in building reliable and secure systems due to its security guarantees and outstanding performance. To provide extra functionalities, the Rust compiler introduces Rust unstable features (RUF) to extend compiler functionality, syntax, and standard library support. However, these features are unstable and may get removed, introducing compilation failures to dependent packages. Even worse, their impacts propagate through transitive dependencies, causing large-scale failures in the whole ecosystem. Although RUF is widely used in Rust, previous research has primarily concentrated on Rust code safety, with the usage and impacts of RUF from the Rust compiler remaining unexplored. Therefore, we aim to bridge this gap by systematically analyzing the RUF usage and impacts in the Rust ecosystem. We propose novel techniques for extracting RUF precisely, and to assess its impact on the entire ecosystem quantitatively, we accurately resolve package dependencies. We have analyzed the whole Rust ecosystem with 590K package versions and 140M transitive dependencies. Our study shows that the Rust ecosystem uses 1000 different RUF, and at most 44% of package versions are affected by RUF, causing compiling failures for at most 12%. To mitigate wide RUF impacts, we further design and implement a RUF-compilation-failure recovery tool that can recover up to 90% of the failure. We believe our techniques, findings, and tools can help to stabilize the Rust compiler, ultimately enhancing the security and reliability of the Rust ecosystem.",
+   "url": "http://arxiv.org/abs/2310.17186v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2023-10-26",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2310.17186"
+  },
+  {
+   "title": "RustCompCert: A Verified and Verifying Compiler for a Sequential Subset of Rust",
+   "authors": [
+    "Jinhua Wu",
+    "Yuting Wang",
+    "Liukun Yu",
+    "Linglong Meng"
+   ],
+   "year": 2026,
+   "abstract": "We present our ongoing work on developing an end-to-end verified Rust compiler based on CompCert. It provides two guarantees: one is semantics preservation from Rust to assembly, i.e., the behaviors of source code includes the behaviors of target code, with which the properties verified at the source can be preserved down to the target; the other is memory safety ensured by the verifying compilation -- the borrow checking pass, which can simplify the verification of Rust programs, e.g., by allowing the verification tools focus on the functional correctness.",
+   "url": "http://arxiv.org/abs/2602.07455v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-02-07",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2602.07455"
+  },
+  {
+   "title": "SACTOR: LLM-Driven Correct and Idiomatic C to Rust Translation with Static Analysis and FFI-Based Verification",
+   "authors": [
+    "Tianyang Zhou",
+    "Ziyi Zhang",
+    "Haowen Lin",
+    "Somesh Jha",
+    "Mihai Christodorescu",
+    "Kirill Levchenko",
+    "Varun Chandrasekaran"
+   ],
+   "year": 2025,
+   "abstract": "Translating software written in C to Rust has significant benefits in improving memory safety. However, manual translation is cumbersome, error-prone, and often produces unidiomatic code. Large language models (LLMs) have demonstrated promise in producing idiomatic translations, but offer no correctness guarantees. We propose SACTOR, an LLM-driven C-to-Rust translation tool that employs a two-step process: an initial \"unidiomatic\" translation to preserve semantics, followed by an \"idiomatic\" refinement to align with Rust standards. To validate correctness of our function-wise incremental translation that mixes C and Rust, we use end-to-end testing via the foreign function interface. We evaluate SACTOR on 200 programs from two public datasets and on two more real-world scenarios (a 50-sample subset of CRust-Bench and the libogg library), comparing multiple LLMs. Across datasets, SACTOR delivers high end-to-end correctness and produces safe, idiomatic Rust with up to 7 times fewer Clippy warnings; On CRust-Bench, SACTOR achieves an average (across samples) of 85% unidiomatic and 52% idiomatic success, and on libogg it attains full unidiomatic and up to 78% idiomatic coverage on GPT-5.",
+   "url": "http://arxiv.org/abs/2503.12511v3",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-03-16",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2503.12511"
+  },
+  {
+   "title": "Fixing Rust Compilation Errors using LLMs",
+   "authors": [
+    "Pantazis Deligiannis",
+    "Akash Lal",
+    "Nikita Mehrotra",
+    "Aseem Rastogi"
+   ],
+   "year": 2023,
+   "abstract": "The Rust programming language, with its safety guarantees, has established itself as a viable choice for low-level systems programming language over the traditional, unsafe alternatives like C/C++. These guarantees come from a strong ownership-based type system, as well as primitive support for features like closures, pattern matching, etc., that make the code more concise and amenable to reasoning. These unique Rust features also pose a steep learning curve for programmers.\n  This paper presents a tool called RustAssistant that leverages the emergent capabilities of Large Language Models (LLMs) to automatically suggest fixes for Rust compilation errors. RustAssistant uses a careful combination of prompting techniques as well as iteration with an LLM to deliver high accuracy of fixes. RustAssistant is able to achieve an impressive peak accuracy of roughly 74% on real-world compilation errors in popular open-source Rust repositories. We plan to release our dataset of Rust compilation errors to enable further research.",
+   "url": "http://arxiv.org/abs/2308.05177v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2023-08-09",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2308.05177"
+  },
+  {
+   "title": "ClozeMaster: Fuzzing Rust Compiler by Harnessing LLMs for Infilling Masked Real Programs",
+   "authors": [
+    "Hongyan Gao",
+    "Yibiao Yang",
+    "Maolin Sun",
+    "Jiangchang Wu",
+    "Yuming Zhou",
+    "Baowen Xu"
+   ],
+   "year": 2026,
+   "abstract": "Ensuring the reliability of the Rust compiler is of paramount importance, given increasing adoption of Rust for critical systems development, due to its emphasis on memory and thread safety. However, generating valid test programs for the Rust compiler poses significant challenges, given Rust's complex syntax and strict requirements. With the growing popularity of large language models (LLMs), much research in software testing has explored using LLMs to generate test cases. Still, directly using LLMs to generate Rust programs often results in a large number of invalid test cases. Existing studies have indicated that test cases triggering historical compiler bugs can assist in software testing. Our investigation into Rust compiler bug issues supports this observation. Inspired by existing work and our empirical research, we introduce a bracket-based masking and filling strategy called clozeMask. The clozeMask strategy involves extracting test code from historical issue reports, identifying and masking code snippets with specific structures, and using an LLM to fill in the masked portions for synthesizing new test programs. This approach harnesses the generative capabilities of LLMs while retaining the ability to trigger Rust compiler bugs. It enables comprehensive testing of the compiler's behavior, particularly exploring edge cases. We implemented our approach as a prototype CLOZEMASTER. CLOZEMASTER has identified 27 confirmed bugs for rustc and mrustc, of which 10 have been fixed by developers. Furthermore, our experimental results indicate that CLOZEMASTER outperforms existing fuzzers in terms of code coverage and effectiveness.",
+   "url": "http://arxiv.org/abs/2605.00413v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-05-01",
+   "source": "arxiv",
+   "doi": "10.1109/ICSE55347.2025.00175",
+   "arxiv_id": "2605.00413"
+  },
+  {
+   "title": "Finding Missed Code Size Optimizations in Compilers using LLMs",
+   "authors": [
+    "Davide Italiano",
+    "Chris Cummins"
+   ],
+   "year": 2024,
+   "abstract": "Compilers are complex, and significant effort has been expended on testing them. Techniques such as random program generation and differential testing have proved highly effective and have uncovered thousands of bugs in production compilers. The majority of effort has been expended on validating that a compiler produces correct code for a given input, while less attention has been paid to ensuring that the compiler produces performant code.\n  In this work we adapt differential testing to the task of identifying missed optimization opportunities in compilers. We develop a novel testing approach which combines large language models (LLMs) with a series of differential testing strategies and use them to find missing code size optimizations in C / C++ compilers.\n  The advantage of our approach is its simplicity. We offload the complex task of generating random code to an off-the-shelf LLM, and use heuristics and analyses to identify anomalous compiler behavior. Our approach requires fewer than 150 lines of code to implement. This simplicity makes it extensible. By simply changing the target compiler and initial LLM prompt we port the approach from C / C++ to Rust and Swift, finding bugs in both. To date we have reported 24 confirmed bugs in production compilers, and conclude that LLM-assisted testing is a promising avenue for detecting optimization bugs in real world compilers.",
+   "url": "http://arxiv.org/abs/2501.00655v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-12-31",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2501.00655"
+  },
+  {
+   "title": "Refactoring and Equivalence in Rust: Expanding the REM Toolchain with a Novel Approach to Automated Equivalence Proofs",
+   "authors": [
+    "Matthew Britton",
+    "Sasha Pak",
+    "Alex Potanin"
+   ],
+   "year": 2026,
+   "abstract": "Refactoring tools are central to modern development, with extract-function refactorings used heavily in day-to-day work. For Rust, however, ownership, borrowing, and advanced type features make automated extract-function refactoring challenging. Existing tools either rely on slow compiler-based analysis, support only restricted language fragments, or provide little assurance beyond \"it still compiles.\" This paper presents REM2.0, a new extract-function and verification toolchain for Rust. REM2.0 works atop rust-analyzer as a persistent daemon, providing low-latency refactorings with a VSCode front-end. It adds a repairer that automatically adjusts lifetimes and signatures when extraction exposes borrow-checker issues, and an optional verification pipeline connecting to CHARON and AENEAS to generate Coq equivalence proofs for a supported Rust subset. The architecture is evaluated on three benchmark suites. On the original REM artefact, REM2.0 achieves 100% compatibility while reducing latency from ~1000ms to single-digit milliseconds in the daemon. On 40 feature-focused extractions from 20 highly starred GitHub repositories, REM2.0 handles most examples involving async/await, const fn, non-local control flow, generics, and higher-ranked trait bounds. On twenty verification benchmarks, the CHARON/AENEAS pipeline constructs end-to-end equivalence proofs for cases within its current subset. Overall, results show that a rust-analyzer-based design can provide fast, feature-rich extract-function refactoring for real Rust programs, while opt-in verification delivers machine-checked behaviour preservation.",
+   "url": "http://arxiv.org/abs/2601.19207v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-01-27",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2601.19207"
+  },
+  {
+   "title": "Re-Testing LLM-Based C-to-Rust Translations Against Their Original C",
+   "authors": [
+    "Muhammad Hassnain"
+   ],
+   "year": 2026,
+   "abstract": "Most C-to-Rust translators use large language models (LLMs), and each reports a success rate from its own correctness check. We survey 34 C-to-Rust translators that use LLMs. Only one reports testing its check, and eleven release the original C and their Rust in runnable form. We re-test all eleven. We run the C and the Rust on generated inputs, compare every output, and count a divergence only where the C has no undefined behavior. All eleven release defective translations: we find 160 defects, 93 of them outright errors on ordinary inputs. Their own checks accepted 86 defective translations. For 81 of them, the released check never compared the programs on an input that exposes the defect. For three of the other five, it ran one but compared only part of the output. A success rate is only as good as its check. Before counting a translation as a success, authors should compare every output with the C's on inputs the repair loop never saw, check that a verifier reaches its assertion, release exactly what the check accepted, and report how they tested the check.",
+   "url": "http://arxiv.org/abs/2611.23839v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-11-18",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2611.23839"
+  },
+  {
+   "title": "Ekka: Automated Diagnosis of Silent Errors in LLM Inference",
+   "authors": [
+    "Yile Gu",
+    "Zhen Zhang",
+    "Shaowei Zhu",
+    "Xinwei Fu",
+    "Jun Wu",
+    "Yida Wang",
+    "Baris Kasikci"
+   ],
+   "year": 2026,
+   "abstract": "LLM serving frameworks are quickly evolving with a complex software stack and a vast number of optimizations. The rapid development process can introduce silent errors where output quality silently degrades without any explicit error signals. Diagnosing silent errors is notoriously difficult due to the substantial semantic gap between the high-level symptoms and the low-level root causes. We observe that diagnosis of silent errors can be effectively framed as a differential debugging problem by leveraging the existence of semantically correct reference implementations. We propose Ekka, an automated diagnosis system that identifies root causes by systematically aligning and comparing intermediate execution states between a target and a reference framework. We constructed a benchmark of real-world silent errors from popular serving frameworks, where Ekka shows 80% pass@1 diagnosis accuracy and 88% pass@5 diagnosis accuracy, outperforming state-of-the-art systems. Ekka also diagnoses 4 new silent errors from serving frameworks, all of which have been confirmed by the developers.",
+   "url": "http://arxiv.org/abs/2606.04594v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-06-03",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2606.04594"
+  },
+  {
+   "title": "AdaTrans: Automated C to Rust Transformation via Error-Adaptive Repair",
+   "authors": [
+    "Xiaofan Liu",
+    "Zecan Li",
+    "Zhuang Zhao",
+    "Ziqi Shuai",
+    "Yanming Yang",
+    "Qi Xin",
+    "Jifeng Xuan"
+   ],
+   "year": 2026,
+   "abstract": "The automated transformation of C code to Rust is challenging due to Rust's strict ownership and borrowing semantics. While Large Language Models (LLMs) show promise, they often produce code that violates these rules or relies on unsafe constructs. We propose AdaTrans, a framework that addresses these issues through three core mechanisms: a Strategy-Driven Retrieval-Augmented Generation (RAG) mechanism to map compiler errors to specific repairs, an Error-Stratified Transformation Strategy (ESTS) that adapts its behavior based on error types, and a multi-stage validation pipeline to ensure both compilability and functional equivalence. Evaluating on a dataset of 104 algorithmic problems, AdaTrans achieves a mean compilation pass rate of 95.51% and a mean solve rate of 81.09%, significantly outperforming existing tools while maintaining an unsafe file rate of only 1.19%.",
+   "url": "http://arxiv.org/abs/2606.31706v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-06-30",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2606.31706"
+  },
+  {
+   "title": "YouZhi: Towards High-Concurrency Financial LLMs via Adaptive GQA-to-MLA Transition",
+   "authors": [
+    "PSBC LLM Team",
+    "Huawei LLM Team",
+    "Ruihan Long",
+    "Junjie Wu",
+    "Tianan Zhang",
+    "Duo Zhang",
+    "Yaozong Wu",
+    "Jinbin Fu",
+    "Chang Liu",
+    "Zhentao Tang",
+    "Wenshuang Yang",
+    "Xin Wang",
+    "Zhihao Song",
+    "Ning Huang",
+    "Wenjing Xu",
+    "Shuai Zong",
+    "Shupei Sun",
+    "Sen Wang",
+    "Jing Hu",
+    "Bin Wang",
+    "Xinyu Wang",
+    "Junkui Ju",
+    "Zequn Ding",
+    "Jie Ran",
+    "Man Luo",
+    "Shixiong Kai",
+    "Linkai Hou",
+    "Kaichao Liang",
+    "Hu Zhao",
+    "Yang Zhao",
+    "Shucheng Lin",
+    "Wei Yu",
+    "Chenghan Jiang",
+    "Jingjing Ding",
+    "Jiahui Zhang",
+    "Tian Jin",
+    "Yuhang Zhang",
+    "Dong Guo",
+    "Wei Sun",
+    "Jun Xie",
+    "Jianwei Li",
+    "Lei Cao",
+    "Pei Li",
+    "Jiabin Li",
+    "Jia Yuan",
+    "Rui Yuan",
+    "Jing Zhu",
+    "Mingxuan Yuan",
+    "Zhangcheng Lv",
+    "Xin Jiang",
+    "Xiuhong Fei",
+    "Xiaozhe Ren",
+    "Yulong Li",
+    "Zhipeng Zhang",
+    "Hang Wang",
+    "Zhaohui Xu",
+    "Rui Zhao",
+    "Yibo He",
+    "Xinzhuang Niu"
+   ],
+   "year": 2026,
+   "abstract": "Large language models (LLMs) drive significant financial innovations, yet their high-concurrency deployment is severely bottlenecked by KV cache memory overhead, which inflates infrastructure costs and throttles scalability. To address this, we propose YouZhi-LLM, a highly efficient financial LLM empowered by a comprehensive structural transition and training pipeline natively built on the Huawei Ascend ecosystem. At its algorithmic core, YouZhi-LLM features a layer-adaptive GQA-to-MLA transition framework that dynamically assigns per-layer FreqFold sizes, maximizing KV-cache compression while minimizing perplexity degradation. To recover representation capacity and inject domain expertise, the Ascend-based training pipeline seamlessly integrates generalized knowledge distillation with financial-specific supervised fine-tuning. Evaluations demonstrate the superiority of this systematic approach, with the adaptive transition reducing perplexity degradation by up to 35% over uniform baselines. Crucially, when evaluated on Ascend NPUs via vLLM-Ascend, the massive KV-cache reduction translates directly into deployment efficiency. Compared to their respective base models, YouZhi-7B yields a 12.3% improvement in average financial benchmark score alongside a 2.69$\\times$ increase in maximum concurrency; similarly, YouZhi-14B achieves a 7.0% accuracy gain and a 2.43$\\times$ concurrency boost, establishing a new paradigm for cost-effective, high-throughput financial inference.",
+   "url": "http://arxiv.org/abs/2606.05868v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-06-04",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2606.05868"
+  },
+  {
+   "title": "Rust vs. C for Python Libraries: Evaluating Rust-Compatible Bindings Toolchains",
+   "authors": [
+    "Isabella Basso do Amaral",
+    "Renato Cordeiro Ferreira",
+    "Alfredo Goldman"
+   ],
+   "year": 2025,
+   "abstract": "The Python programming language is best known for its syntax and scientific libraries, but it is also notorious for its slow interpreter. Optimizing critical sections in Python entails special knowledge of the binary interactions between programming languages, and can be cumbersome to interface manually, with implementers often resorting to convoluted third-party libraries. This comparative study evaluates the performance and ease of use of the PyO3 Python bindings toolchain for Rust against ctypes and cffi. By using Rust tooling developed for Python, we can achieve state-of-the-art performance with no concern for API compatibility.",
+   "url": "http://arxiv.org/abs/2507.00264v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-06-30",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2507.00264"
+  }
+ ],
+ "openreview": [],
+ "crossref": [
+  {
+   "title": "An Analysis of the Automatic Bug Fixing Performance of ChatGPT",
+   "authors": [
+    "Dominik Sobania",
+    "Martin Briesch",
+    "Carol Hanna",
+    "Justyna Petke"
+   ],
+   "year": 2023,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/apr59189.2023.00012",
+   "venue": "2023 IEEE/ACM International Workshop on Automated Program Repair (APR)",
+   "citation_count": 268,
+   "publication_date": "2023-05",
+   "source": "crossref",
+   "doi": "10.1109/apr59189.2023.00012",
+   "arxiv_id": null
+  },
+  {
+   "title": "Neural Network Activation Manipulation for Automated Bug Fixing",
+   "authors": [
+    "Moulica Goli"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.31274/cc-20260223-43",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": "2025-12-01",
+   "source": "crossref",
+   "doi": "10.31274/cc-20260223-43",
+   "arxiv_id": null
+  },
+  {
+   "title": "Adversarial Bug Reports as a Security Risk in Language Model-Based Automated Program Repair",
+   "authors": [
+    "Piotr Przymus",
+    "Andreas Happe",
+    "Jurgen Cito"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3793302.3793352",
+   "venue": "Proceedings of the 23rd International Conference on Mining Software Repositories",
+   "citation_count": 0,
+   "publication_date": "2026-04-13",
+   "source": "crossref",
+   "doi": "10.1145/3793302.3793352",
+   "arxiv_id": null
+  },
+  {
+   "title": "From Automated Program Repair to Automated Agent Repair: Why Failed Trajectories Matter",
+   "authors": [
+    "Xiangxin Zhao"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3832783.3844579",
+   "venue": "Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering",
+   "citation_count": 0,
+   "publication_date": "2026-10-07",
+   "source": "crossref",
+   "doi": "10.1145/3832783.3844579",
+   "arxiv_id": null
+  },
+  {
+   "title": "Evaluating the Effectiveness of Multi-Agent Large Language Models for Automated Vulnerable Code Repair",
+   "authors": [
+    "Martin Kilgi",
+    "Hayretdin Bahsi"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.5220/0014480400004061",
+   "venue": "Proceedings of the 12th International Conference on Information Systems Security and Privacy",
+   "citation_count": 0,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.5220/0014480400004061",
+   "arxiv_id": null
+  },
+  {
+   "title": "Empirical Research on Utilizing LLM-based Agents for Automated Bug Fixing via LangGraph",
+   "authors": [
+    "Jialin Wang",
+    "Zhihua Duan"
+   ],
+   "year": null,
+   "abstract": "<jats:p>This paper presents a novel framework for automated code generation and debugging, designed to improve accuracy, efficiency, and scalability in software development. The proposed system integrates three core components—LangGraph, GLM-4-Flash, and ChromaDB—within a four-step iterative workflow to deliver robust performance and seamless functionality. LangGraph serves as a graph-based library for orchestrating tasks, providing precise control and execution while maintaining a unified state object for dynamic updates and consistency. It supports multi-agent, hierarchical, and sequential processes, making it highly adaptable to complex software engineering workflows. GLM-4-Flash, a large language model, leverages its advanced capabilities in natural language understanding, contextual reasoning, and multilingual support to generate accurate code snippets based on user prompts. ChromaDB acts as a vector database for semantic search and contextual memory storage, enabling the identification of patterns and the generation of context-aware bug fixes based on historical data. The system operates through a structured four-step process: (1) Code Generation, which translates natural language descriptions into executable code; (2) Code Execution, which validates the code by identifying runtime errors and inconsistencies; (3) Code Repair, which iteratively refines buggy code using ChromaDB’s memory capabilities and LangGraph’s state tracking; and (4) Code Update, which ensures the code meets functional and performance requirements through iterative modifications. By combining advanced task orchestration, semantic reasoning, and memory-driven insights, the system achieves precise and iterative debugging, significantly enhancing software development workflows. This work represents a substantial advancement in automated software engineering, addressing critical challenges in code reliability and runtime error resolution.</jats:p>",
+   "url": "https://doi.org/10.33774/coe-2025-jbpg6",
+   "venue": "",
+   "citation_count": 2,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.33774/coe-2025-jbpg6",
+   "arxiv_id": null
+  },
+  {
+   "title": "Automated PyTorch-to-JAX Code Translation Using LLM-Driven Agentic Bug-Fixing with Reinforcement Learning Fine-Tuning",
+   "authors": [
+    "Charles Lin"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.31274/cc-20261111-32",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": "2026-05-01",
+   "source": "crossref",
+   "doi": "10.31274/cc-20261111-32",
+   "arxiv_id": null
+  },
+  {
+   "title": "ASAP-Repair: API-Specific Automated Program Repair Based on API Usage Graphs",
+   "authors": [
+    "Sebastian Nielebock",
+    "Paul Blockhaus",
+    "Jacob Kruger",
+    "Frank Ortmeier"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3643788.3648011",
+   "venue": "Proceedings of the 5th ACM/IEEE International Workshop on Automated Program Repair",
+   "citation_count": 0,
+   "publication_date": "2024-04-20",
+   "source": "crossref",
+   "doi": "10.1145/3643788.3648011",
+   "arxiv_id": null
+  },
+  {
+   "title": "Multi-objective Optimization-based Bug-fixing Template Mining for Automated Program Repair",
+   "authors": [
+    "Misoo Kim",
+    "Youngkyoung Kim",
+    "Kicheol Kim",
+    "Eunseok Lee"
+   ],
+   "year": 2022,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3551349.3559554",
+   "venue": "Proceedings of the 37th IEEE/ACM International Conference on Automated Software Engineering",
+   "citation_count": 2,
+   "publication_date": "2022-10-10",
+   "source": "crossref",
+   "doi": "10.1145/3551349.3559554",
+   "arxiv_id": null
+  },
+  {
+   "title": "AI-Augmented Software Debugging A Self-Learning Approach for Automated Bug Fixing",
+   "authors": [],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.63345/wjftcse.v1.i2.101",
+   "venue": "World Journal of Future Technologies in Computer Science and Engineering",
+   "citation_count": 0,
+   "publication_date": "2025",
+   "source": "crossref",
+   "doi": "10.63345/wjftcse.v1.i2.101",
+   "arxiv_id": null
+  },
+  {
+   "title": "Leveraging Large Language Models for Automated Bug Fixing",
+   "authors": [
+    "Shatha Abed Alsaedi",
+    "Amin Yousef Noaman",
+    "Ahmed A. A. Gad-Elrab",
+    "Fathy Elbouraey Eassa",
+    "Seif Haridi"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.14569/ijacsa.2024.0151247",
+   "venue": "International Journal of Advanced Computer Science and Applications",
+   "citation_count": 0,
+   "publication_date": "2024",
+   "source": "crossref",
+   "doi": "10.14569/ijacsa.2024.0151247",
+   "arxiv_id": null
+  },
+  {
+   "title": "Agentcodereview: A Multi-Agent Framework For Explainable Code Review And Automated Bug Repair",
+   "authors": [
+    "Bharath Kumar N",
+    "T L Manas"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>Modern software development depends heavily on code review and timely bug fixing, yet manual review is slow, inconsistent and hard to scale, while single-model automated approaches based on Large Language Models (LLMs) frequently produce opaque suggestions and rarely close the loop between detecting a defect and repairing it. This paper proposes AgentCodeReview, a multi-agent framework that decomposes explainable code review and automated bug repair into cooperating specialized agents — Retrieval, Review, Explanation, Repair and Verification — coordinated by an Orchestrator over a shared retrieval-augmented context store, with a verification-driven feedback loop that iteratively refines candidate patches until they pass their tests. We describe the architecture, the inter-agent communication protocol and an evaluation design over widely used code-review and program-repair benchmarks, comparing the framework against single-agent and non-agentic baselines using precision, recall, F1, repair success rate and a human-aligned explanation-quality score. The results indicate that role specialization and explicit verification improve review accuracy, repair effectiveness and the transparency of the generated rationales, offering a reproducible pathway toward trustworthy autonomous software maintenance.</jats:p>",
+   "url": "https://doi.org/10.70917/ijcisim-2026-4326",
+   "venue": "International Journal of Computer Information Systems and Industrial Management Applications",
+   "citation_count": 0,
+   "publication_date": "2026-08-04",
+   "source": "crossref",
+   "doi": "10.70917/ijcisim-2026-4326",
+   "arxiv_id": null
+  },
+  {
+   "title": "Code Debugging with LLM-Generated Explanations of Programming Error Messages",
+   "authors": [
+    "John S. Y. Lee",
+    "Fengkai Liu",
+    "Tianyuan Cai"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/iceed62316.2024.10923833",
+   "venue": "2024 IEEE 13th International Conference on Engineering Education (ICEED)",
+   "citation_count": 5,
+   "publication_date": "2024-11-19",
+   "source": "crossref",
+   "doi": "10.1109/iceed62316.2024.10923833",
+   "arxiv_id": null
+  },
+  {
+   "title": "Harness Resilience: From LLM Availability to Toolchain Continuity in Agentic AI Engineering",
+   "authors": [
+    "John Cheung"
+   ],
+   "year": null,
+   "abstract": "<jats:p>By early 2026, the practical value of artificial intelligence in software engineering is no longer determined solely by the reliability of the underlying large language model (LLM). Increasingly, productivity depends on an execution harness: the surrounding runtime of prompts, tools, sandboxes, permissions, memory, repositories, connectors, model-routing policies, observability, and user-interface affordances that turn a model into an operational coding or general-purpose agent. Popular systems such as Codex, Claude Code, Gemini CLI, Cursor-like development environments, and general agents such as Manus demonstrate that the “AI product” is not only a model but a socio-technical toolchain. This paper argues that AI resilience must therefore be extended into harness resilience: the ability of an engineering team to continue safe and effective work when a preferred AI agent harness changes behavior, loses access, degrades, is rate-limited, is withdrawn from a plan, suffers a security incident, or becomes unavailable. Using an illustrative X.com post by Peter Gostev about a Claude Code user being humorously shown as opted out after a code-quality review, this paper motivates a broader resilience agenda: portability of context, tool abstraction, reproducible agent workflows, fallback harnesses, audit trails, and human recovery procedures. The paper contributes a reference architecture, a failure-mode taxonomy, measurable resilience objectives, a connector threat model, and an evaluation plan that turns the concept from a practice guide into a testable engineering framework.</jats:p>",
+   "url": "https://doi.org/10.33774/coe-2026-4f53g",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.33774/coe-2026-4f53g",
+   "arxiv_id": null
+  },
+  {
+   "title": "Rust-twins: Automatic Rust Compiler Testing through Program Mutation and Dual Macros Generation",
+   "authors": [
+    "Wenzhang Yang",
+    "Cuifeng Gao",
+    "Xiaoyuan Liu",
+    "Yuekang Li",
+    "Yinxing Xue"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3691620.3695059",
+   "venue": "Proceedings of the 39th IEEE/ACM International Conference on Automated Software Engineering",
+   "citation_count": 12,
+   "publication_date": "2024-10-27",
+   "source": "crossref",
+   "doi": "10.1145/3691620.3695059",
+   "arxiv_id": null
+  },
+  {
+   "title": "Interoperation Without an Interface: C++ and Rust in One Translation Unit, and One Toolchain",
+   "authors": [
+    "Brent Hartshorn"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Cross-language interoperation is normally a matter of agreeing on a boundary: a foreign function interface, a generated shim, a marshalling layer, or a shared intermediate representation. We describe a system in which no boundary exists. Subsets of C++ and of Rust are each lowered to plain C source, and one C compiler consumes the result, so a Rust function calling a C++ method is a C function calling a C function-same translation unit, same intermediate representation, same register allocator. The two lowerings are chosen to converge on identical symbols, with the consequence that a Rust impl Drop and a C++ destructor over the same data emit the same function, and a C++ class may hold a Rust value by value without a shim, a wrapper, or an annotation. Removing the boundary between the languages exposes a second one, below them: the artifact is C, but a C compiler, an assembler, a linker and a runtime still stand between C and a running program, and conventionally those are separate projects. We report a stack in which they are not. The whole path-two source languages to C, C to machine code, machine code to a static ELF executable-is roughly fifty thousand lines in one repository, with no external compiler, assembler, linker or C library involved.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.7315678",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.7315678",
+   "arxiv_id": null
+  },
+  {
+   "title": "AutoPsychDx: An LLM Agent Framework for Automated Psychometric Diagnosis Using Multi-Method Classification",
+   "authors": [
+    "Jihong Zhang"
+   ],
+   "year": null,
+   "abstract": "<p>Clinical screening with self-report instruments such as the PHQ-9 typically relies on a single psychometric method — most commonly, a sum-score cut-off. Yet this \"one-size-fits-all\" approach treats all items as equally informative, ignores measurement error, and can yield prevalence estimates that diverge substantially from those produced by latent-variable alternatives such as Item Response Theory (IRT) and Diagnostic Classification Models (DCMs). Reconciling results across methods demands expertise in multiple analytic frameworks and substantial manual effort, limiting methodological triangulation in practice. This paper introduces AutoPsychDx, an open-source framework that integrates a large language model (LLM) agent with psychometric software to automate the entire diagnostic pipeline: data validation, model fitting, cross-method comparison, and report generation. Given a project folder containing item metadata and response data, a single terminal command triggers a Claude Code agent that generates and executes R scripts for sum-score cut-off, IRT (Graded Response Model), and DCM (General Diagnostic Model), computes a consensus diagnosis (majority vote across methods), and writes a structured markdown report with prevalence tables, method agreement statistics, and plain-language clinical interpretation. The framework is demonstrated with the PHQ-9 depression screener from the Forbes et al. (2018) community sample (*N* = 403). Results show that the moderate cut-off ($\\geq$ 10) classified 29.8% as positive, the mild cut-off ($\\geq$ 5) classified 69.2%, and the latent-variable methods fell between these extremes (IRT: 52.1%; DCM: 59.6%), with consensus classification at 51.4% and 123 ambiguous cases flagged for review. Every cut-off-positive case ($\\geq$ 10) was also DCM-positive, but the DCM identified an additional 120 individuals below the sum-score threshold — consistent with prior findings that DCM-based screening captures cases missed by traditional cut-offs. AutoPsychDx is instrument-agnostic, pip-installable, and extensible to any polytomous or binary self-report scale.</p>",
+   "url": "https://doi.org/10.31234/osf.io/6fw74_v1",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.31234/osf.io/6fw74_v1",
+   "arxiv_id": null
+  },
+  {
+   "title": "AutoPsychDx: An LLM Agent Framework for Automated Psychometric Diagnosis Using Multi-Method Classification",
+   "authors": [
+    "Jihong Zhang"
+   ],
+   "year": null,
+   "abstract": "<p>Clinical screening with self-report instruments such as the PHQ-9 typically relies on a single psychometric method — most commonly, a sum-score cut-off. Yet this \"one-size-fits-all\" approach treats all items as equally informative, ignores measurement error, and can yield prevalence estimates that diverge substantially from those produced by latent-variable alternatives such as Item Response Theory (IRT) and Diagnostic Classification Models (DCMs). Reconciling results across methods demands expertise in multiple analytic frameworks and substantial manual effort, limiting methodological triangulation in practice. This paper introduces AutoPsychDx, an open-source framework that integrates a large language model (LLM) agent with psychometric software to automate the entire diagnostic pipeline: data validation, model fitting, cross-method comparison, and report generation. Given a project folder containing item metadata and response data, a single terminal command triggers a Claude Code agent that generates and executes R scripts for sum-score cut-off, IRT (Graded Response Model), and DCM (General Diagnostic Model), computes a consensus diagnosis (majority vote across methods), and writes a structured markdown report with prevalence tables, method agreement statistics, and plain-language clinical interpretation. The framework is demonstrated with the PHQ-9 depression screener from the Forbes et al. (2018) community sample (*N* = 403). Results show that the moderate cut-off ($\\geq$ 10) classified 29.8% as positive, the mild cut-off ($\\geq$ 5) classified 69.2%, and the latent-variable methods fell between these extremes (IRT: 52.1%; DCM: 59.6%), with consensus classification at 51.4% and 123 ambiguous cases flagged for review. Every cut-off-positive case ($\\geq$ 10) was also DCM-positive, but the DCM identified an additional 120 individuals below the sum-score threshold — consistent with prior findings that DCM-based screening captures cases missed by traditional cut-offs. AutoPsychDx is instrument-agnostic, pip-installable, and extensible to any polytomous or binary self-report scale.</p>",
+   "url": "https://doi.org/10.31234/osf.io/6fw74_v2",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.31234/osf.io/6fw74_v2",
+   "arxiv_id": null
+  },
+  {
+   "title": "Goanna: a novel approach for automated type error debugging",
+   "authors": [
+    "Shuai Fu",
+    "Tim Dwyer",
+    "Peter J. Stuckey",
+    "John C. Grundy"
+   ],
+   "year": 2026,
+   "abstract": "<jats:title>Abstract</jats:title>\n                  <jats:p>Statically typed languages offer many advantages in software engineering, including bug prevention, enhanced code quality, and reduced maintenance costs. However, these benefits come at the expense of a steep learning curve and a slower development pace. Although known for its expressive and strong type system, Haskell often frustrates programmers as they learn and use that type system, especially when debugging type errors. We introduce Goanna, a novel type checker for Haskell that focuses on improving error diagnostics. When a type error occurs, Goanna identifies a comprehensive list of possible causes and provides a potential course of action for each. To achieve this, Goanna uses constraint logic programming and Minimal Correction Subsets (MCSes) to support its diagnostics. We evaluated Goanna’s effectiveness on 49,750 Haskell programs, demonstrating its ability to identify root causes with higher accuracy (81.6%) than traditional tools (Helium, 65.5%; GHC, 33.7%). In our benchmark study, Goanna shows performance constraints when diagnosing large programs containing complex errors, but remains responsive enough to provide real-time debugging assistance for small to medium-sized programs.</jats:p>",
+   "url": "https://doi.org/10.1007/s10515-026-00656-3",
+   "venue": "Automated Software Engineering",
+   "citation_count": 0,
+   "publication_date": "2026-12",
+   "source": "crossref",
+   "doi": "10.1007/s10515-026-00656-3",
+   "arxiv_id": null
+  },
+  {
+   "title": "RustAssure: Differential Symbolic Testing for LLM-Transpiled C-to-Rust Code",
+   "authors": [
+    "Yubo Bai",
+    "Tapti Palit"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/ase63991.2025.00051",
+   "venue": "2025 40th IEEE/ACM International Conference on Automated Software Engineering (ASE)",
+   "citation_count": 6,
+   "publication_date": "2025-11-16",
+   "source": "crossref",
+   "doi": "10.1109/ase63991.2025.00051",
+   "arxiv_id": null
+  },
+  {
+   "title": "Debugging",
+   "authors": [
+    "Nouman Azam"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1007/979-8-8688-2992-5_2",
+   "venue": "Advanced Rust",
+   "citation_count": 0,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.1007/979-8-8688-2992-5_2",
+   "arxiv_id": null
+  },
+  {
+   "title": "Codegpt-X: A Secure LLM-Assisted Framework for Code Generation, Vulnerability Detection, and Automated Debugging",
+   "authors": [
+    "Sai Krishna Moluguri",
+    "D. Prasad"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>Large Language Models (LLMs) are increasingly used for software development tasks such as code generation,\ndebugging, documentation and program repair. However, directly generated code may contain security weaknesses including\nhard-coded credentials, unsafe input handling, injection-prone logic and insecure API usage. This paper presents CodeGPT-X,\na secure LLM-assisted framework for code generation, vulnerability detection and automated debugging. The proposed\nframework integrates secure prompt engineering, controlled LLM invocation, static vulnerability analysis, runtime-aware\nchecking, CWE and OWASP mapping, risk scoring, patch suggestion, explainability, human-in-the-loop review and a\nDevSecOps deployment gate. A full-stack prototype was implemented with a FastAPI backend and a React dashboard. A local\nfunctional demonstration with sample vulnerable code illustrates that the framework can identify high-risk findings, present\nseverity-based reports, suggest secure repair workflows and block critical artefacts before deployment. The demonstration\nillustrates how generation can be combined with validation, explainability and governance; it does not establish comparative\nsecurity effectiveness. The work contributes a practical architecture for secure AI-assisted software engineering</jats:p>",
+   "url": "https://doi.org/10.22214/ijraset.2026.84112",
+   "venue": "International Journal for Research in Applied Science and Engineering Technology",
+   "citation_count": 0,
+   "publication_date": "2026-07-31",
+   "source": "crossref",
+   "doi": "10.22214/ijraset.2026.84112",
+   "arxiv_id": null
+  },
+  {
+   "title": "Handling Toolchain Evolution with Modular Meta-Languages: An Approach for Structured LLM-Based Artifact Generation",
+   "authors": [
+    "Louis Burk",
+    "Alexander Fischer",
+    "Uwe Wienkop",
+    "Ramin Tavakoli Kolagari",
+    "Christoph Scharnagl",
+    "Alexandra Arzberger"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.5220/0014715200004015",
+   "venue": "Proceedings of the 21st International Conference on Evaluation of Novel Approaches to Software Engineering",
+   "citation_count": 0,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.5220/0014715200004015",
+   "arxiv_id": null
+  },
+  {
+   "title": "AI-Driven Circuit Debugging: Leveraging Large Language Models for Automated Fault Detection and Diagnosis",
+   "authors": [
+    "Sowmya MN"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/icnsoc66817.2025.00123",
+   "venue": "2025 Second International Conference on Networks and Soft Computing (ICNSoC)",
+   "citation_count": 0,
+   "publication_date": "2025-06-12",
+   "source": "crossref",
+   "doi": "10.1109/icnsoc66817.2025.00123",
+   "arxiv_id": null
+  },
+  {
+   "title": "Towards a Rust-Like Borrow Checker for C",
+   "authors": [
+    "Tiago Silva",
+    "Pedro Gonçalo Correia",
+    "Luís Sousa",
+    "João Bispo",
+    "Tiago Carvalho"
+   ],
+   "year": 2024,
+   "abstract": "<jats:p>Memory safety issues in C are the origin of various vulnerabilities that can compromise a program’s correctness or safety from attacks. We propose an approach to tackle memory safety by replicating Rust’s Mid-level Intermediate Representation (MIR) Borrow Checker. Our solution uses static analysis and successive source-to-source code transformations to be composed upstream of the compiler, ensuring maximal compatibility with existing build systems. This allows us to apply the memory safety guarantees of the rustc compiler to C code with fewer changes than a rewrite in Rust. In this work, we present a comprehensive study of Rust’s efforts towards ensuring memory safety, and describe the theoretical basis for a C borrow checker, alongside a proof-of-concept that was developed to demonstrate its potential. We have evaluated the prototype on the CHStone and bzip2 benchmarks. This prototype correctly identified violations of the ownership and aliasing rules, and exposed incompatibilities between such rules and common C patterns, which can be addressed in future work.</jats:p>",
+   "url": "https://doi.org/10.1145/3702229",
+   "venue": "ACM Transactions on Embedded Computing Systems",
+   "citation_count": 0,
+   "publication_date": "2024-10-29",
+   "source": "crossref",
+   "doi": "10.1145/3702229",
+   "arxiv_id": null
+  },
+  {
+   "title": "Foundations for a Rust-Like Borrow Checker for C",
+   "authors": [
+    "Tiago Silva",
+    "João Bispo",
+    "Tiago Carvalho"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3652032.3657579",
+   "venue": "Proceedings of the 25th ACM SIGPLAN/SIGBED International Conference on Languages, Compilers, and Tools for Embedded Systems",
+   "citation_count": 3,
+   "publication_date": "2024-06-20",
+   "source": "crossref",
+   "doi": "10.1145/3652032.3657579",
+   "arxiv_id": null
+  },
+  {
+   "title": "Rust-doctor: Enhanced Feature for Rust Ownership and Lifetime Repair with Balanced Training Data Generation",
+   "authors": [
+    "Wenzhang Yang",
+    "Xiaoning Ren",
+    "Cuifeng Gao",
+    "Yinxing Xue"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.18653/v1/2025.findings-emnlp.179",
+   "venue": "Findings of the Association for Computational Linguistics: EMNLP 2025",
+   "citation_count": 0,
+   "publication_date": "2025",
+   "source": "crossref",
+   "doi": "10.18653/v1/2025.findings-emnlp.179",
+   "arxiv_id": null
+  },
+  {
+   "title": "Scaling genetic improvement and automated program repair",
+   "authors": [
+    "Mark Harman"
+   ],
+   "year": 2022,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3524459.3527353",
+   "venue": "Proceedings of the Third International Workshop on Automated Program Repair",
+   "citation_count": 8,
+   "publication_date": "2022-05-19",
+   "source": "crossref",
+   "doi": "10.1145/3524459.3527353",
+   "arxiv_id": null
+  },
+  {
+   "title": "ARJA-e for the First International Competition on Automated Program Repair",
+   "authors": [
+    "Yuan Yuan"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3643788.3648019",
+   "venue": "Proceedings of the 5th ACM/IEEE International Workshop on Automated Program Repair",
+   "citation_count": 0,
+   "publication_date": "2024-04-20",
+   "source": "crossref",
+   "doi": "10.1145/3643788.3648019",
+   "arxiv_id": null
+  },
+  {
+   "title": "ASAP-Repair: API-Specific Automated Program Repair Based on API Usage Graphs",
+   "authors": [
+    "Sebastian Nielebock",
+    "Paul Blockhaus",
+    "Jacob Kruger",
+    "Frank Ortmeier"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3643788.3648011",
+   "venue": "Proceedings of the 5th ACM/IEEE International Workshop on Automated Program Repair",
+   "citation_count": 0,
+   "publication_date": "2024-04-20",
+   "source": "crossref",
+   "doi": "10.1145/3643788.3648011",
+   "arxiv_id": null
+  },
+  {
+   "title": "Revisiting object similarity-based patch ranking in automated program repair",
+   "authors": [
+    "Ali Ghanbari"
+   ],
+   "year": 2022,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3524459.3527354",
+   "venue": "Proceedings of the Third International Workshop on Automated Program Repair",
+   "citation_count": 4,
+   "publication_date": "2022-05-19",
+   "source": "crossref",
+   "doi": "10.1145/3524459.3527354",
+   "arxiv_id": null
+  },
+  {
+   "title": "Be realistic",
+   "authors": [
+    "Amirfarhad Nilizadeh",
+    "Gary T. Leavens"
+   ],
+   "year": 2022,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3524459.3527346",
+   "venue": "Proceedings of the Third International Workshop on Automated Program Repair",
+   "citation_count": 10,
+   "publication_date": "2022-05-19",
+   "source": "crossref",
+   "doi": "10.1145/3524459.3527346",
+   "arxiv_id": null
+  },
+  {
+   "title": "Program Repair Competition",
+   "authors": [
+    "Ridwan Shariffdeen",
+    "Martin Mirchev",
+    "Abhik Roychoudhury"
+   ],
+   "year": 2023,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/apr59189.2023.00010",
+   "venue": "2023 IEEE/ACM International Workshop on Automated Program Repair (APR)",
+   "citation_count": 3,
+   "publication_date": "2023-05",
+   "source": "crossref",
+   "doi": "10.1109/apr59189.2023.00010",
+   "arxiv_id": null
+  },
+  {
+   "title": "From Automated Program Repair to Automated Agent Repair: Why Failed Trajectories Matter",
+   "authors": [
+    "Xiangxin Zhao"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3832783.3844579",
+   "venue": "Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering",
+   "citation_count": 0,
+   "publication_date": "2026-10-07",
+   "source": "crossref",
+   "doi": "10.1145/3832783.3844579",
+   "arxiv_id": null
+  },
+  {
+   "title": "An Extensive Study on Model Architecture and Program Representation in the Domain of Learning-based Automated Program Repair",
+   "authors": [
+    "Dániel Horváth",
+    "Viktor Csuvik",
+    "Tibor Gyimóthy",
+    "László Vidács"
+   ],
+   "year": 2023,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/apr59189.2023.00013",
+   "venue": "2023 IEEE/ACM International Workshop on Automated Program Repair (APR)",
+   "citation_count": 6,
+   "publication_date": "2023-05",
+   "source": "crossref",
+   "doi": "10.1109/apr59189.2023.00013",
+   "arxiv_id": null
+  },
+  {
+   "title": "Sound Borrow-Checking for Rust via Symbolic Semantics",
+   "authors": [
+    "Son Ho",
+    "Aymeric Fromherz",
+    "Jonathan Protzenko"
+   ],
+   "year": 2024,
+   "abstract": "<jats:p>\n                    The Rust programming language continues to rise in popularity, and as such, warrants the close attention of the programming languages community. In this work, we present a new foundational contribution towards the theoretical understanding of Rust’s semantics. We prove that LLBC, a high-level, borrow-centric model previously proposed for Rust’s semantics and execution, is sound with regards to a low-level pointer-based language\n                    <jats:italic toggle=\"yes\">à la</jats:italic>\n                    CompCert. Specifically, we prove the following: that LLBC is a correct view over a traditional model of execution; that LLBC’s symbolic semantics are a correct abstraction of LLBC programs; and that LLBC’s symbolic semantics act as a borrow-checker for LLBC, i.e. that symbolically-checked LLBC programs do not get stuck when executed on a heap-and-addresses model of execution.\n                  </jats:p>\n                  <jats:p>To prove these results, we introduce a new proof style that considerably simplifies our proofs of simulation, which relies on a notion of hybrid states. Equipped with this reasoning framework, we show that a new addition to LLBC’s symbolic semantics, namely a join operation, preserves the abstraction and borrow-checking properties. This in turn allows us to add support for loops to the Aeneas framework; we show, using a series of examples and case studies, that this unlocks new expressive power for Aeneas.</jats:p>",
+   "url": "https://doi.org/10.1145/3674640",
+   "venue": "Proceedings of the ACM on Programming Languages",
+   "citation_count": 8,
+   "publication_date": "2024-08-15",
+   "source": "crossref",
+   "doi": "10.1145/3674640",
+   "arxiv_id": null
+  }
+ ],
+ "dblp": []
+}

@@ -657,3 +657,386 @@ def test_fast_path_and_qa_reject_reset_fixer_history(monkeypatch, tmp_path):
         assert fixer_histories == [None, None]
     finally:
         state.close()
+
+
+def test_p0_p1_routing_compile_fail_gate_and_fallback_preserve(tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = tmp_path / "cli_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "cli_demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "args.rs").write_text("pub struct Args { pub flag: bool }\n", encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text("pub mod args;\npub fn run(_a: args::Args) {}\n", encoding="utf-8")
+    _, state = tools_mod.make_tools(repo, post_strip_check=False)
+    try:
+        # 1. Single-file CLI option in multi-file repo routes to planned
+        bb_cli = {
+            "issue_contract": ma.extract_issue_contract("Add `--overwrite` flag to `Args`"),
+            "localization": {
+                "candidate_chains": [{"chain_id": "C1", "nodes": [{"path": "src/args.rs", "symbol": "Args"}]}],
+                "needs_architecture_planning": False,
+            },
+        }
+        rt, _ = ma.route_after_navigation(bb_cli, state)
+        assert rt == "planned"
+
+        # 2. submit_qa_decision blocks APPROVE when active regression fails to compile
+        state.regression_tests.add(Path("tests/test_regression_macro.rs"))
+        (state.root / "tests").mkdir(exist_ok=True)
+        (state.root / "tests" / "test_regression_macro.rs").write_text("#[test] fn t() {}\n", encoding="utf-8")
+        state._compile_failed_regressions.add(("Cargo.toml", "test_regression_macro"))
+        tlist, _ = ma._make_handoff_tools("verifier", state, {"_last_det_qa": {}}, {})
+        dec = tlist[0].invoke({"decision": "APPROVE", "summary": "looks good"})
+        assert "Error: cannot APPROVE while temporary regression test(s) fail to compile" in dec
+
+        # 3. _try_degraded_patch_fallback preserves substantive production diff even if hygiene conflict remains
+        (state.root / "src" / "lib.rs").write_text(
+            "pub mod args;\npub fn run(_a: args::Args) { dbg!(1); }\n", encoding="utf-8"
+        )
+        state.originals.setdefault(
+            Path("src/lib.rs"),
+            (b"pub mod args;\npub fn run(_a: args::Args) {}\n", 0o644, 0),
+        )
+        patch = ma._try_degraded_patch_fallback(
+            state, issue_contract=ma.extract_issue_contract("Fix `run`"), blackboard={}
+        )
+        assert "dbg!(1)" in patch
+    finally:
+        state.close()
+
+
+def test_ckg_impact_consumers_preloaded_and_budget_reaches_fixer(tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = tmp_path / "enum_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "enum_demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "token.rs").write_text("pub enum Tok {\n    Int,\n    Str,\n}\n", encoding="utf-8")
+    (repo / "src" / "eval.rs").write_text(
+        "use crate::token::Tok;\n"
+        "pub fn eval(t: Tok) -> i32 {\n"
+        "    match t {\n"
+        "        Tok::Int => 1,\n"
+        "        _ => 0,\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "lib.rs").write_text("pub mod token;\npub mod eval;\n", encoding="utf-8")
+
+    _, state = tools_mod.make_tools(repo, post_strip_check=False)
+    try:
+        bb = {
+            "issue_contract": ma.extract_issue_contract("Fix `Tok` handling"),
+            "localization": {
+                "summary": "Tok enum definition",
+                "candidate_chains": [{
+                    "chain_id": "C1",
+                    "nodes": [{"path": "src/token.rs", "symbol": "Tok", "role": "root_candidate", "line": 1}],
+                }],
+            },
+            "shared_ckg_notes": {"Tok": "enum Tok { Int, Str }"},
+        }
+        ma.route_after_navigation(bb, state)
+        assert "src/eval.rs" in bb.get("ckg_impact_consumers", [])
+        assert any(k.startswith("src/eval.rs:") for k in bb.get("shared_read_excerpts", {}))
+
+        shared_ctx = ma._build_shared_context(state.root, bb, bb["localization"]["candidate_chains"], max_chars=3000)
+        assert "src/eval.rs" in shared_ctx and "match t" in shared_ctx
+        card = ma.build_handoff_card(bb["issue_contract"], bb)
+        assert "consumers=src/eval.rs" in card
+    finally:
+        state.close()
+
+
+def test_fixer_breaks_on_consecutive_no_handoff_and_blocks_unverified_qa_and_eof_append(monkeypatch, tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = _setup_fake_repo(tmp_path)
+    # Expand src/lib.rs to >=5 lines without #[cfg(test)] to exercise EOF-append guard
+    (repo / "src" / "lib.rs").write_text(
+        "pub fn bug() -> i32 { 0 }\n"
+        "pub fn h1() -> i32 { 1 }\n"
+        "pub fn h2() -> i32 { 2 }\n"
+        "pub fn h3() -> i32 { 3 }\n"
+        "pub fn h4() -> i32 { 4 }\n",
+        encoding="utf-8",
+    )
+    tlist, state = tools_mod.make_tools(repo, post_strip_check=False)
+    tmap = {t.name: t for t in tlist}
+    try:
+        # 1. EOF append is blocked upfront
+        eof_res = tmap["edit_file"].invoke({
+            "path": "src/lib.rs",
+            "old_text": "pub fn h4() -> i32 { 4 }",
+            "new_text": "pub fn h4() -> i32 { 4 }\npub fn extra() -> i32 { 5 }",
+        })
+        assert "Error" in eof_res and "EOF-Append Conflict Warning" in eof_res
+
+        # 2. submit_qa_decision blocks APPROVE on unverified patch without passing probe
+        state.require_reproduction = True
+        activity = {"probe_results": []}
+        ver_tools, _ = ma._make_handoff_tools("verifier", state, {"_last_det_qa": {"reproduction": "unverified"}}, activity)
+        blocked = ver_tools[0].invoke({"decision": "APPROVE", "summary": "looks good"})
+        assert "Error: cannot APPROVE an unverified or unreproduced patch" in blocked
+        activity["probe_results"].append({"status": "passed", "tests_passed": 1})
+        allowed = ver_tools[0].invoke({"decision": "APPROVE", "summary": "verified by probe"})
+        assert allowed == "QA decision recorded: APPROVE"
+
+        # 3. _run_scheduled_fixer escalates after 2 consecutive no_handoff slices even if revision advances
+        calls = {"n": 0}
+        def fake_run_role(*a, **kw):
+            calls["n"] += 1
+            state._revision += 1
+            return None, "no_handoff"
+
+        monkeypatch.setattr(ma, "_run_role_agent", fake_run_role)
+        coord = ma._repair_units.RepairUnitCoordinator(state, tmap, {"repair_plan": {"ordered_edits": [{"file": "src/lib.rs", "symbol": "bug", "description": "fix"}]}})
+        coord.configure({"ordered_edits": [{"file": "src/lib.rs", "symbol": "bug", "description": "fix"}]}, ["src/lib.rs"])
+        client = SimpleNamespace(calls_made=0, remaining_calls=50)
+        payload, outcome = ma._run_scheduled_fixer(
+            "sys", "usr", [], {"done": False, "payload": None},
+            coordinator=coord, allow_escalate=True, model="m", api_key="k", base_url=None,
+            client=client, trace=None, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda **k: None,
+            role_callback_cls=None, stage_cap=20, reserve_floor=0,
+        )
+        assert calls["n"] == 2
+        assert outcome == "unit_blocked" and payload["action"] == "escalate"
+    finally:
+        state.close()
+
+
+def test_related_existing_tests_and_verifier_probe_cap(tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = _setup_fake_repo(tmp_path)
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "cc_env.rs").write_text(
+        "#[test]\nfn clang_android() {\n    let _ = bug();\n}\n\n"
+        "#[test]\nfn unrelated() {\n    assert_eq!(1, 1);\n}\n",
+        encoding="utf-8",
+    )
+    tlist, state = tools_mod.make_tools(repo, post_strip_check=False)
+    tmap = {t.name: t for t in tlist}
+    try:
+        patch = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-pub fn bug() -> i32 { 0 }\n+pub fn bug() -> i32 { 1 }\n"
+        related = ma._find_related_existing_tests(state, patch)
+        assert related == ["tests/cc_env.rs::clang_android"]
+
+        # Verify probe cap (6) and pacing notice (>=4) in verifier tool wrapper
+        calls = {"n": 0}
+        def fake_probe(**kw):
+            calls["n"] += 1
+            return '{"status": "passed", "tests_passed": 1}'
+
+        probe_tool = next(t for t in tlist if t.name == "verifier_probe")
+        fake_tool = ma._clone_tool_with_func(probe_tool, fake_probe)
+        activity = {}
+        wrapped_list = ma._wrap_tools_for_role(
+            "verifier", {"verifier_probe": fake_tool}, ["verifier_probe"],
+            [], {"done": False}, state, SimpleNamespace(calls_made=0), 0, 12, activity,
+        )
+        vp = next(t for t in wrapped_list if t.name == "verifier_probe")
+        for i in range(6):
+            res = vp.invoke({"probe_type": "assertion", "code": "assert!(true);"})
+            if i >= 3:
+                assert "Verifier pacing notice" in res
+        capped = vp.invoke({"probe_type": "assertion", "code": "assert!(true);"})
+        assert "Verifier probe cap (6) reached" in capped
+        assert calls["n"] == 6
+    finally:
+        state.close()
+
+
+def test_p0_p1_routing_scoping_and_signal_filters(tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    # Diff headers, toolchain flags, and -Wl linker flags must not trigger CLI planning
+    noisy_issue = (
+        "Bug in `bytes`:\n```diff\ndiff --git a/examples/rrr.rs b/examples/rrr.rs\n```\n"
+        "Run `cargo run --example rrr` or `rustc --explain E0277 --verbose` with `-Wl,--as-needed`."
+    )
+    noisy_contract = ma.extract_issue_contract(noisy_issue)
+    assert noisy_contract["signals"]["mentions_cli_or_additive_flag"] is False
+    assert ma.extract_issue_contract("Add `--overwrite` flag to `Args`")["signals"]["mentions_cli_or_additive_flag"] is True
+
+    # Localized bug inside a file whose *other* functions have external consumers stays fast;
+    # localized trait or macro signal routes to planned.
+    repo = tmp_path / "scoped_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "scoped_demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "target.rs").write_text(
+        "pub fn popular() -> i32 { 1 }\n\n"
+        "pub fn localized_leaf(x: i32) -> i32 {\n    x + 1\n}\n\n"
+        "pub trait RoundExt {\n    fn round_it(self) -> Self;\n}\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "c1.rs").write_text("pub fn u1() -> i32 { crate::target::popular() }\n", encoding="utf-8")
+    (repo / "src" / "c2.rs").write_text("pub fn u2() -> i32 { crate::target::popular() }\n", encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text("pub mod target;\npub mod c1;\npub mod c2;\n", encoding="utf-8")
+
+    _, state = tools_mod.make_tools(repo, post_strip_check=False)
+    try:
+        bb_leaf = {
+            "issue_contract": ma.extract_issue_contract("Fix off-by-one in `localized_leaf`"),
+            "localization": {
+                "candidate_chains": [{
+                    "chain_id": "C1",
+                    "nodes": [{"path": "src/target.rs", "symbol": "localized_leaf", "line_start": 3, "line_end": 5, "role": "root_candidate"}],
+                }],
+                "needs_architecture_planning": False,
+            },
+        }
+        rt_leaf, _ = ma.route_after_navigation(bb_leaf, state)
+        assert rt_leaf == "fast"
+
+        bb_trait = {
+            "issue_contract": ma.extract_issue_contract("Fix `RoundExt` behavior"),
+            "localization": {
+                "candidate_chains": [{
+                    "chain_id": "C1",
+                    "nodes": [{"path": "src/target.rs", "symbol": "RoundExt", "line_start": 7, "line_end": 9, "role": "root_candidate"}],
+                }],
+                "needs_architecture_planning": False,
+            },
+        }
+        rt_trait, trait_reasons = ma.route_after_navigation(bb_trait, state)
+        assert rt_trait == "planned"
+        assert any("trait" in r for r in trait_reasons)
+
+        bb_macro = {
+            "issue_contract": ma.extract_issue_contract("Fix `select!` macro recursion with 64 branches"),
+            "localization": {
+                "candidate_chains": [{
+                    "chain_id": "C1",
+                    "nodes": [{"path": "src/target.rs", "symbol": "localized_leaf", "line_start": 3, "line_end": 5, "role": "root_candidate"}],
+                }],
+                "needs_architecture_planning": False,
+            },
+        }
+        rt_macro, macro_reasons = ma.route_after_navigation(bb_macro, state)
+        assert rt_macro == "planned"
+        assert any("macro" in r for r in macro_reasons)
+    finally:
+        state.close()
+
+
+def test_p0_p2_dynamic_routing_guards_and_qa_escalation(monkeypatch, tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    # 1. Read-only browse stall routes to architect, not navigator; repeat unchanged relocalize is blocked
+    assert ma._classify_failure_route(
+        "Fixer read-only exploration stalled (16 consecutive browse calls without edits or Cargo checks); synthesize a concrete minimal edit step"
+    ) == "architect"
+    ctx_stub = SimpleNamespace(blackboard={"relocalize_count": 1, "last_relocalize_unchanged": True})
+    assert ma._resolve_escalation_target(ctx_stub, "navigator") == ("architect", "suggester")
+
+    bb_reloc: dict = {"relocalize_count": 0, "suggester_relocalize_count": 0, "last_relocalize_unchanged": False}
+    sug_tools, holder = ma._make_handoff_tools("suggester", SimpleNamespace(), bb_reloc, {})
+    reloc_tool = next(t for t in sug_tools if t.name == "request_relocalization")
+    assert reloc_tool.invoke({"reason": "first try"}) == "Relocalization requested."
+    assert holder["done"] is True
+    holder.update(done=False, payload=None)
+    second = reloc_tool.invoke({"reason": "repeat loop"})
+    assert "Error: relocalization was already attempted" in second
+    assert holder["done"] is False
+
+    # 2. _should_escalate_qa_to_architect triggers on rephrased overlapping concerns & unchanged patches
+    qa_hist = [
+        {"decision": "REJECT", "missing_requirements": ["normalization macro missing arm"], "objections": ["tokio-macros output enum panic at 64 branches"]},
+        {"decision": "REJECT", "missing_requirements": ["macro normalization still unhandled"], "objections": ["tokio-macros panics when generating output enum for 64 branches"]},
+    ]
+    esc_overlap, _ = ma._should_escalate_qa_to_architect({"passed_on_original": False}, qa_hist, 1)
+    assert esc_overlap is True
+    esc_unchanged, _ = ma._should_escalate_qa_to_architect(
+        {"passed_on_original": False},
+        [{"decision": "REJECT", "missing_requirements": ["a"], "objections": ["b"]}],
+        1,
+        unchanged_patch=True,
+    )
+    assert esc_unchanged is True
+
+    # 3. End-to-end: pruned replan checks before recording escalation and prevents second prune loop
+    repo = _setup_fake_repo(tmp_path)
+    tools, state = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
+    try:
+        prompts_mod = SimpleNamespace(
+            NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver",
+        )
+        counts = {"nav": 0, "sug": 0, "fix": 0}
+        fixer_allow_esc: list[bool] = []
+
+        orig_scheduled = ma._run_scheduled_fixer
+        def spy_scheduled(*a, **kw):
+            fixer_allow_esc.append(bool(kw.get("allow_escalate")))
+            return orig_scheduled(*a, **kw)
+        monkeypatch.setattr(ma, "_run_scheduled_fixer", spy_scheduled)
+
+        def fake_run_role_agent(role, system_prompt, user_prompt, role_tools, holder, **kwargs):
+            if role == "navigator":
+                counts["nav"] += 1
+                return {
+                    "summary": "bug in lib",
+                    "candidate_chains": [{"chain_id": "C1", "hypothesis": "h", "nodes": [{"path": "src/lib.rs", "symbol": "bug", "role": "root_candidate"}]}],
+                    "reproduction_status": "reproduced",
+                    "needs_architecture_planning": True,
+                }, "handoff"
+            if role == "suggester":
+                counts["sug"] += 1
+                return {
+                    "action": "plan",
+                    "selected_chain_id": "C1",
+                    "arbitration_rationale": "edit bug",
+                    "ordered_edits": [{"file": "src/lib.rs", "symbol": "bug", "action": "modify", "description": "return 1"}],
+                }, "handoff"
+            if role == "fixer":
+                counts["fix"] += 1
+                if counts["fix"] in (1, 2):
+                    (repo / "src" / "lib.rs").write_text("pub fn bug() -> i32 { 42 }\n", encoding="utf-8")
+                    state._selected_paths = [Path("src/lib.rs")]
+                    state._revision += 1
+                    return {"action": "escalate", "reason": "compiler mismatch"}, "escalate"
+                (repo / "src" / "lib.rs").write_text("pub fn bug() -> i32 { 1 }\n", encoding="utf-8")
+                state._revision += 1
+                return {"action": "qa", "summary": "fixed directly"}, "handoff"
+            if role == "verifier":
+                return {"decision": "APPROVE", "summary": "ok"}, "handoff"
+            raise AssertionError(role)
+
+        monkeypatch.setattr(ma, "_run_role_agent", fake_run_role_agent)
+        monkeypatch.setattr(ma, "_extract_selected_source_paths", lambda st: [Path("src/lib.rs")])
+        det_calls = {"n": 0}
+        def fake_det_qa(st, contract, **kw):
+            det_calls["n"] += 1
+            if det_calls["n"] == 1:
+                return {"ok": False, "reason": "missing cargo_test", "selected": [Path("src/lib.rs")], "hygiene": {}, "missing_contract_apis": [], "passed_on_original": False}
+            return {"ok": True, "reason": "", "selected": [Path("src/lib.rs")], "hygiene": {"patch": "diff --git a/src/lib.rs b/src/lib.rs\n", "doctest_shifts": []}, "missing_contract_apis": [], "passed_on_original": False}
+        monkeypatch.setattr(ma, "run_deterministic_qa_checks", fake_det_qa)
+        monkeypatch.setattr(state, "build_patch", lambda selected=None: "diff --git a/src/lib.rs b/src/lib.rs\n")
+
+        trace_path = tmp_path / "prune_trace.jsonl"
+        patch = ma.run_graph_agent(
+            repo, "Fix `bug`", "m", "k",
+            tools=tools, state=state, client=SimpleNamespace(_calls_made=0, _max_calls=80),
+            trace=_load("agent").TraceRecorder(trace_path), max_api_calls=80,
+            compress_fn=lambda m: m, create_agent_fn=lambda **k: None,
+            chat_model_factory=lambda *a, **kw: None, prompts_mod=prompts_mod,
+        )
+        assert patch
+        # Initial plan (1) + 1 replan (2); 2nd escalation is pruned before invoking suggester a 3rd time
+        assert counts == {"nav": 1, "sug": 2, "fix": 3}
+        assert fixer_allow_esc == [True, True, False]
+        events = [json.loads(l) for l in trace_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        pruned_events = [e for e in events if e.get("event") == "graph_edge_pruned"]
+        esc_events = [e for e in events if e.get("event") == "escalation"]
+        assert len(pruned_events) == 1
+        assert len(esc_events) == 1
+    finally:
+        state.close()

@@ -533,6 +533,108 @@ def attach_snippets_and_lookup(diagnostics, root, manifest_dir=None, ckg=None, m
         )
 
 
+_CASCADE_ERROR_CODES = frozenset({
+    "E0004", "E0061", "E0308", "E0063", "E0560", "E0046",
+    "E0023", "E0027", "E0532", "E0599", "E0277",
+})
+
+
+def build_cross_file_cascade(kept_diagnostics, all_diagnostics=None, root=None, manifest_dir=None, max_groups=4):
+    """Aggregate cross-file cascading compiler errors and attach compact snippets for unexpanded sites."""
+    source_diags = all_diagnostics if all_diagnostics is not None else kept_diagnostics
+    if not source_diags:
+        return []
+
+    snipped_locs = set()
+    for diag in kept_diagnostics or ():
+        for sp in diag.get("spans") or ():
+            if sp.get("snippet") and sp.get("file_name") and sp.get("line_start"):
+                snipped_locs.add((sp["file_name"], int(sp["line_start"])))
+
+    by_code: dict[str, list[tuple[str, int, str]]] = {}
+    for diag in source_diags:
+        if diag.get("level") != "error":
+            continue
+        code = diag.get("code")
+        if code not in _CASCADE_ERROR_CODES:
+            continue
+        spans = diag.get("spans") or ()
+        primary = next((s for s in spans if s.get("is_primary") and s.get("file_name") and s.get("line_start")), None)
+        if primary is None:
+            primary = next((s for s in spans if s.get("file_name") and s.get("line_start")), None)
+        if primary is None:
+            continue
+        fname = str(primary["file_name"])
+        if fname.startswith("<"):
+            continue
+        line_no = int(primary["line_start"])
+        by_code.setdefault(code, []).append((fname, line_no, str(diag.get("message") or "")))
+
+    root_path = Path(root).resolve() if root else None
+    file_cache: dict[Path, list[str] | None] = {}
+
+    def _read_mini_window(fname: str, line_no: int) -> str:
+        if root_path is None:
+            return ""
+        p = Path(fname)
+        cands = [p.resolve()] if p.is_absolute() else [(root_path / p).resolve()]
+        if not p.is_absolute() and manifest_dir is not None:
+            cands.append((Path(manifest_dir).resolve() / p).resolve())
+        target = next((c for c in cands if c.is_file() and c.is_relative_to(root_path)), None)
+        if target is None:
+            return ""
+        if target not in file_cache:
+            try:
+                file_cache[target] = target.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                file_cache[target] = None
+        lines = file_cache[target]
+        if not lines or line_no < 1 or line_no > len(lines):
+            return ""
+        w_start = max(1, line_no - 1)
+        w_end = min(len(lines), line_no + 1)
+        return "\n".join(
+            f"{'>' if ln == line_no else ' '} {ln:4d}: {lines[ln - 1][:160]}"
+            for ln in range(w_start, w_end + 1)
+        )
+
+    cascades = []
+    snippet_chars = 0
+    for code, entries in by_code.items():
+        unique_sites: list[tuple[str, int, str]] = []
+        seen_site: set[tuple[str, int]] = set()
+        for fname, line_no, msg in entries:
+            if (fname, line_no) not in seen_site:
+                seen_site.add((fname, line_no))
+                unique_sites.append((fname, line_no, msg))
+        distinct_files = sorted({fn for fn, _ln, _m in unique_sites})
+        if len(distinct_files) < 2:
+            continue
+        entry: dict = {
+            "code": code,
+            "summary": unique_sites[0][2][:140],
+            "files": distinct_files[:8],
+            "sites": [f"{fn}:{ln}" for fn, ln, _m in unique_sites[:10]],
+            "hint": "Update affected cross-file sites together via edit_file(edits=[{'path': ..., 'old_text': ..., 'new_text': ...}, ...]).",
+        }
+        missing_snippets = {}
+        for fname, line_no, _msg in unique_sites[:10]:
+            if len(missing_snippets) >= 4 or snippet_chars >= 1200:
+                break
+            if (fname, line_no) in snipped_locs:
+                continue
+            win = _read_mini_window(fname, line_no)
+            if win:
+                missing_snippets[f"{fname}:{line_no}"] = win
+                snippet_chars += len(win)
+        if missing_snippets:
+            entry["site_snippets"] = missing_snippets
+        cascades.append(entry)
+        if len(cascades) >= max_groups:
+            break
+    return cascades
+
+
 def make_cargo_check_tool(root, resolve_path, env=None, on_result=None, ckg=None, mask_cache=None):
     """Build a Cargo check tool for the agent's isolated working copy."""
     @tool
@@ -584,6 +686,7 @@ def make_cargo_check_tool(root, resolve_path, env=None, on_result=None, ckg=None
                     diagnostics.append(_simplify(item["message"]))
             kept, omitted = compact_diagnostics(diagnostics)
             attach_snippets_and_lookup(kept, root, manifest_dir=manifest.parent, ckg=ckg, mask_cache=mask_cache)
+            cascades = build_cross_file_cascade(kept, all_diagnostics=diagnostics, root=root, manifest_dir=manifest.parent)
 
             has_errors = any(d.get("level") == "error" for d in kept)
             if result.returncode == 0:
@@ -595,6 +698,8 @@ def make_cargo_check_tool(root, resolve_path, env=None, on_result=None, ckg=None
 
             payload = {"exit_code": result.returncode, "diagnostics": kept,
                        "cargo_output": cargo_output}
+            if cascades:
+                payload["cross_file_cascade"] = cascades
             if omitted:
                 payload["diagnostics_omitted"] = omitted
             if on_result:

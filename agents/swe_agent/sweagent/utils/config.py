@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 
 # Locate the shared repository configuration independently of the working directory.
 for parent in Path(__file__).resolve().parents:
-    if (parent / "pyproject.toml").is_file() or (parent / ".env").is_file():
+    if (parent / ".env").is_file():
         load_dotenv(parent / ".env")
         break
 from sweagent import REPO_ROOT

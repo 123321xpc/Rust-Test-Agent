@@ -369,6 +369,213 @@ def _extract_calls_and_types(tokens: list[RustToken], start_i: int, end_i: int) 
     return callees, type_refs
 
 
+_SKIP_PATTERN_IDENTS = frozenset({"_", "mut", "ref", "if", "Some", "None", "Ok", "Err", "true", "false"})
+_SKIP_PATTERN_TYPES = frozenset({"Self", "crate", "super", "std", "core", "alloc", "Option", "Result"})
+
+
+def _extract_enum_variants(tokens: list[RustToken], brace_idx: int, end_idx: int) -> list[str]:
+    """Extract top-level variant names inside `enum Foo { ... }`."""
+    variants: list[str] = []
+    depth = 0
+    expect_variant = True
+    i = brace_idx + 1
+    while i < end_idx:
+        tok = tokens[i]
+        if tok.kind == "ATTR_HASH" and depth == 0:
+            j = i + 1
+            if j < end_idx and tokens[j].text == "[":
+                i = _find_matching(tokens, j, "[", "]") + 1
+                continue
+        if tok.text in ("(", "[", "{", "<"):
+            depth += 1
+        elif tok.text in (")", "]", "}", ">") and (i == 0 or tokens[i - 1].text != "-"):
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            if tok.text == ",":
+                expect_variant = True
+            elif expect_variant and tok.kind == "IDENT":
+                clean = tok.text.removeprefix("r#")
+                if clean and clean not in variants:
+                    variants.append(clean)
+                expect_variant = False
+        i += 1
+    return variants
+
+
+def _extract_match_sites(
+    tokens: list[RustToken],
+    start_i: int,
+    end_i: int,
+    fn_name: str,
+    fn_line: int,
+    rel_path: str,
+    is_test: bool,
+    fn_type_refs: list[str],
+) -> list[dict[str, Any]]:
+    """Extract `match` expressions inside a function body, including pattern types/idents and `_ =>` wildcards."""
+    sites: list[dict[str, Any]] = []
+    i = start_i
+    limit = min(end_i, len(tokens) - 1)
+    while i <= limit:
+        tok = tokens[i]
+        if tok.kind == "IDENT" and tok.text == "match":
+            if i > start_i and tokens[i - 1].text == ".":
+                i += 1
+                continue
+            k = i + 1
+            par = brk = ang = 0
+            brace_i = -1
+            close_b = -1
+            while k <= limit:
+                t = tokens[k].text
+                if t == "(":
+                    par += 1
+                elif t == ")":
+                    par = max(0, par - 1)
+                elif t == "[":
+                    brk += 1
+                elif t == "]":
+                    brk = max(0, brk - 1)
+                elif t == "<":
+                    ang += 1
+                elif t == ">" and (k == 0 or tokens[k - 1].text != "-"):
+                    ang = max(0, ang - 1)
+                elif t == ";" and par == 0 and brk == 0 and ang == 0:
+                    break
+                elif t == "{" and par == 0 and brk == 0 and ang == 0:
+                    cand_close = min(limit, _find_matching(tokens, k, "{", "}"))
+                    # Verify this brace block contains a top-level `=>` (skip struct-literal scrutinees).
+                    inner_d = 0
+                    has_arrow = False
+                    for m in range(k + 1, cand_close):
+                        mt = tokens[m].text
+                        if mt in ("(", "[", "{"):
+                            inner_d += 1
+                        elif mt in (")", "]", "}"):
+                            inner_d = max(0, inner_d - 1)
+                        elif inner_d == 0 and mt == "=>":
+                            has_arrow = True
+                            break
+                    if has_arrow:
+                        brace_i = k
+                        close_b = cand_close
+                        break
+                    k = cand_close + 1
+                    continue
+                k += 1
+
+            if brace_i > i and close_b > brace_i:
+                scrutinee_tokens = [
+                    tokens[s].text.removeprefix("r#")
+                    for s in range(i + 1, brace_i)
+                    if tokens[s].kind == "IDENT"
+                ][:8]
+                pattern_types: list[str] = []
+                pattern_idents: list[str] = []
+                seen_pt: set[str] = set()
+                seen_pi: set[str] = set()
+                has_wildcard = False
+                wildcard_line: int | None = None
+
+                in_pattern = True
+                in_guard = False
+                pat_depth = 0
+                body_depth = 0
+                arm_pat: list[RustToken] = []
+                p = brace_i + 1
+                while p < close_b:
+                    pt = tokens[p]
+                    if in_pattern:
+                        if pat_depth == 0 and pt.text == "=>":
+                            # Split arm pattern by top-level `|` to detect `_ =>` accurately.
+                            alt: list[RustToken] = []
+                            ad = 0
+                            alts: list[list[RustToken]] = []
+                            for at in arm_pat:
+                                if ad == 0 and at.text == "|":
+                                    alts.append(alt)
+                                    alt = []
+                                else:
+                                    if at.text in ("(", "[", "{"):
+                                        ad += 1
+                                    elif at.text in (")", "]", "}"):
+                                        ad = max(0, ad - 1)
+                                    alt.append(at)
+                            alts.append(alt)
+                            for group in alts:
+                                stripped_g = [g for g in group if g.text not in ("ref", "mut")]
+                                if len(stripped_g) == 1 and stripped_g[0].text == "_":
+                                    has_wildcard = True
+                                    if wildcard_line is None:
+                                        wildcard_line = stripped_g[0].line
+                            for idx_a, at in enumerate(arm_pat):
+                                if at.kind == "IDENT":
+                                    clean_a = at.text.removeprefix("r#")
+                                    if (
+                                        idx_a + 2 < len(arm_pat)
+                                        and arm_pat[idx_a + 1].text == "::"
+                                        and arm_pat[idx_a + 2].kind == "IDENT"
+                                        and clean_a
+                                        and clean_a[0].isupper()
+                                        and clean_a not in _SKIP_PATTERN_TYPES
+                                        and clean_a not in seen_pt
+                                    ):
+                                        seen_pt.add(clean_a)
+                                        pattern_types.append(clean_a)
+                                    if clean_a and clean_a not in _SKIP_PATTERN_IDENTS and clean_a not in seen_pi:
+                                        seen_pi.add(clean_a)
+                                        pattern_idents.append(clean_a)
+                            in_pattern = False
+                            in_guard = False
+                            arm_pat = []
+                            body_depth = 0
+                            p += 1
+                            continue
+                        if pat_depth == 0 and pt.text == "if":
+                            in_guard = True
+                        else:
+                            if pt.text in ("(", "[", "{"):
+                                pat_depth += 1
+                            elif pt.text in (")", "]", "}"):
+                                pat_depth = max(0, pat_depth - 1)
+                            if not in_guard:
+                                arm_pat.append(pt)
+                        p += 1
+                    else:
+                        if body_depth == 0 and pt.text == "{":
+                            p = min(close_b - 1, _find_matching(tokens, p, "{", "}")) + 1
+                            if p < close_b and tokens[p].text == ",":
+                                p += 1
+                            in_pattern = True
+                            continue
+                        if body_depth == 0 and pt.text == ",":
+                            p += 1
+                            in_pattern = True
+                            continue
+                        if pt.text in ("(", "[", "{"):
+                            body_depth += 1
+                        elif pt.text in (")", "]", "}"):
+                            body_depth = max(0, body_depth - 1)
+                        p += 1
+
+                if pattern_types or pattern_idents or has_wildcard:
+                    sites.append({
+                        "path": rel_path,
+                        "line": tok.line,
+                        "wildcard_line": wildcard_line,
+                        "fn_name": fn_name,
+                        "fn_line": fn_line,
+                        "fn_type_refs": list(fn_type_refs[:16]),
+                        "has_wildcard": has_wildcard,
+                        "scrutinee_tokens": scrutinee_tokens,
+                        "pattern_types": pattern_types[:12],
+                        "pattern_idents": pattern_idents[:24],
+                        "is_test": is_test,
+                    })
+        i += 1
+    return sites
+
+
 class ParsedRustFile:
     def __init__(self, rel_path: str, module_path: str):
         self.rel_path = rel_path
@@ -378,6 +585,7 @@ class ParsedRustFile:
         self.impl_blocks: list[dict[str, Any]] = []
         self.mod_decls: list[dict[str, Any]] = []
         self.call_edges: list[dict[str, Any]] = []
+        self.match_sites: list[dict[str, Any]] = []
 
 
 def parse_rust_file(source: str, rel_path: str) -> ParsedRustFile:
@@ -769,6 +977,9 @@ def parse_rust_file(source: str, rel_path: str) -> ParsedRustFile:
                     sig_text = _norm_snippet(source, tokens[i].start, tokens[brace_i].start, 240)
                     callees, type_refs = _extract_calls_and_types(tokens, brace_i + 1, close_b - 1)
                     is_fn_test = pending_is_test or (fn_name.startswith("test_") and in_test_scope)
+                    parsed.match_sites.extend(_extract_match_sites(
+                        tokens, brace_i + 1, close_b - 1, fn_name, tok.line, rel_path, is_fn_test, type_refs
+                    ))
                     fn_entry = {
                         "path": rel_path,
                         "line": tok.line,
@@ -880,6 +1091,10 @@ def parse_rust_file(source: str, rel_path: str) -> ParsedRustFile:
                         item_entry["enclosing"] = enclosing_hdr
                     if pending_attrs:
                         item_entry["attrs"] = list(pending_attrs)
+                    if item_kind == "enum" and is_brace and j < end_idx:
+                        variants = _extract_enum_variants(tokens, j, end_idx)
+                        if variants:
+                            item_entry["variants"] = variants
                     parsed.items.append(item_entry)
 
                     if item_kind in ("struct", "enum"):

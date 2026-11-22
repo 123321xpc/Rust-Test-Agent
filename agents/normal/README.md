@@ -24,12 +24,12 @@ The original checkout stays unchanged.
 
 ## Usage
 
-Install dependencies with `pip install -r baselines/normal/requirements.txt`.
+Install dependencies with `pip install -r agents/normal/requirements.txt`.
 Set `API_KEY`, `MODEL`, and `BASE_URL` (or `YJ_*` / `DS_*`) in the
 project-root `.env` (existing environment variables take precedence).
 
 ```bash
-python baselines/normal/agent.py --repo /path/to/checkout \
+python agents/normal/agent.py --repo /path/to/checkout \
   --instance-id owner__repo-123 --issue-file /path/to/issue.txt \
   --dataset /path/to/tasks.jsonl \
   --output patch/normal.jsonl

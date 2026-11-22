@@ -94,3 +94,34 @@ pub use crate::service::Engine;
     assert "auto_lookup" in diag_e0277[0]
     assert "Compute" in diag_e0277[0]["auto_lookup"]
     assert "src/service.rs" in diag_e0277[0]["auto_lookup"]
+
+
+def test_build_cross_file_cascade_groups_multi_file_errors_and_snippets(tmp_path):
+    spec = importlib.util.spec_from_file_location("diag_cascade", Path(__file__).with_name("rust_diagnostics.py"))
+    diagnostics = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(diagnostics)
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "parser.rs").write_text("fn p(x: i32) {\n    let y = x;\n}\n", encoding="utf-8")
+    (tmp_path / "src" / "eval.rs").write_text("fn e(x: i32) {\n    match x { 1 => () }\n}\n", encoding="utf-8")
+
+    raw_diags = [
+        {
+            "level": "error",
+            "code": "E0004",
+            "message": "non-exhaustive patterns: `_` not covered",
+            "spans": [{"file_name": "src/parser.rs", "line_start": 2, "is_primary": True}],
+        },
+        {
+            "level": "error",
+            "code": "E0004",
+            "message": "non-exhaustive patterns: `0_i32` and `_` not covered",
+            "spans": [{"file_name": "src/eval.rs", "line_start": 2, "is_primary": True}],
+        },
+    ]
+    cascades = diagnostics.build_cross_file_cascade(kept_diagnostics=[], all_diagnostics=raw_diags, root=tmp_path)
+    assert len(cascades) == 1
+    assert cascades[0]["code"] == "E0004"
+    assert cascades[0]["files"] == ["src/eval.rs", "src/parser.rs"]
+    assert "src/eval.rs:2" in cascades[0]["site_snippets"]
+    assert "match x" in cascades[0]["site_snippets"]["src/eval.rs:2"]

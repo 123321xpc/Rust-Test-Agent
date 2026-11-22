@@ -713,6 +713,10 @@ def test_read_file_truncates_large_files(normal):
 
 def test_write_and_edit_file_prohibit_test_and_bench_files(normal):
     _, tools, state = normal
+    (state.root / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (state.root / "src").mkdir(parents=True, exist_ok=True)
+    (state.root / "src" / "lib.rs").write_text("pub fn ok() {}\n", encoding="utf-8")
+    (state.root / "src" / "foo_test.rs").write_text("#[test] fn ft() {}\n", encoding="utf-8")
     (state.root / "tests").mkdir(parents=True, exist_ok=True)
     (state.root / "tests" / "existing.rs").write_text("#[test] fn t() {}\n", encoding="utf-8")
     (state.root / "crates" / "sub" / "tests").mkdir(parents=True, exist_ok=True)
@@ -725,6 +729,39 @@ def test_write_and_edit_file_prohibit_test_and_bench_files(normal):
     assert "prohibited" in err3
     err4 = tools["write_file"].invoke({"path": "crates/sub/tests/nested.rs", "content": "changed\n"})
     assert "prohibited" in err4
+
+    for extra in (
+        "test/unit.rs",
+        "test_data/fixture.json",
+        "src/test.rs",
+        "src/tests.rs",
+        "src/test_cmd.rs",
+        "src/foo_test.rs",
+        "src/foo_tests.rs",
+        "target/debug/out",
+        ".cargo/config.toml",
+        "src/lib.rs.bk",
+        "snapshots/out.snap",
+        "snapshots/out.snap.new",
+    ):
+        res = tools["write_file"].invoke({"path": extra, "content": "tampered\n"})
+        assert "Error" in res and "prohibited" in res, extra
+
+    assert "prohibited" in tools["edit_file"].invoke({
+        "path": "src/foo_test.rs", "old_text": "fn ft()", "new_text": "fn ft2()",
+    })
+    assert "Updated src/target/mod.rs" in tools["write_file"].invoke({
+        "path": "src/target/mod.rs", "content": "pub fn arch() {}\n",
+    })
+    assert "Error writing regression test" in tools["write_regression_test"].invoke({
+        "path": "bad", "target_src": "src/foo_test.rs", "content": "#[test] fn x() {}\n",
+    })
+    assert "Updated temporary regression test" in tools["write_regression_test"].invoke({
+        "path": "tests/test_regression_ok.rs", "content": "#[test] fn x() {}\n",
+    })
+    assert "Mounted temporary in-module regression test" in tools["write_regression_test"].invoke({
+        "path": "inmod_ok", "target_src": "src/lib.rs", "content": "#[test] fn x() {}\n",
+    })
 
 
 def test_soft_reproduction_fallback_on_low_budget_and_auto_submit(tmp_path):
@@ -1263,14 +1300,28 @@ def test_aci_inline_test_blocking_and_all_features_and_compiling_fallback(tmp_pa
 
         monkeypatch.setattr(subprocess, "run", fake_cargo)
 
-        # 1. Editing pre-existing inline #[cfg(test)] warns and generate_patch blocks submission
+        # 1. Editing or overwriting pre-existing inline #[cfg(test)] is blocked upfront (and at generate_patch)
+        orig_lib = (state.root / "src" / "lib.rs").read_text(encoding="utf-8")
         edit_test = tools["edit_file"].invoke({
             "path": "src/lib.rs",
             "old_text": "assert_eq!(super::v(), 1);",
             "new_text": "assert_eq!(super::v(), 2);",
         })
-        assert "Inline-Test Isolation Warning" in edit_test
+        assert "Error" in edit_test and "Inline-Test Isolation Warning" in edit_test and "prohibited" in edit_test
+        assert (state.root / "src" / "lib.rs").read_text(encoding="utf-8") == orig_lib
+        assert state.changed_paths() == []
+
+        write_test = tools["write_file"].invoke({
+            "path": "src/lib.rs",
+            "content": "pub fn v() -> i32 { 2 }\n",
+        })
+        assert "Error" in write_test and "Inline-Test Isolation Warning" in write_test
+        assert (state.root / "src" / "lib.rs").read_text(encoding="utf-8") == orig_lib
+
+        # Defense-in-depth: generate_patch also rejects if originals recorded inline test tamper
         tools["write_regression_test"].invoke({"path": "tests/test_regression_x.rs", "content": "#[test] fn x() {}\n"})
+        state.originals[Path("src/lib.rs")] = (orig_lib.encode("utf-8"), (state.root / "src" / "lib.rs").stat().st_mode, 0)
+        (state.root / "src" / "lib.rs").write_text(orig_lib.replace("assert_eq!(super::v(), 1);", "assert_eq!(super::v(), 2);"), encoding="utf-8")
         state.pass_test(state.start_test(), test_target="test_regression_x")
         blocked = tools["generate_patch"].invoke({"paths": ["src/lib.rs"]})
         assert "Refusing to submit patch modifying pre-existing inline" in blocked
@@ -1355,3 +1406,36 @@ def test_aci_generate_patch_catches_existing_test_regression_once_per_revision(t
         assert "+pub fn v() -> i32 { 2 }" in second
     finally:
         state.close()
+
+
+def test_generate_patch_and_auto_submit_exclude_prohibited_files(normal):
+    _, tools, state = normal
+    (state.root / "src").mkdir(parents=True, exist_ok=True)
+    (state.root / "src" / "lib.rs").write_text("pub fn v() -> i32 { 1 }\n", encoding="utf-8")
+    (state.root / "tests").mkdir(parents=True, exist_ok=True)
+    (state.root / "tests" / "existing.rs").write_text("#[test] fn t() {}\n", encoding="utf-8")
+    (state.root / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+
+    tools["write_file"].invoke({"path": "src/lib.rs", "content": "pub fn v() -> i32 { 2 }\n"})
+    tools["write_regression_test"].invoke({"path": "tests/test_regression_ok.rs", "content": "#[test] fn ok() {}\n"})
+    state.pass_test(state.start_test(), test_target="test_regression_ok")
+
+    # Simulate prohibited paths present in originals
+    state.originals[Path("tests/existing.rs")] = (b"#[test] fn t() {}\n", 0o644, 0)
+    (state.root / "tests" / "existing.rs").write_text("#[test] fn t() { assert!(true); }\n", encoding="utf-8")
+    state.originals[Path("Cargo.lock")] = (b"version = 3\n", 0o644, 0)
+    (state.root / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
+
+    assert "prohibited" in tools["generate_patch"].invoke({"paths": ["tests/existing.rs"]})
+    assert "prohibited" in tools["generate_patch"].invoke({"paths": ["Cargo.lock"]})
+
+    patch = tools["generate_patch"].invoke({"submit": True})
+    assert "+pub fn v() -> i32 { 2 }" in patch
+    assert "tests/existing.rs" not in patch
+    assert "Cargo.lock" not in patch
+
+    state.patch = ""
+    auto_patch = state.auto_submit_verified_patch()
+    assert "+pub fn v() -> i32 { 2 }" in auto_patch
+    assert "tests/existing.rs" not in auto_patch
+    assert "Cargo.lock" not in auto_patch

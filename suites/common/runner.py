@@ -32,8 +32,9 @@ PYTHON = HOST_ROOT / "envs/rustbench/bin/python"
 SWE_PYTHON = HOST_ROOT / "miniconda3/envs/swe-agent/bin/python"
 HARNESS = ROOT / "Rust-bench"
 SWE = AGENTS_DIR / "swe_agent"
-AGENTS = ("swe-agent", "RustForger", "normal", "ACI-impr", "test", "graph", "graph-2", "CKG")
-API_PROFILES = ("yj", "ollama")
+AGENTS = ("swe-agent", "RustForger", "normal", "ACI-impr", "graph", "CKG", "slice")
+API_PROFILE_PREFIXES = {"yj": "YJ", "ollama1": "OLLAMA_1", "ollama2": "OLLAMA_2"}
+API_PROFILES = tuple(API_PROFILE_PREFIXES)
 DEFAULT_API = "yj"
 DEFAULT_API_LIMIT = 70
 API_SERVER_ERROR_EXIT_CODE = 75
@@ -102,9 +103,9 @@ def resolve_api_env(env, api=None, model=None):
         env['MODEL'] = model_override or env['MODEL']
         return 'env'
     target = profile or DEFAULT_API
-    if target not in API_PROFILES:
+    if target not in API_PROFILE_PREFIXES:
         raise ValueError(f'--api must be one of {", ".join(API_PROFILES)}')
-    prefix = target.upper()
+    prefix = API_PROFILE_PREFIXES[target]
     base_url = env.get(f'{prefix}_BASE_URL')
     api_key = env.get(f'{prefix}_API_KEY')
     resolved_model = model_override or env.get(f'{prefix}_MODEL')
@@ -154,7 +155,7 @@ def preflight(tasks, rows, agents, env):
         missing += [str(p) for p in (AGENTS_DIR / 'rustforger/src/rustforger_main_tracing.py',
                     AGENTS_DIR / 'rustforger/rustforger-tracer/bin/trace_cli') if not p.exists()]
     missing += [str(AGENTS_DIR / a / 'agent.py') for a in agents
-                if a in ('normal', 'ACI-impr', 'test', 'graph', 'graph-2', 'CKG') and not (AGENTS_DIR / a / 'agent.py').exists()]
+                if a in ('normal', 'ACI-impr', 'graph', 'CKG', 'slice') and not (AGENTS_DIR / a / 'agent.py').exists()]
     if missing:
         raise RuntimeError('Required paths missing: ' + ', '.join(missing))
     if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'validation15'):
@@ -227,7 +228,7 @@ def run_logged(args, log_path, cwd, env):
 def run_baseline(agent, task, row, folder, env):
     (folder / 'issue.txt').write_text(row['problem_statement'], encoding='utf-8')
     args = docker_base(task, env)
-    if agent in ('ACI-impr', 'test', 'graph', 'graph-2', 'CKG'):
+    if agent in ('ACI-impr', 'graph', 'CKG', 'slice'):
         from swebench.harness.test_spec import evaluation_toolchain_override
         override = evaluation_toolchain_override(row)
         if override:
@@ -335,10 +336,9 @@ def compute_agent_source_hashes(agents):
     """Compute per-agent SHA256 digests over all relevant source and config files."""
     sources = {'swe-agent': SWE / 'sweagent', 'RustForger': AGENTS_DIR / 'rustforger/src',
                'normal': AGENTS_DIR / 'normal', 'ACI-impr': AGENTS_DIR / 'ACI-impr',
-               'test': AGENTS_DIR / 'test',
                'graph': AGENTS_DIR / 'graph',
-               'graph-2': AGENTS_DIR / 'graph-2',
-               'CKG': AGENTS_DIR / 'CKG'}
+               'CKG': AGENTS_DIR / 'CKG',
+               'slice': AGENTS_DIR / 'slice'}
     shared_paths = list((AGENTS_DIR / 'shared').rglob('*.py'))
     hashes = {}
     for agent in agents:

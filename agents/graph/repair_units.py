@@ -222,31 +222,56 @@ class RepairUnitCoordinator:
             return True
         return bool(self.active) and all(u["status"] == "verified" or u["unit_id"] == self.active for u in self.units)
 
+    @staticmethod
+    def _mutation_paths(kwargs):
+        paths = []
+        seen = set()
+
+        def _add(raw):
+            s = str(raw or "").replace("\\", "/")
+            if s.startswith("./"):
+                s = s[2:]
+            if s and s not in seen:
+                seen.add(s)
+                paths.append(s)
+
+        if kwargs.get("target_src"):
+            _add(kwargs.get("target_src"))
+        elif kwargs.get("path"):
+            _add(kwargs.get("path"))
+        edits = kwargs.get("edits")
+        if isinstance(edits, list):
+            for item in edits:
+                if isinstance(item, dict) and item.get("path"):
+                    _add(item.get("path"))
+        return paths
+
     def before_tool(self, name, kwargs):
         if name not in ("edit_file", "write_file", "revert_file", "write_regression_test"):
             return None
-        path = str(kwargs.get("target_src") or kwargs.get("path") or "").replace("\\", "/")
-        relative = Path(path)
-        source_test = bool(kwargs.get("target_src")) or ("src" in relative.parts and relative.suffix == ".rs")
-        temporary = ((name == "write_regression_test" and not source_test)
-                     or (relative in self.state.regression_tests and relative not in self.state.in_module_regressions))
-        if not self.active:
-            owners = {u["unit_id"] for u in self.units if path in u["paths"] or path in u["completed_changes"]}
-            if not owners and (temporary or not self.units[-1]["strict_scope"]):
-                owners = {self.units[-1]["unit_id"]}
-            if owners:
-                self.invalidate(owners, "QA/refinement changed unit inputs; recheck dependent units")
-                self.select()
-        unit = self._unit(self.active) if self.active else None
-        if unit and path and not temporary and path not in unit["paths"]:
-            unit["paths"] = sorted(set(unit["paths"]) | {path})
-            self.planned_scope.add(path)
-            stale = {other["unit_id"] for other in self.units
-                     if other is not unit and path in other["paths"]}
-            for uid in self._dependents(stale):
-                other = self._unit(uid)
-                if other is not unit:
-                    other.update(status="pending", evidence=[], blocker="Overlapping file changed")
+        has_target_src = bool(kwargs.get("target_src"))
+        for path in self._mutation_paths(kwargs) or [""]:
+            relative = Path(path)
+            source_test = has_target_src or ("src" in relative.parts and relative.suffix == ".rs")
+            temporary = ((name == "write_regression_test" and not source_test)
+                         or (relative in self.state.regression_tests and relative not in self.state.in_module_regressions))
+            if not self.active:
+                owners = {u["unit_id"] for u in self.units if path in u["paths"] or path in u["completed_changes"]}
+                if not owners and (temporary or not self.units[-1]["strict_scope"]):
+                    owners = {self.units[-1]["unit_id"]}
+                if owners:
+                    self.invalidate(owners, "QA/refinement changed unit inputs; recheck dependent units")
+                    self.select()
+            unit = self._unit(self.active) if self.active else None
+            if unit and path and not temporary and path not in unit["paths"]:
+                unit["paths"] = sorted(set(unit["paths"]) | {path})
+                self.planned_scope.add(path)
+                stale = {other["unit_id"] for other in self.units
+                         if other is not unit and path in other["paths"]}
+                for uid in self._dependents(stale):
+                    other = self._unit(uid)
+                    if other is not unit:
+                        other.update(status="pending", evidence=[], blocker="Overlapping file changed")
         return None
 
     def observe(self, name, arguments, out, revision_before):
@@ -262,9 +287,8 @@ class RepairUnitCoordinator:
                 return evidence_id
             self.unchecked_edits += 1
             if self.active:
-                path = arguments.get("target_src") or arguments.get("path")
-                if path:
-                    self._unit(self.active)["touched"].add(str(path).replace("\\", "/"))
+                for path in self._mutation_paths(arguments):
+                    self._unit(self.active)["touched"].add(path)
                 self._unit(self.active)["completed_changes"] = [p.as_posix() for p in self.delta_paths(self._unit(self.active))]
                 self.publish("repair_unit_edit")
             if self.candidate_policy:
@@ -419,9 +443,17 @@ class RepairUnitCoordinator:
             # boilerplate in every clean-context slice.
             unit["evidence"] = [{k: v for k, v in evidence.items() if k != "output" or not evidence["ok"]}
                                 for evidence in unit["evidence"]]
-        return ("\n\nCoordinator Repair Units (only edit the current unit; do not restore pre_fix):\n"
-                + json.dumps(ledger, ensure_ascii=False)
-                + ("\nCurrent unit work:\n" + json.dumps(active["work"], ensure_ascii=False) if active else "")
-                + "\nFinish a dependency-closed unit with complete_repair_unit(summary). Coordinator runs targeted Cargo checks. "
-                  "Edit related files as needed. Checkpoints may be restored explicitly. "
-                  "After all units close, run final regression/existing tests and submit_for_qa.")
+        extra_scope_note = (
+            " Edit any related production file(s) needed (Fast Path single unit; do not escalate solely because a file was unlisted)."
+            if (active and not active.get("strict_scope"))
+            else " Edit related files as needed."
+        )
+        return (
+            "\n\nCoordinator Repair Units (only edit the current unit; do not restore pre_fix):\n"
+            + json.dumps(ledger, ensure_ascii=False)
+            + ("\nCurrent unit work:\n" + json.dumps(active["work"], ensure_ascii=False) if active else "")
+            + "\nFinish a dependency-closed unit with complete_repair_unit(summary). Coordinator runs targeted Cargo checks."
+            + extra_scope_note
+            + " Checkpoints may be restored explicitly. "
+              "After all units close, run final regression/existing tests and submit_for_qa."
+        )

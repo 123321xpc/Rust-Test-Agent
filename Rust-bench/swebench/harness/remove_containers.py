@@ -2,6 +2,7 @@ import json
 from argparse import ArgumentParser
 
 import docker
+from swebench.harness.docker_utils import get_docker_client
 
 """
 Script for removing containers associated with specified instance IDs.
@@ -24,7 +25,7 @@ def main(instance_ids, predictions_path):
 
     for instance_id in all_ids:
         try:
-            client = docker.from_env()
+            client = get_docker_client()
             container = client.containers.get(f"sweb.eval.{instance_id}")
             container.stop()
             container.remove()

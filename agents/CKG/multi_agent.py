@@ -46,6 +46,7 @@ _tools_helpers = importlib.util.module_from_spec(_tools_spec)
 _tools_spec.loader.exec_module(_tools_helpers)
 _inline_test_line_ranges = _tools_helpers.inline_test_line_ranges
 _touched_line_hits_inline_tests = _tools_helpers.touched_line_hits_inline_tests
+_macro_invocation_callers = _tools_helpers._macro_invocation_callers
 
 
 class _StageBudgetReached(Exception):
@@ -283,10 +284,45 @@ def route_after_navigation(blackboard: dict[str, Any], state: Any) -> tuple[str,
     if len(effective_files) > 2:
         reasons.append(f"repair spans {len(effective_files)} candidate files")
 
-    # Keep localized single-file bugs on Fast Path; API/CLI/trait/macro signals and CKG
-    # consumer fan-out escalate to architecture planning only when multiple files or chains are involved.
+    # Inspect CKG consumer fan-out even when Navigator reports <= 1 file, so cross-file
+    # dependencies and CLI/API propagation are not hidden by a narrow LocalizationBundle.
     multi_target = len(effective_files) > 1 or len(chains) > 1
-    if multi_target:
+    ckg = getattr(state, "ckg", None)
+    extra_consumers: list[str] = []
+    surface_impls: list[dict[str, Any]] = []
+    if ckg is not None and effective_files:
+        try:
+            surface = _rust_impact.build_impact_surface(ckg, sorted(effective_files))
+            extra_consumers = [
+                p for p in (surface.get("consumer_paths") or [])
+                if p not in effective_files and not _is_non_prod_path(p)
+            ]
+            surface_impls = list(surface.get("trait_impls") or [])
+            if extra_consumers:
+                blackboard["ckg_impact_consumers"] = extra_consumers[:8]
+                _preload_consumer_excerpts(blackboard, state, surface, effective_files)
+        except Exception:
+            pass
+
+    ref_files = [
+        p for p in (contract.get("referenced_files") or [])
+        if not _is_non_prod_path(p)
+    ]
+    cli_multi_file = False
+    if signals.get("mentions_cli_or_additive_flag") and not multi_target:
+        root_dir = getattr(state, "root", None)
+        if root_dir is not None:
+            try:
+                prod_rs = [
+                    p for p in Path(root_dir).rglob("*.rs")
+                    if "target" not in p.parts and ".git" not in p.parts
+                    and not _is_non_prod_path(p.relative_to(Path(root_dir)).as_posix())
+                ]
+                cli_multi_file = len(prod_rs) >= 2
+            except OSError:
+                cli_multi_file = False
+
+    if multi_target or extra_consumers or len(ref_files) > 1 or cli_multi_file:
         for sig_key, sig_label in (
             ("mentions_new_api", "issue requests a new public API"),
             ("mentions_cli_or_additive_flag", "issue adds or modifies CLI/additive options"),
@@ -296,20 +332,11 @@ def route_after_navigation(blackboard: dict[str, Any], state: Any) -> tuple[str,
             if signals.get(sig_key):
                 reasons.append(sig_label)
 
-    ckg = getattr(state, "ckg", None)
-    if ckg is not None and multi_target and effective_files and not reasons:
-        try:
-            surface = _rust_impact.build_impact_surface(ckg, sorted(effective_files))
-            extra_consumers = [
-                p for p in (surface.get("consumer_paths") or [])
-                if p not in effective_files and not _is_non_prod_path(p)
-            ]
-            if len(extra_consumers) >= 2:
-                reasons.append(f"CKG impact surface spans {len(extra_consumers)} external consumer file(s)")
-            elif len(surface.get("trait_impls") or []) >= 2:
-                reasons.append("CKG impact surface spans multiple trait/impl sites")
-        except Exception:
-            pass
+    if not reasons:
+        if len(extra_consumers) >= 2:
+            reasons.append(f"CKG impact surface spans {len(extra_consumers)} external consumer file(s)")
+        elif len(surface_impls) >= 2:
+            reasons.append("CKG impact surface spans multiple trait/impl sites")
 
     # Record downstream workspace dependents on blackboard for Fixer awareness without forcing Planned Path.
     if effective_files and getattr(state, "_find_downstream_workspace_packages", None):
@@ -373,7 +400,7 @@ def _build_snippet_context(root: Path, chains: list[dict[str, Any]], max_chars: 
 
 
 def _priority_paths_from_blackboard(blackboard: dict[str, Any] | None) -> set[str]:
-    """Identify core issue-referenced and root_candidate paths to retain in shared memory."""
+    """Identify core issue-referenced, root_candidate, and CKG consumer paths to retain in shared memory."""
     if not isinstance(blackboard, dict):
         return set()
     priorities: set[str] = set()
@@ -387,7 +414,55 @@ def _priority_paths_from_blackboard(blackboard: dict[str, Any] | None) -> set[st
             p = node.get("path")
             if p and (str(node.get("role") or "").strip().lower() in ("root_candidate", "modify") or not priorities):
                 priorities.add(str(p).replace("\\", "/"))
+    for cp in blackboard.get("ckg_impact_consumers") or []:
+        if cp:
+            priorities.add(str(cp).replace("\\", "/"))
     return priorities
+
+
+def _preload_consumer_excerpts(
+    blackboard: dict[str, Any],
+    state: Any,
+    surface: dict[str, Any],
+    effective_files: set[str],
+    *,
+    limit: int = 3,
+) -> None:
+    """Pre-load compact numbered excerpts for top external CKG impact consumers into shared cache."""
+    root_dir = getattr(state, "root", None)
+    if root_dir is None or not surface:
+        return
+    root = Path(root_dir).resolve()
+    reads = blackboard.setdefault("shared_read_excerpts", {})
+    priority_paths = _priority_paths_from_blackboard(blackboard)
+    loaded = 0
+    seen_sites: set[tuple[str, int]] = set()
+    for item in surface.get("consumers") or []:
+        rel = str(item.get("path") or "").replace("\\", "/")
+        if not rel or rel in effective_files or _is_non_prod_path(rel):
+            continue
+        ln = int(item.get("line") or 1)
+        s_line = max(1, ln - 8)
+        e_line = s_line + 30
+        if (rel, s_line) in seen_sites:
+            continue
+        seen_sites.add((rel, s_line))
+        fpath = (root / rel).resolve()
+        if not fpath.is_file() or not fpath.is_relative_to(root):
+            continue
+        try:
+            lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        e_line = min(len(lines), e_line)
+        if s_line > e_line:
+            continue
+        excerpt = "\n".join(f"{idx}: {lines[idx - 1]}" for idx in range(s_line, e_line + 1))
+        key = f"{rel}:{s_line}-{e_line}"
+        _store_excerpt_with_priority(reads, key, excerpt, limit=14, priority_paths=priority_paths)
+        loaded += 1
+        if loaded >= limit:
+            break
 
 
 def _build_shared_context(root: Path, blackboard: dict[str, Any], chains: list[dict[str, Any]], max_chars: int = 12500) -> str:
@@ -400,6 +475,9 @@ def _build_shared_context(root: Path, blackboard: dict[str, Any], chains: list[d
         parts.append(chain_ctx)
         used += len(chain_ctx)
 
+    ckg_notes = blackboard.get("shared_ckg_notes") or {}
+    reserve_for_ckg = min(1500, max_chars // 4) if ckg_notes else 0
+
     shared_reads = blackboard.get("shared_read_excerpts") or {}
     priority_paths = _priority_paths_from_blackboard(blackboard)
     ordered_reads = sorted(
@@ -409,21 +487,20 @@ def _build_shared_context(root: Path, blackboard: dict[str, Any], chains: list[d
     for key, text_val in ordered_reads:
         if not text_val:
             continue
-        block = f"--- Cached Read ({key}) ---\n{text_val}"
-        if used + len(block) > max_chars - 1500:
-            break
         if text_val[:80] in chain_ctx:
+            continue
+        block = f"--- Cached Read ({key}) ---\n{text_val}"
+        if used + len(block) > max_chars - reserve_for_ckg:
             continue
         parts.append(block)
         used += len(block)
 
-    ckg_notes = blackboard.get("shared_ckg_notes") or {}
     for tgt, note_val in ckg_notes.items():
         if not note_val:
             continue
         block = f"--- CKG Neighborhood ({tgt}) ---\n{note_val}"
         if used + len(block) > max_chars:
-            break
+            continue
         parts.append(block)
         used += len(block)
 
@@ -531,9 +608,15 @@ def build_handoff_card(
     if verified_units:
         unit_tag += f" verified_units={verified_units}"
 
+    consumer_paths = [
+        str(p) for p in (blackboard.get("ckg_impact_consumers") or [])
+        if p and p not in root_paths
+    ][:4]
+    consumer_seg = f"; consumers={', '.join(consumer_paths)}" if consumer_paths else ""
+
     return "\n".join([
         f"1. Contract: APIs={contract}; expected={expected}",
-        f"2. Root: paths={', '.join(root_paths[:6]) or 'relocalize from issue'}; summary={_compact_handoff_text(loc.get('summary'), 260)}",
+        f"2. Root: paths={', '.join(root_paths[:6]) or 'relocalize from issue'}{consumer_seg}; summary={_compact_handoff_text(loc.get('summary'), 260)}",
         f"3. Plan: chain={plan.get('selected_chain_id') or 'direct'}{unit_tag}; edits={' | '.join(edits) or 'minimal root-cause edit'}",
         f"4. Constraints: invariants={_compact_handoff_text(invariants, 520)}; forbidden={_compact_handoff_text(forbidden, 420)}",
         f"5. QA/route: {qa}; failure_route={failure_route or 'normal'}",
@@ -1847,6 +1930,39 @@ def _find_untested_integration_targets(state: Any, selected: list[Path]) -> list
     return untested[:8]
 
 
+def _find_related_existing_tests(state: Any, patch_text: str, limit: int = 8) -> list[str]:
+    """Return existing `tests/**/*.rs::test_fn` entries referencing modified production functions."""
+    syms = {
+        m for m in re.findall(r"(?m)^(?:[+-].*?|@@[^@]*@@[^\n]*)\bfn\s+([a-zA-Z_][a-zA-Z0-9_]{2,})\b", patch_text or "")
+        if m not in ("new", "default", "from", "into", "drop", "clone", "fmt", "main", "tests")
+    }
+    if not syms or not hasattr(state, "root"):
+        return []
+    root = state.root.resolve()
+    hits: list[str] = []
+    sym_pat = re.compile(r"\b(?:" + "|".join(re.escape(s) for s in sorted(syms)[:12]) + r")\b")
+    for tf in sorted(root.rglob("tests/*.rs")) + sorted(root.rglob("tests/**/*.rs")):
+        if not tf.is_file() or tf.name.startswith(("test_regression_", "normal_regression_")):
+            continue
+        try:
+            text = tf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not sym_pat.search(text):
+            continue
+        rel = tf.relative_to(root).as_posix()
+        parts = re.split(r"(?m)^(?=\s*#\[(?:[a-zA-Z_][a-zA-Z0-9_:]*::)?test\b)", text)
+        for chunk in parts[1:]:
+            m_fn = re.search(r"\bfn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(", chunk)
+            if m_fn and sym_pat.search(chunk):
+                entry = f"{rel}::{m_fn.group(1)}"
+                if entry not in hits:
+                    hits.append(entry)
+                    if len(hits) >= limit:
+                        return hits
+    return hits
+
+
 def _try_degraded_patch_fallback(
     state: Any,
     trace: Any = None,
@@ -1933,11 +2049,14 @@ def _try_degraded_patch_fallback(
             patch_text = stripped_patch
             hygiene = state.diff_hygiene_report(selected) if selected and hasattr(state, "diff_hygiene_report") else {}
 
-    if (
-        hygiene.get("added_dbg_lines")
-        or _detect_added_inline_tests(patch_text)
-        or _detect_benchmark_test_conflicts(patch_text, state, issue_contract)
-    ):
+    hygiene_conflicts: list[str] = []
+    if hygiene.get("added_dbg_lines"):
+        hygiene_conflicts.append("added_dbg_lines")
+    if _detect_added_inline_tests(patch_text):
+        hygiene_conflicts.append("added_inline_tests")
+    if _detect_benchmark_test_conflicts(patch_text, state, issue_contract):
+        hygiene_conflicts.append("benchmark_test_conflict")
+    if hygiene_conflicts and _detect_non_substantive_patch(patch_text, selected, issue_contract):
         state.patch = ""
         if trace:
             trace.record("degraded_fallback_rejected", reason="hygiene_or_test_isolation_conflict")
@@ -1963,6 +2082,7 @@ def _try_degraded_patch_fallback(
             last_qa_decision=last_qa_decision or None,
             last_qa_objections=list(last_qa.get("objections") or [])[:4],
             verification=verification_label,
+            hygiene_conflicts=hygiene_conflicts,
         )
     return patch_text
 
@@ -2059,6 +2179,7 @@ def run_deterministic_qa_checks(
     ]
     static_manifest_tests = _detect_static_manifest_tests(state)
     untested_integration_targets = _find_untested_integration_targets(state, selected)
+    related_existing_tests = _find_related_existing_tests(state, patch_text)
 
     doctest_status = "not_run"
     has_doc_code_blocks = False
@@ -2134,6 +2255,7 @@ def run_deterministic_qa_checks(
         "untouched_referenced_files": untouched_ref_files,
         "static_manifest_tests": static_manifest_tests,
         "untested_integration_targets": untested_integration_targets,
+        "related_existing_tests": related_existing_tests,
         "executed_test_targets": list(getattr(state, "_executed_test_targets", []) or []),
         "doctest_status": doctest_status,
         "comment_doctest_shifts": comment_shifts,
@@ -2506,6 +2628,20 @@ def _make_handoff_tools(
                         "Error: cannot APPROVE while a locked Red-phase regression test has not passed. "
                         "Call submit_qa_decision('REJECT', ...) so Fixer resolves the failure or Architect calls release_locked_regression."
                     )
+                compile_failed_regs = getattr(state, "_compile_failed_regressions", set()) or set()
+                active_compile_failed = sorted(
+                    f"{k[0]}::{k[1]}" for k in reg_targets if (str(k[0]), k[1]) in compile_failed_regs
+                )
+                if (
+                    active_compile_failed
+                    and det_qa_now.get("reproduction") != "not_applicable_documentation"
+                    and not _is_env_dependency_blocker(unrepro_reason)
+                ):
+                    return (
+                        "Error: cannot APPROVE while temporary regression test(s) fail to compile: "
+                        f"{active_compile_failed}. Fix the implementation or broken test so it compiles and executes, "
+                        "or call submit_qa_decision('REJECT', ...)."
+                    )
                 missing_apis = det_qa_now.get("missing_contract_apis") or []
                 passing_assertion_probe = bool(
                     assertion_probes
@@ -2521,6 +2657,22 @@ def _make_handoff_tools(
                         "Error: cannot APPROVE while requested new API(s) are missing or not publicly exported: "
                         f"{missing_apis}. Implement/export them as pub (or pub use) and verify externally, "
                         "or call submit_qa_decision('REJECT', ...)."
+                    )
+                repro_kind = str(det_qa_now.get("reproduction") or "")
+                if (
+                    getattr(state, "require_reproduction", False)
+                    and (det_qa_now.get("passed_on_original") or repro_kind in ("unverified", "unreproduced_original_passed"))
+                    and repro_kind != "not_applicable_documentation"
+                    and not _is_env_dependency_blocker(unrepro_reason)
+                    and not any(
+                        p.get("status") == "passed" and int(p.get("tests_passed") or 0) > 0
+                        for p in probes
+                    )
+                ):
+                    return (
+                        "Error: cannot APPROVE an unverified or unreproduced patch without at least one passing "
+                        "verifier_probe verifying the issue contract. Run verifier_probe first or call "
+                        "submit_qa_decision('REJECT', ...)."
                     )
             holder["done"] = True
             holder["payload"] = {
@@ -2636,6 +2788,12 @@ def _wrap_tools_for_role(
                         f"step(s) ago at revision {revision_before} is already in your recent messages.]"
                     )
 
+            if role == "verifier" and __tname == "verifier_probe" and len(activity.get("probe_results") or []) >= 6:
+                return json.dumps({
+                    "status": "skipped",
+                    "error": "Verifier probe cap (6) reached for this QA round; call submit_qa_decision now using gathered evidence.",
+                })
+
             if not cache_hit:
                 out = __fn(*args, **kwargs)
                 if cache_key is not None and isinstance(out, str) and not out.startswith("Error") and '"error"' not in out[:60]:
@@ -2701,6 +2859,11 @@ def _wrap_tools_for_role(
                             activity.setdefault("probe_results", []).append(probe_obj)
                     except Exception:
                         pass
+                    if len(activity.get("probe_results") or []) >= 4:
+                        out += (
+                            "\n[Verifier pacing notice: 4+ verifier_probe runs completed; consolidate any remaining "
+                            "assertions into at most 1 final probe or call submit_qa_decision now.]"
+                        )
 
             if isinstance(out, str) and __tname in ("cargo_check", "cargo_test", "edit_file", "write_file") and _is_env_dependency_blocker(out):
                 hits = activity.get("env_blocker_hits", 0) + 1
@@ -3039,7 +3202,8 @@ def _run_scheduled_fixer(system_prompt, user_prompt, role_tools, holder, *, coor
     start = _client_calls_made(client)
     total_cap = kwargs.pop("stage_cap")
     history = kwargs.pop("history", None)
-    slices = idle_slices = 0
+    slices = idle_slices = no_handoff_slices = 0
+    max_slices = min(total_cap, 12) if total_cap is not None else 12
     feedback = ""
     injected_digests: dict[str, str] = {}
     last_diff_digest = ""
@@ -3093,6 +3257,7 @@ def _run_scheduled_fixer(system_prompt, user_prompt, role_tools, holder, *, coor
         history = _bound_slice_history(holder.get("history") or history)
         slices += 1
         action = (payload or {}).get("action")
+        no_handoff_slices = (no_handoff_slices + 1) if (outcome == "no_handoff" and not action) else 0
         if action == "qa":
             return payload, outcome
         if policy:
@@ -3138,6 +3303,16 @@ def _run_scheduled_fixer(system_prompt, user_prompt, role_tools, holder, *, coor
         if lock_rep.get("violations") and lock_rep.get("locked") and not coordinator.state.verified():
             reason = "Fixer hit Red-phase lock violation(s) without progress; inspect locked oracle and release/replan if wrong. " + feedback[-1200:]
             return {"action": "escalate", "reason": reason}, "unit_blocked"
+        if no_handoff_slices >= 2:
+            reason = "Two consecutive Fixer slices ended without a structured handoff (`no_handoff`). " + feedback[-1200:]
+            if allow_escalate:
+                return {"action": "escalate", "reason": reason}, "unit_blocked"
+            return None, "stage_cap_reached"
+        if slices >= max_slices:
+            reason = f"Fixer reached {slices} slices without completing QA handoff. " + feedback[-1200:]
+            if allow_escalate:
+                return {"action": "escalate", "reason": reason}, "unit_blocked"
+            return None, "stage_cap_reached"
         if idle_slices >= 2:
             reason = "Two bounded Fixer slices without implementation/verification progress. " + feedback[-1800:]
             if allow_escalate:
@@ -3660,9 +3835,6 @@ def _changed_lines_by_file(state: Any, rels: list[str]) -> dict[str, list[int]]:
 
 def _build_impact_prompt_block(state: Any, selected: list[Path] | None = None) -> str:
     """Build the CKG-derived producer->consumer impact surface for the current patch."""
-    ckg = getattr(state, "ckg", None)
-    if ckg is None:
-        return ""
     paths = selected if selected is not None else _extract_selected_source_paths(state)
     rels = [p.as_posix() for p in paths] if paths else []
     if not rels:
@@ -3670,19 +3842,46 @@ def _build_impact_prompt_block(state: Any, selected: list[Path] | None = None) -
             rels = [p.as_posix() for p in state.changed_paths()]
         except Exception:
             rels = []
-    try:
-        surface = _rust_impact.build_impact_surface(
-            ckg, rels, changed_lines=_changed_lines_by_file(state, rels)
+    changed_by_file = _changed_lines_by_file(state, rels)
+    ckg = getattr(state, "ckg", None)
+    macro_notes: list[str] = []
+    root = getattr(state, "root", None)
+    if root is not None:
+        for rel, ln_nums in changed_by_file.items():
+            if not rel.endswith(".rs"):
+                continue
+            fpath = Path(root) / rel
+            if not fpath.is_file():
+                continue
+            try:
+                txt = fpath.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for m_name, callers in _macro_invocation_callers(txt, ln_nums, root=Path(root), rel_path=rel, ckg=ckg):
+                macro_notes.append(
+                    f"- {rel} modified `macro_rules! {m_name}` -> verify ALL caller variants: {', '.join(callers[:10])}"
+                )
+    ckg_text = ""
+    if ckg is not None:
+        try:
+            surface = _rust_impact.build_impact_surface(
+                ckg, rels, changed_lines=changed_by_file
+            )
+            ckg_text = _rust_impact.format_impact_surface(surface)
+        except Exception:
+            ckg_text = ""
+    parts: list[str] = []
+    if macro_notes:
+        parts.append(
+            "Modified Macro Callers (verify EVERY caller variant, e.g. signed/unsigned, le/be):\n"
+            + "\n".join(macro_notes)
         )
-    except Exception:
-        return ""
-    text = _rust_impact.format_impact_surface(surface)
-    if not text:
-        return ""
-    return (
-        "CKG Impact Surface (auto-derived; verify these consumers before approving):\n"
-        f"{text}\n\n"
-    )
+    if ckg_text:
+        parts.append(
+            "CKG Impact Surface (auto-derived; verify these consumers before approving):\n"
+            + ckg_text
+        )
+    return ("\n\n".join(parts) + "\n\n") if parts else ""
 
 
 def _build_red_lock_prompt_block(state: Any) -> str:
@@ -3772,6 +3971,7 @@ def _build_verifier_prompt(
         f"- Last Observed Cargo Test Failure (observed_revision may precede current revision {getattr(state, '_revision', None)}): {json.dumps(latest_test_failure, ensure_ascii=False) if latest_test_failure else 'None observed'}\n"
         f"- Non-Regression Tests Executed After Last Edit: {json.dumps(det_qa.get('executed_test_targets') or [], ensure_ascii=False) or 'None'}\n"
         f"- Untouched Integration Test Targets in Modified Crates: {det_qa.get('untested_integration_targets') or 'None'}\n"
+        f"- Existing Tests Referencing Modified Symbols (prefer verifier_probe(probe_type='existing_test', ...) over custom assertions): {det_qa.get('related_existing_tests') or 'None'}\n"
         f"- Issue-Referenced Source Files Untouched by Diff: {det_qa.get('untouched_referenced_files') or 'None'}\n"
         f"- Static Cargo.toml-Only Regression Test Warning: {det_qa.get('static_manifest_tests') or 'None'}\n"
         f"- Inline #[cfg(test)]/#[test] Blocks Added to Source Diff: {added_inline_tests or 'None'}\n"
@@ -3786,9 +3986,10 @@ def _build_verifier_prompt(
         f"{qa_hist_block}"
         f"Architect RepairPlan (actual plan used by Fixer):\n{json.dumps(verifier_plan, ensure_ascii=False, indent=2) if verifier_plan else 'No Architect plan: fast path.'}\n\n"
         f"Candidate Unified Diff (complete):\n{verifier_patch}\n\n"
-        "Compare the plan's arbitration_rationale, ordered_edits, and forbidden_edits with each other and the diff; "
-        "report concrete conflicts with field names and evidence. If plan_consistency='conflict', include an explanation "
-        "grounded in the issue contract plus concrete test, caller, API, compile, or runtime evidence. "
+        "Check only explicit forbidden_edits violations or omitted plan-required contract targets against the diff "
+        "(ignore differing helper names, line numbers, or implementation details in ordered_edits/arbitration_rationale). "
+        "If reporting plan_consistency='conflict', include an explanation grounded in the issue contract plus concrete "
+        "test, caller, API, compile, or runtime evidence. "
         "If the issue contract is satisfied and deterministic/probe tests pass, APPROVE even if the implementation "
         "deviates from the advisory RepairPlan (set plan_consistency='conflict' with explanation rather than REJECT). "
         "Audit the issue and tests (using search_code/read_file/read_lines as needed to check sibling impls and consumer match arms), then call submit_qa_decision."
@@ -3891,6 +4092,8 @@ def _init_orchestration_ctx(
     tools_by_name = {t.name: t for t in tools}
     budgets = allocate_stage_budgets(max_api_calls)
     issue_contract = extract_issue_contract(issue)
+    if state is not None:
+        state._allows_test_changes = bool((issue_contract.get("signals") or {}).get("mentions_test_change"))
     blackboard: dict[str, Any] = {
         "issue_contract": issue_contract,
         "localization": None,
@@ -4350,6 +4553,9 @@ def _exec_fixer_step(ctx: SimpleNamespace, *, attempt: int) -> dict[str, Any]:
     unit_paths = [e["file"] for e in _synthesize_ordered_edits_from_chains(
         ctx.blackboard["localization"].get("candidate_chains") or ctx.blackboard["localization"].get("ckg_suggested_chains") or []
     ) if e.get("file")]
+    for cp in ctx.blackboard.get("ckg_impact_consumers") or []:
+        if cp and cp not in unit_paths:
+            unit_paths.append(cp)
     if ctx.escalations_used:
         ctx.state.reset_stuck_counters()
     ctx.unit_coordinator.configure(ctx.blackboard.get("repair_plan"), unit_paths)
@@ -4382,7 +4588,7 @@ def _exec_fixer_step(ctx: SimpleNamespace, *, attempt: int) -> dict[str, Any]:
         blackboard=ctx.blackboard,
     )
     chains_for_fix = ctx.blackboard["localization"].get("candidate_chains") or ctx.blackboard["localization"].get("ckg_suggested_chains") or []
-    shared_fix_ctx = _build_shared_context(ctx.state.root, ctx.blackboard, chains_for_fix, max_chars=1800)
+    shared_fix_ctx = _build_shared_context(ctx.state.root, ctx.blackboard, chains_for_fix, max_chars=3000)
     repro_fix_txt = _collect_regression_test_contents(ctx.state, max_chars=1800)
     impact_paths = _extract_selected_source_paths(ctx.state)
     if not impact_paths:
@@ -4898,8 +5104,11 @@ def run_graph_agent(
         lock_report = ctx.state.locked_regression_report() if hasattr(ctx.state, "locked_regression_report") else {}
         rem_after_fix = _client_remaining_calls(ctx.client)
         cur_rev = getattr(ctx.state, "_revision", None)
+        reg_keys_now = set(ctx.state.get_regression_targets().keys()) if hasattr(ctx.state, "get_regression_targets") else set()
+        regs_all_passed = bool(reg_keys_now) and reg_keys_now <= (getattr(ctx.state, "_passed_regressions", set()) or set())
         if (
             not ctx.state.verified()
+            and not regs_all_passed
             and lock_report.get("violations")
             and lock_report.get("locked")
             and ctx.blackboard.get("_red_lock_escalated_rev") != cur_rev
@@ -5073,6 +5282,7 @@ def run_graph_agent(
             and not _is_valid_external_unreproduced_reason(
                 unreproduced_reason, ctx.issue_contract, state=ctx.state, blackboard=ctx.blackboard, issue_text=ctx.issue,
             )
+            and ctx.qa_rounds == 0
             and ctx.qa_rounds < ctx.max_qa_rounds
             and (rem is None or rem > ctx.budgets["verifier_reserve"] + 6)
         ):
@@ -5085,19 +5295,6 @@ def run_graph_agent(
             ctx.last_qa_feedback = msg
             if ctx.trace:
                 ctx.trace.record("qa_gate", deterministic_ok=False, reason="Temporary regression test passed on unpatched original code.", qa_round=ctx.qa_rounds)
-            if ctx.qa_rounds >= 2 and ctx.escalations_used < ctx.max_escalations:
-                _record_escalation(
-                    ctx,
-                    from_role="deterministic_qa",
-                    to_role="suggester",
-                    failure_route="architect",
-                    reason=msg,
-                )
-                ctx.route = "planned"
-                return _transition(
-                    state_in, "deterministic_qa", "suggester", "unreproduced_arbitrate", "Repeated passed_on_original",
-                    update={"route": "planned", "last_qa_feedback": msg},
-                )
             ctx.fix_session_history = None
             return _transition(
                 state_in, "deterministic_qa", "fixer", "unreproduced_bounce", "Temporary regression test passed on original",
@@ -5155,6 +5352,37 @@ def run_graph_agent(
                 update={"final_patch": ctx.state.patch},
             )
         cur_sig = _repair_progress_signature(ctx.state)
+        prev_qa_sig = ctx.blackboard.get("_last_qa_reject_sig")
+        ctx.blackboard["_last_qa_reject_sig"] = cur_sig
+        active_regs = set(ctx.state.get_regression_targets().keys()) if hasattr(ctx.state, "get_regression_targets") else set()
+        compile_failed_regs = getattr(ctx.state, "_compile_failed_regressions", set()) or set()
+        has_compile_failed_reg = any((str(k[0]), k[1]) in compile_failed_regs for k in active_regs)
+        repro_only_stall = (
+            ctx.qa_rounds >= 1
+            and prev_qa_sig is not None
+            and cur_sig == prev_qa_sig
+            and (det_qa.get("reproduction") in ("unreproduced_original_passed", "unverified") or det_qa.get("passed_on_original"))
+            and not det_qa.get("existing_test_failures")
+            and not det_qa.get("missing_contract_apis")
+            and not has_compile_failed_reg
+            and not [
+                req for req in (ver_payload.get("missing_requirements") or [])
+                if not any(tok in str(req).lower() for tok in ("reproduc", "regression", "oracle", "red-phase", "probe", "unverified"))
+            ]
+        )
+        if repro_only_stall:
+            best_raw = ctx.state.auto_submit_verified_patch(allow_snapshot_fallback=True)
+            best_clean = _clean_and_audit_fallback_patch(ctx.state, ctx.issue_contract, best_raw, trace=ctx.trace) if best_raw else ""
+            ctx.state.patch = best_clean or hygiene["patch"] or ctx.state.build_patch(selected)
+            _record_consistency_blocked(
+                ctx.trace, ctx.blackboard, ctx.state.patch, ver_payload,
+                reason="QA halted after unchanged patch on reproduction-only rejection.",
+                attempt=ctx.qa_rounds + 1,
+            )
+            return _transition(
+                state_in, "verifier", END, "qa_stall_stop", "Unchanged patch on reproduction-only QA rejection",
+                update={"final_patch": ctx.state.patch},
+            )
         escalate_qa, esc_reason = _should_escalate_qa_to_architect(det_qa, ctx.blackboard["qa_history"], ctx.qa_rounds)
         if escalate_qa and cur_sig in ctx.qa_escalation_sigs:
             best_raw = ctx.state.auto_submit_verified_patch(allow_snapshot_fallback=True)

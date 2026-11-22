@@ -1,6 +1,6 @@
-# test: Rust-oriented LangChain baseline
+# ACI-impr: Rust-oriented single-agent ACI baseline
 
-`test` solves Rust repository issues using file editing, file reversion,
+`ACI-impr` solves Rust repository issues using file editing, file reversion,
 line-based reading, code search with optional context lines, Cargo workspace
 inspection, and compiler diagnostic classification. Edits are made in an
 isolated copy; the original checkout stays unchanged. The copy excludes
@@ -82,7 +82,7 @@ macros and conditional compilation can make results incomplete or unrelated.
 Review the surrounding code before editing. `rust_error_explain` retrieves the
 full `rustc --explain` text for an error code using the checkout's toolchain.
 
-Install the dependencies with `pip install -r baselines/test/requirements.txt`.
+Install the dependencies with `pip install -r agents/ACI-impr/requirements.txt`.
 Set `API_KEY`, `MODEL`, and `BASE_URL` in the project-root `.env` (existing
 environment variables take precedence). The same `.env` may also contain `GITHUB_TOKEN`. The model endpoint must support tool
 calling. Git must be available. Check out the instance's base commit and save its
@@ -93,10 +93,10 @@ to `PATH` for the agent and its child processes. Otherwise, the existing `PATH`
 is used. Benchmark evaluation continues to use the Git in its container.
 
 ```bash
-python baselines/test/agent.py --repo /path/to/checkout \
+python agents/ACI-impr/agent.py --repo /path/to/checkout \
   --instance-id owner__repo-123 --issue-file /path/to/issue.txt \
   --dataset /path/to/tasks.jsonl \
-  --output patch/test.jsonl
+  --output patch/ACI-impr.jsonl
 ```
 
 The runner reads the selected task from the JSONL and uses the evaluation

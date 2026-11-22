@@ -106,3 +106,24 @@ def test_query_neighborhood_resolves_symbol_inside_a_file(tmp_path):
     assert res.get("mode") == "file_symbol"
     assert not res.get("error")
     assert [it["name"] for it in res["items"]] == ["consume_string"]
+
+
+def test_parse_rust_file_tracks_enum_variants_and_match_sites():
+    ckg = _load_ckg()
+    parsed = ckg.parse_rust_file(
+        "pub enum Tok { Alpha, Beta }\n"
+        "pub fn run(t: Tok) -> i32 {\n"
+        "    match t {\n"
+        "        Tok::Alpha => 1,\n"
+        "        _ => 0,\n"
+        "    }\n"
+        "}\n",
+        "src/eval.rs",
+    )
+    tok_sym = next(s for s in parsed.items if s["kind"] == "enum" and s["name"] == "Tok")
+    assert tok_sym["variants"] == ["Alpha", "Beta"]
+    assert parsed.match_sites
+    ms = parsed.match_sites[0]
+    assert ms["fn_name"] == "run"
+    assert ms["has_wildcard"] is True
+    assert "Alpha" in ms["pattern_idents"]

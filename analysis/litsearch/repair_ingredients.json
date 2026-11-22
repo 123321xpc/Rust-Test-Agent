@@ -1,0 +1,1761 @@
+{
+ "semantic_scholar": [],
+ "open_alex": [
+  {
+   "title": "Automated Program Repair in the Era of Large Pre-trained Language Models",
+   "authors": [
+    "Chunqiu Steven Xia",
+    "Yuxiang Wei",
+    "Lingming Zhang"
+   ],
+   "year": 2023,
+   "abstract": "Automated Program Repair (APR) aims to help developers automatically patch software bugs. However, current state-of-the-art traditional and learning-based APR techniques face the problem of limited patch variety, failing to fix complicated bugs. This is mainly due to the reliance on bug-fixing datasets to craft fix templates (traditional) or directly predict potential patches (learning-based). Large Pre-Trained Language Models (LLMs), trained using billions of text/code tokens, can potentially help avoid this issue. Very recently, researchers have directly leveraged LLMs for APR without relying on any bug-fixing datasets. Meanwhile, such existing work either failed to include state-of-the-art LLMs or was not evaluated on realistic datasets. Thus, the true power of modern LLMs on the important APR problem is yet to be revealed. In this work, we perform the first extensive study on directly applying LLMs for APR. We select 9 recent state-of-the-art LLMs, including both generative and infilling models, ranging from 125M to 20B in size. We designed 3 different repair settings to evaluate the different ways we can use LLMs to generate patches: 1) generate the entire patch function, 2) fill in a chunk of code given the prefix and suffix 3) output a single line fix. We apply the LLMs under these repair settings on 5 datasets across 3 different languages and compare different LLMs in the number of bugs fixed, generation speed and compilation rate. We also compare the LLMs against recent state-of-the-art APR tools. Our study demonstrates that directly applying state-of-the-art LLMs can already substantially outperform all existing APR techniques on all our datasets. Among the studied LLMs, the scaling effect exists for APR where larger models tend to achieve better performance. Also, we show for the first time that suffix code after the buggy line (adopted in infilling-style APR) is important in not only generating more fixes but more patches with higher compilation rate. Besides patch generation, the LLMs consider correct patches to be more natural than other ones, and can even be leveraged for effective patch ranking or patch correctness checking. Lastly, we show that LLM-based APR can be further substantially boosted via: 1) increasing the sample size, and 2) incorporating fix template information.",
+   "url": "https://doi.org/10.1109/icse48619.2023.00129",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 894,
+   "publication_date": "2023-05-01",
+   "source": "open_alex",
+   "doi": "10.1109/icse48619.2023.00129",
+   "arxiv_id": null
+  },
+  {
+   "title": "Copiloting the Copilots: Fusing Large Language Models with Completion Engines for Automated Program Repair",
+   "authors": [
+    "Yuxiang Wei",
+    "Chunqiu Steven Xia",
+    "Lingming Zhang"
+   ],
+   "year": 2023,
+   "abstract": "During Automated Program Repair (APR), it can be challenging to synthesize correct patches for real-world systems in general-purpose programming languages. Recent Large Language Models (LLMs) have been shown to be helpful “copilots” in assisting developers with various coding tasks, and have also been directly applied for patch synthesis. However, most LLMs treat programs as sequences of tokens, meaning that they are ignorant of the underlying semantics constraints of the target programming language. This results in plenty of statically invalid generated patches, impeding the practicality of the technique. Therefore, we propose Repilot, a framework to further copilot the AI “copilots” (i.e., LLMs) by synthesizing more valid patches during the repair process. Our key insight is that many LLMs produce outputs autoregressively (i.e., token by token), resembling human writing programs, which can be significantly boosted and guided through a Completion Engine. Repilot synergistically synthesizes a candidate patch through the interaction between an LLM and a Completion Engine, which 1) prunes away infeasible tokens suggested by the LLM and 2) proactively completes the token based on the suggestions provided by the Completion Engine. Our evaluation on a subset of the widely-used Defects4j 1.2 and 2.0 datasets shows that Repilot fixes 66 and 50 bugs, respectively, surpassing the best-performing baseline by 14 and 16 bugs fixed. More importantly, Repilot is capable of producing more valid and correct patches than the base LLM when given the same generation budget.",
+   "url": "https://doi.org/10.1145/3611643.3616271",
+   "venue": "ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering (ESEC/FSE)",
+   "citation_count": 248,
+   "publication_date": "2023-11-30",
+   "source": "open_alex",
+   "doi": "10.1145/3611643.3616271",
+   "arxiv_id": null
+  },
+  {
+   "title": "RepairLLaMA: Efficient Representations and Fine-Tuned Adapters for Program Repair",
+   "authors": [
+    "André Silva",
+    "Sen Fang",
+    "Martin Monperrus"
+   ],
+   "year": 2025,
+   "abstract": "Automated Program Repair (APR) has evolved significantly with the advent of Large Language Models (LLMs). Fine-tuning LLMs for program repair is a recent avenue of research, with many dimensions which have not been explored. Existing work mostly fine-tune LLMs with naive code representations and does not scale to frontier models. To address this problem, we propose RepairLLaMA, a novel program repair approach that 1) identifies optimal code representations for APR with fine-tuned models, and 2) pioneers state-of-the-art parameter-efficient fine-tuning technique (PEFT) for program repair. This results in RepairLLaMA producing a highly effective ‘program repair adapter’ for fixing bugs with AI. Our experiments demonstrate the validity of both concepts. First, fine-tuning adapters with program repair specific code representations enables the model to use meaningful repair signals and produce better patches. Second, parameter-efficient fine-tuning helps fine-tuning to converge and clearly contributes to the effectiveness of RepairLLaMA in fixing bugs outside the fine-tuning data distribution. Overall, RepairLLaMA correctly fixes 144 Defects4J v2, 109 HumanEval-Java, and 20 GitBug-Java bugs, outperforming all baselines.",
+   "url": "https://doi.org/10.1109/tse.2025.3581062",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 157,
+   "publication_date": "2025-06-18",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2025.3581062",
+   "arxiv_id": null
+  },
+  {
+   "title": "Conversational Automated Program Repair",
+   "authors": [
+    "Chunqiu Steven Xia",
+    "Lingming Zhang"
+   ],
+   "year": 2023,
+   "abstract": "Automated Program Repair (APR) can help developers automatically generate patches for bugs. Due to the impressive performance obtained using Large Pre-Trained Language Models (LLMs) on many code related tasks, researchers have started to directly use LLMs for APR. However, prior approaches simply repeatedly sample the LLM given the same constructed input/prompt created from the original buggy code, which not only leads to generating the same incorrect patches repeatedly but also miss the critical information in testcases. To address these limitations, we propose conversational APR, a new paradigm for program repair that alternates between patch generation and validation in a conversational manner. In conversational APR, we iteratively build the input to the model by combining previously generated patches with validation feedback. As such, we leverage the long-term context window of LLMs to not only avoid generating previously incorrect patches but also incorporate validation feedback to help the model understand the semantic meaning of the program under test. We evaluate 10 different LLM including the newly developed ChatGPT model to demonstrate the improvement of conversational APR over the prior LLM for APR approach.",
+   "url": "https://doi.org/10.48550/arxiv.2301.13246",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 191,
+   "publication_date": "2023-01-30",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2301.13246",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Systematic Literature Review on Large Language Models for Automated Program Repair",
+   "authors": [
+    "Quanjun Zhang",
+    "Chunrong Fang",
+    "Yang Xie",
+    "Yuxiang Ma",
+    "Weisong Sun",
+    "Yun Jin Yang",
+    "Zhenyu Chen"
+   ],
+   "year": 2026,
+   "abstract": "Automated Program Repair (APR) attempts to patch software bugs and reduce manual debugging efforts. Very recently, with the advances in Large Language Models (LLMs), a rapidly increasing number of APR techniques have been proposed, significantly facilitating software development and maintenance and demonstrating remarkable performance. However, due to ongoing explorations in the LLM-based APR field, it is challenging for researchers to understand the current achievements, challenges, and potential opportunities. This work provides the first systematic literature review to summarize the applications of LLMs in APR between 2020 and 2025. We analyze 189 relevant papers from LLMs, APR and their integration perspectives. First, we categorize existing popular LLMs that are applied to support APR and outline four types of utilization strategies for their deployment. Besides, we detail some specific repair scenarios that benefit from LLMs, e.g., semantic bugs and security vulnerabilities. Furthermore, we discuss several critical aspects of integrating LLMs into APR research, e.g., input forms and open science. Finally, we highlight a set of challenges remaining to be investigated and the potential guidelines for future research. Overall, our paper provides a systematic overview of the research landscape to the APR community, helping researchers gain a comprehensive understanding of achievements and promote future research. Our artifacts are publicly available at the GitHub repository: https://github.com/iSEngLab/AwesomeLLM4APR .",
+   "url": "https://doi.org/10.1145/3799693",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 190,
+   "publication_date": "2026-03-02",
+   "source": "open_alex",
+   "doi": "10.1145/3799693",
+   "arxiv_id": null
+  },
+  {
+   "title": "Aligning the Objective of LLM-Based Program Repair",
+   "authors": [
+    "Junjielong Xu",
+    "Ying Fu",
+    "Shin Hwei Tan",
+    "Pinjia He"
+   ],
+   "year": 2025,
+   "abstract": "Large language models (LLMs) have achieved decent results on automated program repair (APR). However, the next token prediction training objective of decoder-only LLMs (e.g., GPT-4) is misaligned with the masked span prediction objective of current infilling-style methods, which impedes LLMs from fully leveraging pre-trained knowledge for program repair. In addition, while some LLMs can locate and repair bugs in certain functions using the related artifacts (e.g., test cases), existing methods still depend on statement-level fault localization methods to provide a list of buggy hunks for repair. This restriction hinders LLMs from exploring potential patches beyond the given locations. In this paper, we investigate a new approach to adapt LLMs to program repair. Our core insight is that LLM's APR capability can be greatly improved by simply aligning the output to their training objective and allowing them to refine the whole program without first identifying faulty statements. Based on this insight, we designed D4C, a straightforward prompting framework for APR. D4C can repair 180 bugs correctly in Defects4J, with each patch being sampled only 10 times. This surpasses the SOTA APR methods with perfect fault localization by 10 % and reduces the patch sampling number by 90 %. Our findings reveal that (1) objective alignment is crucial for fully exploiting LLM's pre-trained capability, and (2) replacing the traditional localize-buggy-hunks-then-repair workflow with direct debugging is more effective for LLM-based APR methods. Thus, we believe this paper introduces a new mindset for harnessing LLMs in APR.",
+   "url": "https://doi.org/10.1109/icse55347.2025.00169",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 72,
+   "publication_date": "2025-04-26",
+   "source": "open_alex",
+   "doi": "10.1109/icse55347.2025.00169",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Survey of LLM-based Software Repair: Taxonomies, Design Paradigms, and Applications",
+   "authors": [
+    "Boyang Yang",
+    "Zijian Cai",
+    "Fenglin Liu",
+    "Bach Le",
+    "Lingming Zhang",
+    "Tegawendé François Bissyandé",
+    "Yang Liu",
+    "Haoye Tian"
+   ],
+   "year": 2026,
+   "abstract": "Large language models (LLMs) are reshaping automated program repair. We present a reproducible hierarchical taxonomy that organizes 66 LLM-based repair systems according to where repair capability and control logic principally reside: taskadapted parameters, prompt and context design, designer-specified workflows, or LLM-directed runtime control. Adaptation, generation pattern, runtime control, and auxiliary evidence remain separate coded dimensions. This representation exposes control distinctions hidden by utilization labels and supports cross-paradigm analysis of system design and evaluation evidence. To the best of our knowledge, it is the first publicly available LLM-based software repair survey to operationalize Fine-Tuning, Prompting, Procedural, and Agentic as one corpus-wide primary classification. Our hierarchy complements prior surveys with a single corpus-wide primary decision rule, while the result-level protocol audit bounds which reported results are defensibly comparable. To analyze how repair systems use benchmarks, we record benchmark variants, metrics, base models, and fault-localization assumptions for each system’s primary reported result, identifying protocol-aligned comparison windows and benchmark-family fragments. We clarify paradigm trade-offs in task alignment, deployment cost, controllability, and multi-hunk or cross-file repair. We outline open challenges and research directions. Our artifacts and scripted survey pipeline are publicly available at https://github.com/GLEAM-Lab/ProgramRepair .",
+   "url": "https://doi.org/10.1145/3845995",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 65,
+   "publication_date": "2026-11-02",
+   "source": "open_alex",
+   "doi": "10.1145/3845995",
+   "arxiv_id": null
+  },
+  {
+   "title": "The Plastic Surgery Hypothesis in the Era of Large Language Models",
+   "authors": [
+    "Chunqiu Steven Xia",
+    "Yifeng Ding",
+    "Lingming Zhang"
+   ],
+   "year": 2023,
+   "abstract": "Automated Program Repair (APR) aspires to automatically generate patches for an input buggy program. Traditional APR tools typically focus on specific bug types and fixes through the use of templates, heuristics, and formal specifications. However, these techniques are limited in terms of the bug types and patch variety they can produce. As such, researchers have designed various learning-based APR tools with recent work focused on directly using Large Language Models (LLMs) for APR. While LLM-based APR tools are able to achieve state-of-the-art performance on many repair datasets, the LLMs used for direct repair are not fully aware of the project-specific information such as unique variable or method names. The plastic surgery hypothesis is a well-known insight for APR, which states that the code ingredients to fix the bug usually already exist within the same project. Traditional APR tools have largely leveraged the plastic surgery hypothesis by designing manual or heuristic-based approaches to exploit such existing code ingredients. However, as recent APR research starts focusing on LLM-based approaches, the plastic surgery hypothesis has been largely ignored. In this paper, we ask the following question: How useful is the plastic surgery hypothesis in the era of LLMs? Interestingly, LLM-based APR presents a unique opportunity to fully automate the plastic surgery hypothesis via fine-tuning (training on the buggy project) and prompting (directly providing valuable code ingredients as hints to the LLM). To this end, we propose FitRepair, which combines the direct usage of LLMs with two domain-specific fine-tuning strategies and one prompting strategy (via information retrieval and static analysis) for more powerful APR. While traditional APR techniques require intensive manual efforts in both generating patches based on the plastic surgery hypothesis and guaranteeing patch validity, our approach is fully automated and general. Moreover, while it is very challenging to manually design heuristics/patterns for effectively leveraging the hypothesis, due to the power of LLMs in code vectorization/understanding, even partial/imprecise project-specific information can still guide LLMs in generating correct patches! Our experiments on the widely studied Defects4j 1.2 and 2.0 datasets show that FitRepair fixes 89 and 44 bugs (substantially outperforming baseline techniques by 15 and 8), respectively, demonstrating a promising future of the plastic surgery hypothesis in the era of LLMs.",
+   "url": "https://doi.org/10.1109/ase56229.2023.00047",
+   "venue": "IEEE/ACM International Conference on Automated Software Engineering (ASE)",
+   "citation_count": 96,
+   "publication_date": "2023-09-11",
+   "source": "open_alex",
+   "doi": "10.1109/ase56229.2023.00047",
+   "arxiv_id": null
+  },
+  {
+   "title": "ContrastRepair : Enhancing Conversation-Based Automated Program Repair via Contrastive Test Case Pairs",
+   "authors": [
+    "Jiaolong Kong",
+    "Xiaofei Xie",
+    "Mingfei Cheng",
+    "Shangqing Liu",
+    "Xiaoning Du",
+    "Qi Guo"
+   ],
+   "year": 2025,
+   "abstract": "Automated Program Repair (APR) aims to automatically generate patches for rectifying software bugs. Recent strides in Large Language Models (LLM), such as ChatGPT, have yielded encouraging outcomes in APR, especially within the conversation-driven APR framework. Nevertheless, the efficacy of conversation-driven APR is contingent on the quality of the feedback information. In this article, we propose ContrastRepair , a novel conversation-based APR approach that augments conversation-driven APR by providing LLMs with contrastive test pairs. A test pair consists of a failing test and a passing test, which offer contrastive feedback to the LLM. Our key insight is to minimize the difference between the generated passing test and the given failing test, which can better isolate the root causes of bugs. By providing such informative feedback, ContrastRepair enables the LLM to produce effective bug fixes. The implementation of ContrastRepair is based on the state-of-the-art LLM, ChatGPT, and it iteratively interacts with ChatGPT until plausible patches are generated. We evaluate ContrastRepair on multiple benchmark datasets, including Defects4J, QuixBugs, and HumanEval-Java. The results demonstrate that ContrastRepair significantly outperforms existing methods, achieving a new state-of-the-art in program repair. For instance, among Defects4J 1.2 and 2.0, ContrastRepair correctly repairs 143 out of all 337 bug cases, while the best-performing baseline fixes 124 bugs.",
+   "url": "https://doi.org/10.1145/3719345",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 75,
+   "publication_date": "2025-10-03",
+   "source": "open_alex",
+   "doi": "10.1145/3719345",
+   "arxiv_id": null
+  },
+  {
+   "title": "The use of large language models for program repair",
+   "authors": [
+    "Fida Zubair",
+    "Maryam Al-Hitmi",
+    "Cagatay Catal"
+   ],
+   "year": 2024,
+   "abstract": "• Most recent SLR on LLMs for program repair, exploring numerous applications. • Examines datasets used in LLM-based program repair, assessing data quality. • Explores different LLM architectures in program repair. • Investigates LLM-based repair characteristics: capabilities, errors, metrics, and challenges. Large Language Models (LLMs) have emerged as a promising approach for automated program repair, offering code comprehension and generation capabilities that can address software bugs. Several program repair models based on LLMs have been developed recently. However, findings and insights from these efforts are scattered across various studies, lacking a systematic overview of LLMs' utilization in program repair. Therefore, this Systematic Literature Review (SLR) was conducted to investigate the current landscape of LLM utilization in program repair. This study defined seven research questions and thoroughly selected 41 relevant studies from scientific databases to explore these questions. The results showed the diverse capabilities of LLMs for program repair. The findings revealed that Encoder-Decoder architectures emerged as the most common LLM design for program repair tasks and that mostly open-access datasets were used. Several evaluation metrics were applied, primarily consisting of accuracy, exact match, and BLEU scores. Additionally, the review investigated several LLM fine-tuning methods, including fine-tuning on specialized datasets, curriculum learning, iterative approaches, and knowledge-intensified techniques. These findings pave the way for further research on utilizing the full potential of LLMs to revolutionize automated program repair.",
+   "url": "https://doi.org/10.1016/j.csi.2024.103951",
+   "venue": "Computer Standards & Interfaces",
+   "citation_count": 47,
+   "publication_date": "2024-11-23",
+   "source": "open_alex",
+   "doi": "10.1016/j.csi.2024.103951",
+   "arxiv_id": null
+  },
+  {
+   "title": "Repair Ingredients Are All You Need: Improving Large Language Model-Based Program Repair via Repair Ingredients Search",
+   "authors": [
+    "Jiayi Zhang",
+    "Kai Huang",
+    "Jian Zhang",
+    "Yang Liu",
+    "Chunyang Chen"
+   ],
+   "year": 2026,
+   "abstract": "Automated Program Repair (APR) techniques aim to automatically fix buggy programs. Among these, Large Language Model-based (LLM-based) approaches have shown great promise. Recent advances demonstrate that directly leveraging LLMs can achieve leading results. However, these techniques remain suboptimal in generating contextually relevant and accurate patches, as they often overlook repair ingredients crucial for practical program repair. In this paper, we propose ReinFix, a novel framework that enables LLMs to autonomously search for repair ingredients throughout both the reasoning and solution phases of bug fixing. In the reasoning phase, ReinFix integrates static analysis tools to retrieve internal ingredients, such as variable definitions, to assist the LLM in root cause analysis when it encounters difficulty understanding the context. During the solution phase, when the LLM lacks experience in fixing specific bugs, ReinFix searches for external ingredients from historical bug fixes with similar bug patterns, leveraging both the buggy code and its root cause to guide the LLM in identifying appropriate repair actions, thereby increasing the likelihood of generating correct patches. Evaluations on two popular benchmarks (Defects4J V1.2 and V2.0) demonstrate the effectiveness of our approach over SOTA baselines. Notably, ReinFix fixes 146 bugs, which is 32 more than the baselines on Defects4J V1.2. On Defects4J V2.0, ReinFix fixes 38 more bugs than the SOTA. Importantly, when evaluating on the recent benchmarks that are free of data leakage risk, ReinFix also maintains the best performance.",
+   "url": "https://doi.org/10.1145/3744916.3764534",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 23,
+   "publication_date": "2026-04-12",
+   "source": "open_alex",
+   "doi": "10.1145/3744916.3764534",
+   "arxiv_id": null
+  },
+  {
+   "title": "MORepair : Teaching LLMs to Repair Code via Multi-Objective Fine-Tuning",
+   "authors": [
+    "Boyang Yang",
+    "Haoye Tian",
+    "Jiadong Ren",
+    "Hongyu Zhang",
+    "Jacques Klein",
+    "Tegawendé François Bissyandé",
+    "Claire Le Goues",
+    "Shunfu Jin"
+   ],
+   "year": 2026,
+   "abstract": "Within the realm of software engineering, specialized tasks on code, such as program repair, present unique challenges, necessitating fine-tuning Large language models (LLMs) to unlock state-of-the-art performance. Fine-tuning approaches proposed in the literature for LLMs on program repair tasks generally overlook the need to reason about the logic behind code changes, beyond syntactic patterns in the data. High-performing fine-tuning experiments also usually come at very high computational costs. With MORepair , we propose a novel perspective on the learning focus of LLM fine-tuning for program repair: we not only adapt the LLM parameters to the syntactic nuances of the task of code transformation (objective ➊), but we also specifically fine-tune the LLM with respect to the logical reason behind the code change in the training data (objective ➋). Such a multi-objective fine-tuning will instruct LLMs to generate high-quality patches. We apply MORepair to fine-tune four open-source LLMs with different sizes and architectures. Experimental results on function-level and repository-level repair benchmarks show that the implemented fine-tuning effectively boosts LLM repair performance by 11.4% to 56.0%. We further show that our fine-tuning strategy yields superior performance compared to the state-of-the-art approaches, including standard fine-tuning, Fine-tune-CoT, and RepairLLaMA.",
+   "url": "https://doi.org/10.1145/3735129",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 68,
+   "publication_date": "2026-01-21",
+   "source": "open_alex",
+   "doi": "10.1145/3735129",
+   "arxiv_id": null
+  },
+  {
+   "title": "Agentic Program Repair From Test Failures at Scale: A Neuro-Symbolic Approach With Static Analysis and Test Execution Feedback",
+   "authors": [
+    "Chandra Maddila",
+    "Adam Tait",
+    "Claire Chang",
+    "Daniel Cheng",
+    "Nauman Ahmad",
+    "Vijayaraghavan Murali",
+    "Marshall Roch",
+    "Arnaud Avondet",
+    "Aaron Meltzer",
+    "Victor Montalvao",
+    "Michael Hopko",
+    "Chris Waterson",
+    "Parth Thakkar",
+    "Renuka Fernandez",
+    "Kristian Kristensen",
+    "Sivan Barzily",
+    "Sherry Chen",
+    "Rui Abreu",
+    "Nachiappan Nagappan",
+    "Payam Shodjai",
+    "Killian Murphy",
+    "James Everingham",
+    "Aparna Ramani",
+    "Peter C. Rigby"
+   ],
+   "year": 2026,
+   "abstract": "Aim: With the advent of LLMs, sophisticated agentic program repair has become viable at large organizations with large codebases. In this work, we develop an Engineering Agent that fixes the source code based on test failures at scale across diverse software offerings internally. Method: Using Llama as the base, we employ the ReAct harness to develop an agent. We start with a test failure that was triaged by a rule-based test failure bot. We then set up an agentic harness and allow the agent to reason and run a set of 15 actions from reading a file to generating a patch. We provide feedback to the agent through static analysis and test failures so it can refine its solution. We leverage an LLM-as-a-Judge to ensure that the patch conforms to the standards followed by a human review to land fixes. Benchmark Findings: We curated offline benchmarks for our patch generator, the Engineering Agent loop, and the LLM-as-a-Judge. In offline evaluations we found that a specialized 70B model is highly competitive with the much larger but vanilla Llama-405B. In an ablation study, we found that the ReAct harness (neural model) benefited from the symbolic information from static analysis tools and test execution traces. A model that strikes a balance between the solve rate and error rate vs the cost and latency has a benchmark solve rate of 42.3% using an average 11.8 feedback iterations. Production Findings: In a three month period, 80% of the generated fixes were reviewed, of which 31.5% were landed (25.5% of the total number of generated fixes). Feedback from Engineers: We used open coding to extract qualitative themes from engineers' feedback. We saw positive feedback in the form of quick approvals, gratitude, and surprise. We also found mixed feedback when the Engineering Agent's solution was partially correct and it served as a good starting point.",
+   "url": "https://doi.org/10.1109/tse.2026.3696849",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 16,
+   "publication_date": "2026-05-26",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2026.3696849",
+   "arxiv_id": null
+  },
+  {
+   "title": "Evaluating Agent-Based Program Repair at Google",
+   "authors": [
+    "Pat Rondon",
+    "Renyao Wei",
+    "José Cambronero",
+    "Jürgen Cito",
+    "Aaron Sun",
+    "Siddhant Sanyam",
+    "Michele Tufano",
+    "Satish Chandra"
+   ],
+   "year": 2025,
+   "abstract": "Agent-based program repair offers to automatically resolve complex bugs end-to-end by combining the planning, tool use, and code generation abilities of modern LLMs. Recent work has explored the use of agent-based repair approaches on the popular open-source SWE-Bench [1], a collection of bugs from highly-rated GitHub Python projects. In addition, various agentic approaches such as SWE-Agent [2] have been proposed to solve bugs in this benchmark. This paper explores the viability of using an agentic approach to address bugs in an enterprise context. To investigate this, we curate an evaluation set of 178 bugs drawn from Google's issue tracking system. This dataset spans both human-reported (78) and machine-reported bugs (100). To establish a repair performance baseline on this benchmark, we implement Passerine, an agent similar in spirit to SWE-Agent that can work within Google's development environment. We show that with 20 trajectory samples and Gemini 1.5 Pro, Passerine can produce a patch that passes bug tests (i.e., plausible) for 73% of machine-reported and 25.6% of human-reported bugs in our evaluation set. After manual examination, we found that 43% of machine-reported bugs and 17.9% of human-reported bugs have at least one patch that is semantically equivalent to the ground-truth patch. These results establish a baseline on an industrially relevant benchmark, which as we show, contains bugs drawn from a different distribution—in terms of language diversity, size, and spread of changes, etc.—compared to those in the popular SWE-Bench dataset.",
+   "url": "https://doi.org/10.1109/icse-seip66354.2025.00038",
+   "venue": "IEEE/ACM International Conference on Software Engineering: Software Engineering in Practice (ICSE-SEIP)",
+   "citation_count": 57,
+   "publication_date": "2025-04-01",
+   "source": "open_alex",
+   "doi": "10.1109/icse-seip66354.2025.00038",
+   "arxiv_id": null
+  },
+  {
+   "title": "Program Repair Guided by Datalog-Defined Static Analysis",
+   "authors": [
+    "Yu Liu",
+    "Sergey Mechtaev",
+    "Pavle Subotić",
+    "Abhik Roychoudhury"
+   ],
+   "year": 2023,
+   "abstract": "Automated program repair relying on static analysis complements test-driven repair, since it does not require failing tests to repair a bug, and it avoids test-overfitting by considering program properties. Due to the rich variety and complexity of program analyses, existing static program repair techniques are tied to specific analysers, and thus repair only narrow classes of defects. To develop a general-purpose static program repair framework that targets a wide range of properties and programming languages, we propose to integrate program repair with Datalog-based analysis. Datalog solvers are programmable fixed point engines which can be used to encode many program analysis problems in a modular fashion. The program under analysis is encoded as Datalog facts, while the fixed point equations of the program analysis are expressed as recursive Datalog rules. In this context, we view repairing the program as modifying the corresponding Datalog facts. This is accomplished by a novel technique, symbolic execution of Datalog, that evaluates Datalog queries over a symbolic database of facts, instead of a concrete set of facts. The result of symbolic query evaluation allows us to infer what changes to a given set of Datalog facts repair the program so that it meets the desired analysis goals. We developed a symbolic executor for Datalog called Symlog, on top of which we built a repair tool SymlogRepair. We show the versatility of our approach on several analysis problems --- repairing null pointer exceptions in Java programs, repairing data leaks in Python notebooks, and repairing four types of security vulnerabilities in Solidity smart contracts.",
+   "url": "https://doi.org/10.1145/3611643.3616363",
+   "venue": "ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering (ESEC/FSE)",
+   "citation_count": 30,
+   "publication_date": "2023-11-30",
+   "source": "open_alex",
+   "doi": "10.1145/3611643.3616363",
+   "arxiv_id": null
+  },
+  {
+   "title": "Neurosymbolic Repair of Test Flakiness",
+   "authors": [
+    "Yang Chen",
+    "Reyhaneh Jabbarvand"
+   ],
+   "year": 2024,
+   "abstract": "Test flakiness, a non-deterministic behavior of builds irrelevant to code changes, is a major and continuing impediment to deliver- ing reliable software. The very few techniques for the automated repair of test flakiness are specifically crafted to repair either Order- Dependent (OD) or Implementation-Dependent (ID) flakiness. They are also all symbolic approaches, i.e., they leverage program analy- sis to detect and repair known test flakiness patterns and root causes, failing to generalize. To bridge the gap, we propose FlakyDoctor, a neuro-symbolic technique that combines the power of LLMs— generalizability—and program analysis—soundness—to fix different types of test flakiness. Our extensive evaluation using 873 confirmed flaky tests (332 OD and 541 ID) from 243 real-world projects demonstrates the ability of FlakyDoctor in repairing flakiness, achieving 57% (OD) and 59% (ID) success rate. Comparing to three alternative flakiness repair approaches, FlakyDoctor can repair 8% more ID tests than DexFix, 12% more OD flaky tests than ODRepair, and 17% more OD flaky tests than iFixFlakies. Regardless of underlying LLM, the non-LLM components of FlakyDoctor contribute to 12–31 % of the overall performance, i.e., while part of the FlakyDoctor power is from using LLMs, they are not good enough to repair flaky tests in real-world projects alone. What makes the proposed technique superior to related research on test flakiness mitigation specifically and program repair, in general, is repairing 79 previously unfixed flaky tests in real-world projects. We opened pull requests for all cases with corresponding patches; 19 of them were accepted and merged at the time of submission.",
+   "url": "https://doi.org/10.1145/3650212.3680369",
+   "venue": "ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA)",
+   "citation_count": 17,
+   "publication_date": "2024-09-11",
+   "source": "open_alex",
+   "doi": "10.1145/3650212.3680369",
+   "arxiv_id": null
+  },
+  {
+   "title": "Understanding Automated Program Repair Agents through the Lens of Traceability: An Empirical Study",
+   "authors": [
+    "Ira Ceka",
+    "Hailie Mitchell",
+    "Saurabh Pujar",
+    "Luca Buratti",
+    "Shyam Ramji",
+    "Junfeng Yang",
+    "Gail E. Kaiser",
+    "Baishakhi Ray"
+   ],
+   "year": 2026,
+   "abstract": "Automated Program Repair (APR) agents leverage large language models (LLMs) to autonomously diagnose and patch software bugs using planning, reasoning, and tools. Although these agents show strong performance on leaderboards such as SWE-bench, little is understood about how they take actions, where they fail, and how their behavior compares to human developers. In this paper, we present the first systematic analysis of these limitations using 5 state-of-the-art APR agents. We trace the full decision-making pipelines of the 5 APR agents across 500 real-world repair tasks, from issue description to patch validation. Our study reveals that, while agents excel at simple fixes, they struggle with logic-intensive bugs, often generating verbose, overfitted patches that pass existing test suites without solving the root cause. Test generation and regression test selection remain major bottlenecks, as agents fail to reproduce issues or run relevant regression tests. Moreover, many agents operate with primitive tooling (e.g. bash scripts) and do not have access to debuggers or program analysis tools. These findings highlight key limitations of current APR systems and motivate several directions for next-generation APR design, including but not limited to: (1) a shift-left approach emphasizing early, high-quality test generation and validation to reduce spurious fixes and improve semantic correctness; (2) richer, more integrated tool ecosystems; (3) diversified agent architectures that combine complementary strengths; and (4) benchmarks that prioritize semantic repair quality and test-generation fidelity over surface-level success metrics.",
+   "url": "https://doi.org/10.1145/3832285",
+   "venue": "Proceedings of the ACM on software engineering.",
+   "citation_count": 34,
+   "publication_date": "2026-10-01",
+   "source": "open_alex",
+   "doi": "10.1145/3832285",
+   "arxiv_id": null
+  },
+  {
+   "title": "Statfier: Automated Testing of Static Analyzers via Semantic-Preserving Program Transformations",
+   "authors": [
+    "Huaien Zhang",
+    "Yu Pei",
+    "Junjie Chen",
+    "Shin Hwei Tan"
+   ],
+   "year": 2023,
+   "abstract": "Static analyzers reason about the behaviors of programs without executing them and report issues when they violate pre-defined desirable properties. One of the key limitations of static analyzers is their tendency to produce inaccurate and incomplete analysis results, i.e., they often generate too many spurious warnings and miss important issues. To help enhance the reliability of a static analyzer, developers usually manually write tests involving input programs and the corresponding expected analysis results for the analyzers. Meanwhile, a static analyzer often includes example programs in its documentation to demonstrate the desirable properties and/or their violations. Our key insight is that we can reuse programs extracted either from the official test suite or documentation and apply semantic-preserving transformations to them to generate variants. We studied the quality of input programs from these two sources and found that most rules in static analyzers are covered by at least one input program, implying the potential of using these programs as the basis for test generation. We present Statfier, a heuristic-based automated testing approach for static analyzers that generates program variants via semantic-preserving transformations and detects inconsistencies between the original program and variants (indicate inaccurate analysis results in the static analyzer). To select variants that are more likely to reveal new bugs, Statfier uses two key heuristics: (1) analysis report guided location selection that uses program locations in the reports produced by static analyzers to perform transformations and (2) structure diversity driven variant selection that chooses variants with different program contexts and diverse types of transformations. Our experiments with five popular static analyzers show that Statfier can find 79 bugs in these analyzers, of which 46 have been confirmed.",
+   "url": "https://doi.org/10.1145/3611643.3616272",
+   "venue": "ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering (ESEC/FSE)",
+   "citation_count": 43,
+   "publication_date": "2023-11-30",
+   "source": "open_alex",
+   "doi": "10.1145/3611643.3616272",
+   "arxiv_id": null
+  },
+  {
+   "title": "Reliable Fix Patterns Inferred from Static Checkers for Automated Program Repair",
+   "authors": [
+    "Kui Liu",
+    "Jingtang Zhang",
+    "Li Li",
+    "Anil Koyuncu",
+    "Dongsun Kim",
+    "Chunpeng Ge",
+    "Zhe Liu",
+    "Jacques Klein",
+    "Tegawendé François Bissyandé"
+   ],
+   "year": 2023,
+   "abstract": "Fix pattern-based patch generation is a promising direction in automated program repair (APR). Notably, it has been demonstrated to produce more acceptable and correct patches than the patches obtained with mutation operators through genetic programming. The performance of pattern-based APR systems, however, depends on the fix ingredients mined from fix changes in development histories. Unfortunately, collecting a reliable set of bug fixes in repositories can be challenging. In this article, we propose investigating the possibility in an APR scenario of leveraging fix patterns inferred from code changes that address violations detected by static analysis tools. To that end, we build a fix pattern-based APR tool, Avatar , which exploits fix patterns of static analysis violations as ingredients for the patch generation of repairing semantic bugs. Evaluated on four benchmarks (i.e., Defects4J, Bugs.jar, BEARS, and QuixBugs), Avatar presents the potential feasibility of fixing semantic bugs with the fix patterns inferred from the patches for fixing static analysis violations and can correctly fix 26 semantic bugs when Avatar is implemented with the normal program repair pipeline. We also find that Avatar achieves performance metrics that are comparable to that of the closely related approaches in the literature. Compared with CoCoNut, Avatar can fix 18 new bugs in Defects4J and 3 new bugs in QuixBugs. When compared with HDRepair, JAID, and SketchFix, Avatar can newly fix 14 Defects4J bugs. In terms of the number of correctly fixed bugs, Avatar is also comparable to the program repair tools with the normal fault localization setting and presents better performance than most program repair tools. These results imply that Avatar is complementary to current program repair approaches. We further uncover that Avatar can present different bug-fixing performances when it is configured with different fault localization tools, and the stack trace information from the failed executions of test cases can be exploited to improve the bug-fixing performance of Avatar by fixing more bugs with fewer generated patch candidates. Overall, our study highlights the relevance of static bug-finding tools as indirect contributors of fix ingredients for addressing code defects identified with functional test cases (i.e., dynamic information).",
+   "url": "https://doi.org/10.1145/3579637",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 19,
+   "publication_date": "2023-05-26",
+   "source": "open_alex",
+   "doi": "10.1145/3579637",
+   "arxiv_id": null
+  },
+  {
+   "title": "AdverIntent-Agent: Adversarial Reasoning for Repair Based on Inferred Program Intent",
+   "authors": [
+    "He Ye",
+    "Aidan Z. H. Yang",
+    "Chang Hu",
+    "Yanlin Wang",
+    "Tao Zhang",
+    "Claire Le Goues"
+   ],
+   "year": 2025,
+   "abstract": "Automated program repair (APR) has shown promising results, particularly with the use of neural networks. Currently, most APR tools focus on code transformations specified by test suites, rather than reasoning about the program’s intent and the high-level bug specification. Without a proper understanding of program intent, these tools tend to generate patches that overfit incomplete test suites and fail to reflect the developer’s intentions. However, reasoning about program intent is challenging. In our work, we propose an approach called AdverIntent-Agent based on critique and adversarial reasoning. Our approach is novel to shift the focus from generating multiple APR patches to inferring multiple potential program intents. Ideally, we aim to infer intents that are, to some extent, adversarial to each other, maximizing the probability that at least one aligns closely with the developer’s original intent. AdverIntent-Agent is a multi-agent approach consisting of three agents: a reasoning agent, a test agent, and a repair agent. First, the reasoning agent generates adversarial program intents along with the corresponding faulty statements. Next, the test agent produces adversarial test cases that align with each inferred intent, constructing oracles that use the same inputs but have different expected outputs. Finally, the repair agent uses dynamic and precise LLM prompts to generate patches that satisfy both the inferred program intent and the generated tests. AdverIntent-Agent was evaluated on two benchmarks: Defects4J 2.0 and HumanEval-Java. AdverIntent-Agent correctly repaired 77 and 105 bugs in both benchmarks, respectively. Our work helps reduce the effort required to review patches by enabling developers to assess program intent in natural language, rather than reviewing code patches.",
+   "url": "https://doi.org/10.1145/3728939",
+   "venue": "Proceedings of the ACM on software engineering.",
+   "citation_count": 32,
+   "publication_date": "2025-06-22",
+   "source": "open_alex",
+   "doi": "10.1145/3728939",
+   "arxiv_id": null
+  },
+  {
+   "title": "Fix the Tests: Augmenting LLMs to Repair Test Cases with Static Collector and Neural Reranker",
+   "authors": [
+    "Jun Liu",
+    "Jiwei Yan",
+    "Yuanyuan Xie",
+    "Jun Yan",
+    "Jian Zhang"
+   ],
+   "year": 2024,
+   "abstract": "During software evolution, it is advocated that test code should co-evolve with production code. In real development scenarios, test updating may lag behind production code changing, which may cause compilation failure or bring other troubles. Existing techniques based on pre-trained language models can be directly adopted to repair obsolete tests caused by such unsynchronized code changes, especially syntactic-related ones. However, the lack of task-oriented contextual information affects the repair accuracy on large-scale projects. Starting from an obsolete test, the key challenging task is precisely identifying and constructing Test-Repair-Oriented Contexts (TROCtxs) from the whole repository within a limited token size.In this paper, we propose Synter (SYNtactic-breaking- changes-induced TEst Repair), a novel approach based on LLMs to automatically repair obsolete test cases via precise and concise TROCtxs construction. Inspired by developers’ programming practices, we design three types of TROCtx: class context, usage context, and environment context. Given an obsolete test case to repair, Synter firstly collects the related code information for each type of TROCtx through static analysis techniques automatically. Then, it generates reranking queries to identify the most relevant TROCtxs, which will be taken as the repair-required key contexts and be input to the large language model for the final test repair.To evaluate the effectiveness of Synter, we construct a benchmark dataset that contains a set of obsolete tests caused by syntactic breaking changes. The experimental results show that Synter outperforms baseline approaches both on textual- and intent-matching metrics. With the augmentation of constructed TROCtxs, hallucinations are reduced by 57.1%.",
+   "url": "https://doi.org/10.1109/issre62328.2024.00043",
+   "venue": "Proceedings/Proceedings - International Symposium on Software Reliability Engineering",
+   "citation_count": 29,
+   "publication_date": "2024-10-28",
+   "source": "open_alex",
+   "doi": "10.1109/issre62328.2024.00043",
+   "arxiv_id": null
+  },
+  {
+   "title": "Do LLM-Based Agentic Program Repair Systems Really Produce Semantically Correct Fixes? A Systematic Literature Review",
+   "authors": [
+    "Nourchene Bargaoui",
+    "Rabia Yaşar",
+    "Jacob Turner",
+    "Bruno Claudino Matias",
+    "Victória Oliveira Gomes",
+    "Valentina Lenarduzzi",
+    "Davide Taibi",
+    "Kostadin Damevski",
+    "Rodrigo Oliveira Spinola"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.2139/ssrn.7512653",
+   "venue": "SSRN Electronic Journal",
+   "citation_count": 0,
+   "publication_date": "2026-01-01",
+   "source": "open_alex",
+   "doi": "10.2139/ssrn.7512653",
+   "arxiv_id": null
+  },
+  {
+   "title": "Artifact for \"Scalable Program Repair guided by Static Analysis\"",
+   "authors": [
+    "Anonymous"
+   ],
+   "year": 2023,
+   "abstract": "Artifact for \"Scalable Program Repair guided by Static Analysis\"",
+   "url": "https://doi.org/10.5281/zenodo.8387191",
+   "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+   "citation_count": 0,
+   "publication_date": "2023-09-28",
+   "source": "open_alex",
+   "doi": "10.5281/zenodo.8387191",
+   "arxiv_id": null
+  },
+  {
+   "title": "Static Analysis-Driven Automated Program Repair: Unpacking Techniques, Evaluation, and Research Gaps (Supplementary Materials)",
+   "authors": [
+    "Sumudu Liyanage",
+    "Sherlock A. Licorish",
+    "Markus Wagner",
+    "Stephen G. MacDonell"
+   ],
+   "year": 2026,
+   "abstract": "This package contains the supplementary materials for the systematic mapping study on static analysis–driven automated program repair.",
+   "url": "https://doi.org/10.5281/zenodo.19102765",
+   "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+   "citation_count": 1,
+   "publication_date": "2026-03-19",
+   "source": "open_alex",
+   "doi": "10.5281/zenodo.19102765",
+   "arxiv_id": null
+  },
+  {
+   "title": "AgentRx: Diagnosing AI Agent Failures from Execution Trajectories",
+   "authors": [
+    "Shraddha Barke",
+    "Arnav Goyal",
+    "Alind Khare",
+    "Avaljot Singh",
+    "Suman Nath",
+    "Chetan Bansal"
+   ],
+   "year": 2026,
+   "abstract": "AI agents often fail in ways that are difficult to localize because executions are probabilistic, long-horizon, multi-agent, and mediated by noisy tool outputs.We address this gap by manually annotating failed agent runs and release a novel benchmark of 170 trajectories across 11 diverse task settings, including structured API workflows, incident management, and openended web/file tasks.Each trajectory is annotated with a critical failure step and a category from a grounded-theory derived, cross-domain failure taxonomy.To mitigate the human cost of failure attribution, we present AGENTRX, an automated domain-agnostic diagnostic framework that pinpoints the critical failure step in a failed agent trajectory.It synthesizes constraints, evaluates them step-by-step, and produces an auditable validation log of constraint violations with associated evidence; an LLMbased judge uses this log to localize the critical step and category.AGENTRX improves step localization by 75% on average over prior work, while providing failure category attribution.",
+   "url": "https://doi.org/10.18653/2026.findings-emnlp.598",
+   "venue": "Findings of the Association for Computational Linguistics: EMNLP (Findings of EMNLP)",
+   "citation_count": 108,
+   "publication_date": "2026-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/2026.findings-emnlp.598",
+   "arxiv_id": null
+  },
+  {
+   "title": "From Failed Trajectories to Reliable LLM Agents: Diagnosing and Repairing Harness Flaws",
+   "authors": [
+    "Mengzhuo Chen",
+    "Junjie Wang",
+    "Zhe Liu",
+    "Yawen Wang",
+    "Haiming Zheng",
+    "Qing Wang"
+   ],
+   "year": 2026,
+   "abstract": "LLM agents increasingly rely on agent harness: the runtime infrastructure around the base model that defines execution environments, tool interfaces, context, lifecycle orchestration, observability, verification, and governance. Existing self-improving agents and automatic harness evolution methods mainly improve agents through runtime supervision, prompt optimization, workflow search, or harness modification based on final outcomes. However, they often fail to diagnose where the responsible evidence lies in failed trajectories and which harness implementation mechanism causes the unreliable behavior, resulting in broad, indirect, or poorly scoped changes. This paper proposes HarnessFix, a trace-grounded and diagnosis-driven framework for repairing agent harnesses. HarnessFix compiles raw execution traces and harness artifacts into a Harness-aware Trace Intermediate Representation (HTIR), which normalizes fragmented trajectory evidence, captures step-level data-flow and control-flow relations, and aligns runtime steps with the harness artifacts that shape their behavior. It then attributes failures to responsible steps and harness artifacts, and consolidates recurring diagnoses into repair-oriented flaw records. Finally, HarnessFix maps these records to scoped repair operators, generates patches under flaw-specific repair specifications, and accepts them through regression-aware validation. We evaluate HarnessFix on four popular benchmarks, and results show that it improves the performance over the initial harnesses by 6.3% to 18.4%, significantly outperforming human-designed and self-evolution baselines. HarnessFix highlights the value of treating failed trajectories not only as feedback signals, but also as structured evidence for diagnosing and repairing the harness mechanisms behind agent failures.",
+   "url": "https://doi.org/10.48550/arxiv.2606.06324",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 45,
+   "publication_date": "2026-06-04",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2606.06324",
+   "arxiv_id": null
+  },
+  {
+   "title": "Evaluating Agent-Based Program Repair at Google",
+   "authors": [
+    "Pat Rondon",
+    "Renyao Wei",
+    "José Cambronero",
+    "Jürgen Cito",
+    "Aaron Sun",
+    "Siddhant Sanyam",
+    "Michele Tufano",
+    "Satish Chandra"
+   ],
+   "year": 2025,
+   "abstract": "Agent-based program repair offers to automatically resolve complex bugs end-to-end by combining the planning, tool use, and code generation abilities of modern LLMs. Recent work has explored the use of agent-based repair approaches on the popular open-source SWE-Bench [1], a collection of bugs from highly-rated GitHub Python projects. In addition, various agentic approaches such as SWE-Agent [2] have been proposed to solve bugs in this benchmark. This paper explores the viability of using an agentic approach to address bugs in an enterprise context. To investigate this, we curate an evaluation set of 178 bugs drawn from Google's issue tracking system. This dataset spans both human-reported (78) and machine-reported bugs (100). To establish a repair performance baseline on this benchmark, we implement Passerine, an agent similar in spirit to SWE-Agent that can work within Google's development environment. We show that with 20 trajectory samples and Gemini 1.5 Pro, Passerine can produce a patch that passes bug tests (i.e., plausible) for 73% of machine-reported and 25.6% of human-reported bugs in our evaluation set. After manual examination, we found that 43% of machine-reported bugs and 17.9% of human-reported bugs have at least one patch that is semantically equivalent to the ground-truth patch. These results establish a baseline on an industrially relevant benchmark, which as we show, contains bugs drawn from a different distribution—in terms of language diversity, size, and spread of changes, etc.—compared to those in the popular SWE-Bench dataset.",
+   "url": "https://doi.org/10.1109/icse-seip66354.2025.00038",
+   "venue": "IEEE/ACM International Conference on Software Engineering: Software Engineering in Practice (ICSE-SEIP)",
+   "citation_count": 57,
+   "publication_date": "2025-04-01",
+   "source": "open_alex",
+   "doi": "10.1109/icse-seip66354.2025.00038",
+   "arxiv_id": null
+  },
+  {
+   "title": "Research Materials for \"From Automated Program Repair to Automated Agent Repair: Why Failed Trajectories Matter\"",
+   "authors": [
+    "Xiangxin Zhao"
+   ],
+   "year": 2026,
+   "abstract": "This record provides supporting research data for the ASE 2026 Student Research Competition paper, “From Automated Program Repair to Automated Agent Repair: Why Failed Trajectories Matter,” by Xiangxin Zhao (University College London). The study presents an execution-grounded audit of failed coding-agent trajectories on Terminal-Bench. It examines retained task progress, recoverable execution state, verified environment knowledge, and agents’ ability to identify the correct fix, providing empirical motivation for Trajectory-Centric Automated Agent Repair (TC-AAR).",
+   "url": "https://doi.org/10.5281/zenodo.22831876",
+   "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+   "citation_count": 0,
+   "publication_date": "2026-09-18",
+   "source": "open_alex",
+   "doi": "10.5281/zenodo.22831876",
+   "arxiv_id": null
+  },
+  {
+   "title": "Understanding Code Agent Behaviour: An Empirical Study of Success and Failure Trajectories",
+   "authors": [
+    "Oorja Majgaonkar",
+    "Zhiwei Fei",
+    "Xiang Li",
+    "Federica Sarro",
+    "He Ye"
+   ],
+   "year": 2025,
+   "abstract": "The increasing deployment of Large Language Model (LLM) agents for complex software engineering tasks has created a need to understand their problem-solving behaviours beyond simple success metrics. While these agents demonstrate impressive capabilities in automated issue resolution, their decision-making processes remain largely opaque. This paper presents an empirical study of agent trajectories, namely the execution traces capturing the steps agents take when attempting to resolve software issues. We analyse trajectories from three state-of-the-art code agents (OpenHands, SWE-agent, and Prometheus) on the SWE-Bench benchmark, examining both successful and failed attempts. Our investigation reveals several key insights into agent behaviour. First, we identify how distinct problem-solving strategies, such as defensive programming and context gathering, enable success in different scenarios. Second, we find that failed trajectories are consistently longer and exhibit higher variance than successful ones, with failure patterns differing significantly between agents. Third, our fault localisation analysis shows that while most trajectories correctly identify problematic files (72-81\\% even in failures), success depends more on achieving approximate rather than exact code modifications. These and other findings unveiled by our study, provide a foundation for understanding agent behaviour through trajectory analysis, contributing to the development of more robust and interpretable autonomous software engineering systems.",
+   "url": "https://doi.org/10.48550/arxiv.2511.00197",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 47,
+   "publication_date": "2025-10-31",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2511.00197",
+   "arxiv_id": null
+  },
+  {
+   "title": "Reference",
+   "authors": [
+    "Anonymous"
+   ],
+   "year": 2026,
+   "abstract": "A new benchmark for failure diagnosis for agentic systems in software maintenance and a new method for automated failure localization. 1. The workflow image is in attached files: TrajAudit consists of one investigator agent supported by two modules. The project structure follows this modular design. 2. The project structure is as follows:TrajAudit |── RootSE | ├── auto-code-rover_gpt-4-0125 │ ├── openhands_qwen3-coder-480B-A35B-instruct │ ├── swe-agent_claude45 │ ├── swe-agent_gemini2 │ └── swe-agent_gpt5 |── baseline │ ├── all_at_once.py | ├── binary_search.py │ └── step_by_step.py |── TrajAudit │ ├── fault_localization.py │ ├── fault_localization_claude.py # Claude-specific variant with strict JSON output enforcement │ └── template.yaml |── config.py |── eval.py |── utils.py |── requirements.txt |── evaluate |── output # Evaluation outputs, including TrajAudit trajectories and failure diagnosis results |── resources # Images used in README └── README.md 3. Quick Start a. Environment Setup conda create -n trajaudit python=3.12.7conda activate trajaudit pip install -r requirements.txt b. Add openai API key and base url Add your own openai key, base url and model specification to './config.py' c. Run with specified method ./evaluate agent_locate./evaluate all_at_once./evaluate step_by_step./evaluate binary_search",
+   "url": "https://doi.org/10.5281/zenodo.19230089",
+   "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+   "citation_count": 1,
+   "publication_date": "2026-03-26",
+   "source": "open_alex",
+   "doi": "10.5281/zenodo.19230089",
+   "arxiv_id": null
+  },
+  {
+   "title": "AgentForesight: Online Auditing for Early Failure Prediction in Multi-Agent Systems",
+   "authors": [
+    "Boxuan Zhang",
+    "Jianing Zhu",
+    "Zeru Shi",
+    "Dongfang Liu",
+    "Ruixiang Tang"
+   ],
+   "year": 2026,
+   "abstract": "LLM-based multi-agent systems are increasingly deployed on long-horizon tasks, but a single decisive error is often accepted by downstream agents and cascades into trajectory-level failure. Existing work frames this as \\emph{post-hoc failure attribution}, diagnosing the responsible agent and step after the trajectory has ended. However, this paradigm forfeits any opportunity to intervene while trajectory is still unfolding. In this work, we introduce AgentForesight, a framework that reframes this problem as online auditing: at each step of an unfolding trajectory, an auditor observes only the current prefix and must either continue the run or alarm at the earliest decisive error, without access to future steps. To this end, we curate AFTraj-2K, a corpus of agentic trajectories across Coding, Math, and Agentic domains, in which safe trajectories are retained under a strict curation pipeline and unsafe trajectories are annotated at the step of their decisive error via consensus among multiple LLM judges. Built on that, we develop AgentForesight-7B, a compact online auditor trained with a coarse-to-fine reinforcement learning recipe that first equips it with a risk-anticipation prior at the failure boundary on adjacent safe/unsafe prefix pairs, then sharpens this prior into precise step-level localization under a three-axis reward jointly targeting the what, where, and who of an audit verdict. Across AFTraj-2K and an external Who\\&When benchmark, AgentForesight-7B outperforms leading proprietary models, including GPT-4.1 and DeepSeek-V4-Pro, achieving up to +19.9% performance gain and 3$\\times$ lower step localization error, opening the loop from post-hoc failures detection to enabling deployment-time intervention. Project page: https://zbox1005.github.io/agent-foresight/",
+   "url": "https://doi.org/10.48550/arxiv.2605.08715",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 30,
+   "publication_date": "2026-05-09",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2605.08715",
+   "arxiv_id": null
+  },
+  {
+   "title": "From Trace to Fix: Residual Task State in Long-Horizon Agents",
+   "authors": [
+    "Zile Huang",
+    "Ser-nam Lim"
+   ],
+   "year": 2026,
+   "abstract": "Recovering from failures in long-horizon, stateful language agents is challenging because the action introducing a defect, the symptom exposing it, and the persistent state requiring repair frequently diverge. Existing methods largely focus on retrospective failure attribution, leaving sequential diagnosis and state repair poorly integrated under constrained budgets. We introduce TRACE-FIX, a unified recovery framework centered on versioned residual task state. Trace transforms execution logs into a structured dependency-linked ledger, prioritizing unresolved task requirements rather than salient surface errors. Fix formulates recovery as budgeted planning over admissible actions, incorporating outcome forecasting and explicit repair-reserve constraints to prevent premature budget exhaustion. To rigorously decouple localization accuracy from downstream repair capability, we present LongH-Debug, evaluating root-cause attribution, verified-fault recovery, and end-to-end closed-loop execution independently. Our empirical analysis demonstrates that structured residual tracking substantially improves causal localization over raw-trace baselines, while budget-aware sequential planning converts verified fault signals into more reliable task recovery without destructive trial-and-error. Code is available at https://github.com/toffeecat/tracedp.",
+   "url": "https://doi.org/10.48550/arxiv.2610.25776",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 0,
+   "publication_date": "2026-10-19",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2610.25776",
+   "arxiv_id": null
+  },
+  {
+   "title": "From Credit Assignment to Repair: A Leakage-Controlled Diagnostic Study of Tool-Using Agents",
+   "authors": [
+    "Shaobo Qiao"
+   ],
+   "year": 2026,
+   "abstract": "End-of-trajectory rewards do not identify the decision associated with a tool-agent failure.We treat step-level credit assignment as failure localization and test whether it supports selective repair.Silver labels come only from completed training trajectories.Prefix-only classifiers use task-grouped model selection and remain frozen during evaluation.On the retail domain of τ 2 -bench, the selected classifier reaches 46.4% out-of-fold F1 and 61.1% F1 on 60 held-out trajectories comprising 333 scored decisions.The frozen gate selects 101 decisions, but the verifier changes actions in only seven trajectories.Their binary rewards match task-matched baselines, although independent rollouts prevent causal attribution.Airline and telecom produce no changed trajectory, so their differences estimate rollout noise rather than method effects.Every task-clustered reward interval includes zero.An exact telecom replay reproduces 60 baseline trajectories but triggers no intervention, validating replay fidelity rather than repair.The intervention funnel diagnoses where localization, verification, and treatment fail, but seven treated trajectories are insufficient to establish a general localization-repair gap.",
+   "url": "https://doi.org/10.18653/2026.realm-1.15",
+   "venue": "Workshop for Research on Agent Language Models (REALM)",
+   "citation_count": 0,
+   "publication_date": "2026-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/2026.realm-1.15",
+   "arxiv_id": null
+  },
+  {
+   "title": "TrajAudit: Automated Failure Diagnosis for Agentic Coding Systems",
+   "authors": [
+    "Minxing Wang",
+    "Xiaofei Xie",
+    "Yintong Huo"
+   ],
+   "year": 2026,
+   "abstract": "Agentic systems have been widely studied to automate coding tasks such as bug fixing and feature implementation. As these systems increasingly operate on complex codebases, understanding where and why they fail becomes essential for iterative refinement and operational reliability. Existing automated failure diagnosis approaches leverage \\textit{task execution trajectories}, yet they struggle with trajectories produced by repository-level coding agents due to two key properties. First, these trajectories are often long, spanning many execution steps, making it difficult for LLMs to track the causal chain of failure over the execution history. Second, these trajectories are laden with noise, containing substantial low-signal observations such as redundant program structures and verbose code context, which can interfere with LLM reasoning. To address these challenges, we propose \\textit{TrajAudit}, an automated failure diagnosis framework specifically for trajectories produced by repository-level coding agents. TrajAudit employs an investigator agent supported by two modules: one reduces failure-irrelevant noisy context through semantic saliency folding, and the other derives preliminary diagnostic guidance from test failure reports as prior knowledge to help LLMs focus on likely failure regions. The investigator agent can further invoke tools to inspect folded content on demand, enabling a focused investigation without losing access to the full trajectory context. We also introduce \\textit{RootSE}, a benchmark of 102 real-world instances from repository-level coding tasks, each annotated with the earliest decisive error step and a justification. Experiments on RootSE show that TrajAudit outperforms the strongest baselines by 10.8\\% and 21.6\\% in exact failure localization accuracy in the with- and without-reference settings, respectively, demonstrating its effectiveness.",
+   "url": "https://doi.org/10.48550/arxiv.2605.26563",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 17,
+   "publication_date": "2026-05-26",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2605.26563",
+   "arxiv_id": null
+  },
+  {
+   "title": "Model or Harness? An Interaction-Centric Taxonomy for Localizing Agent Failures",
+   "authors": [
+    "Harsh Raj",
+    "Vipul Gupta",
+    "Anas Mahmoud",
+    "Razvan-Gabriel Dumitru",
+    "Darvin Yi",
+    "Aakash Sabharwal",
+    "Yunzhong He"
+   ],
+   "year": 2026,
+   "abstract": "Existing evaluations often reduce agent failures to system-level outcomes, obscuring where the fault originated and which intervention would improve the agent system. This creates a repair-assignment problem: the same visible failure may call for model post-training, harness engineering, environment redesign, or benchmark repair depending on its source. Because agent behavior emerges from interactions among models, harnesses, users, tools, memory, and environments, outcome-level labels are often insufficient for improvement. Most failure taxonomies do little to resolve this problem because they are benchmark-specific and lack a shared structure. We introduce an interaction-centric taxonomy that localizes failures to the interactions in which they originate and identifies the responsible component. It organizes 41 failure modes by assigning each to an edge between two components and a fault side indicating where the repair belongs. This makes the taxonomy actionable: model-side failures identify targets for post-training, harness-side failures point to scaffolding and tool-integration fixes, and environment or grader failures reveal evaluation conditions requiring redesign. The schema applies across agent architectures, from coding assistants to long-horizon personal assistants and multi-agent systems. We ground the taxonomy in worked examples from public benchmarks, model system cards, published reports, and logged agent trajectories, and evaluate its reproducibility using independent reasoning agents as judges. Across four frontier models, the strongest judge reaches Cohen's $κ=0.76$ against human category labels, suggesting that the categories capture shared structure rather than annotator-specific preferences.",
+   "url": "https://doi.org/10.48550/arxiv.2607.28802",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 13,
+   "publication_date": "2026-07-30",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2607.28802",
+   "arxiv_id": null
+  },
+  {
+   "title": "DAAF: From Failure Localization to Editable System Assets in LLM Agents",
+   "authors": [
+    "Xiaoyang Yuan",
+    "Qi Liu",
+    "Yubin Ruan",
+    "Xinyi Mou",
+    "Zhuomeng Zhang",
+    "Wenjin Wang",
+    "Hanying Jiao",
+    "Di Wu",
+    "Mingye Xu",
+    "Yi Bin",
+    "Ke Feng",
+    "Zixun Sun"
+   ],
+   "year": 2026,
+   "abstract": "Deployed LLM agents increasingly rely on persistent, versioned system assets such as routing rules, knowledge segments, prompt instructions, and reusable skills. Failure-localization methods can identify where an error manifests in an agent or execution trace, but repair requires a different decision: which editable system asset should be changed, and is that change expected to improve the task outcome? We study this gap through component-attribute failure attribution, where diagnosis targets versioned, addressable items rather than execution locations. We propose the Detection-Aware Attribution Framework (DAAF), which learns the effects of valid attribute replacements and amortizes this intervention evidence into deployment-time diagnosis. DAAF combines sparse and noisy failure signals to decide whether intervention is warranted, learns component-type-conditioned replacement effects from controlled replays evaluated by executable task outcomes, and shares supervision across requests with compatible intervention responses. At diagnosis time, DAAF uses only the observed execution, registered candidates, and available failure signals; it requires neither counterfactual replay nor task reward and returns no_change, a repair target, or an unresolved decision when evidence is insufficient. On held-out tau^2-bench Telecom tasks, DAAF achieves 80.72% attribute Hit@1, recovers 62.65% of failed executions while limiting clean-task regression to 3.23%, and reaches 71.93% overall task success. These results show that intervention-grounded attribute attribution can connect failure localization to executable system repair.",
+   "url": "https://doi.org/10.48550/arxiv.2609.32498",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 2,
+   "publication_date": "2026-09-26",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2609.32498",
+   "arxiv_id": null
+  }
+ ],
+ "arxiv": [
+  {
+   "title": "ASAP-Repair: API-Specific Automated Program Repair Based on API Usage Graphs",
+   "authors": [
+    "Sebastian Nielebock",
+    "Paul Blockhaus",
+    "Jacob Krüger",
+    "Frank Ortmeier"
+   ],
+   "year": 2024,
+   "abstract": "Modern software development relies on the reuse of code via Application Programming Interfaces (APIs). Such reuse relieves developers from learning and developing established algorithms and data structures anew, enabling them to focus on their problem at hand. However, there is also the risk of misusing an API due to a lack of understanding or proper documentation. While many techniques target API misuse detection, only limited efforts have been put into automatically repairing API misuses. In this paper, we present our advances on our technique API-Specific Automated Program Repair (ASAP-Repair). ASAP-Repair is intended to fix API misuses based on API Usage Graphs (AUGs) by leveraging API usage templates of state-of-the-art API misuse detectors. We demonstrate that ASAP-Repair is in principle applicable on an established API misuse dataset. Moreover, we discuss next steps and challenges to evolve ASAP-Repair towards a full-fledged Automatic Program Repair (APR) technique.",
+   "url": "http://arxiv.org/abs/2402.07542v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-02-12",
+   "source": "arxiv",
+   "doi": "10.1145/3643788.3648011",
+   "arxiv_id": "2402.07542"
+  },
+  {
+   "title": "Repair Ingredients Are All You Need: Improving Large Language Model-Based Program Repair via Repair Ingredients Search",
+   "authors": [
+    "Jiayi Zhang",
+    "Kai Huang",
+    "Jian Zhang",
+    "Yang Liu",
+    "Chunyang Chen"
+   ],
+   "year": 2025,
+   "abstract": "Automated Program Repair (APR) techniques aim to automatically fix buggy programs. Among these, Large Language Model-based (LLM-based) approaches have shown great promise. Recent advances demonstrate that directly leveraging LLMs can achieve leading results. However, these techniques remain suboptimal in generating contextually relevant and accurate patches, as they often overlook repair ingredients crucial for practical program repair. In this paper, we propose ReinFix, a novel framework that enables LLMs to autonomously search for repair ingredients throughout both the reasoning and solution phases of bug fixing. In the reasoning phase, ReinFix integrates static analysis tools to retrieve internal ingredients, such as variable definitions, to assist the LLM in root cause analysis when it encounters difficulty understanding the context. During the solution phase, when the LLM lacks experience in fixing specific bugs, ReinFix searches for external ingredients from historical bug fixes with similar bug patterns, leveraging both the buggy code and its root cause to guide the LLM in identifying appropriate repair actions, thereby increasing the likelihood of generating correct patches. Evaluations on two popular benchmarks (Defects4J V1.2 and V2.0) demonstrate the effectiveness of our approach over SOTA baselines. Notably, ReinFix fixes 146 bugs, which is 32 more than the baselines on Defects4J V1.2. On Defects4J V2.0, ReinFix fixes 38 more bugs than the SOTA. Importantly, when evaluating on the recent benchmarks that are free of data leakage risk, ReinFix also maintains the best performance.",
+   "url": "http://arxiv.org/abs/2506.23100v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-06-29",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2506.23100"
+  },
+  {
+   "title": "Patching the Protocol: A Taxonomy of Pre-Registration Repairs in LLM-Proposer Experiments",
+   "authors": [
+    "Peter Chen",
+    "Ni Zhang",
+    "Siyuan Zhang"
+   ],
+   "year": 2026,
+   "abstract": "Pre-registration is increasingly proposed as a trust mechanism for machine-learning research involving LLM-generated content, but its canonical form assumes a frozen protocol can be executed unchanged. Software-intensive studies violate this assumption: the protocol is partly implemented, and implementations carry defects. We report a three-case study of protocol repairs (\"patches\") from a program where an LLM proposes executable rules that a programmatic verifier gates, across production scheduling, incentive design, and task assignment. Each protocol required exactly one defect-repair patch: three events in total. None modified a numbered judgment criterion, its threshold, or the scoring rule, and none altered already collected data; two changed pre-registered design parameters before any data were collected, each with a recorded rationale. We propose a two-axis taxonomy of patches (defect class: environmental / feasibility / correctness, x timing: pre-data / post-data), introduce a verifiable non-impact claim for post-data repairs, and distill a nine-item checklist; all nine items were exercised by at least one patch event -- an observation of use, not a validation of sufficiency. The credibility of verifier-bound, LLM-proposer studies depends less on whether patches occur than on whether they are auditable.",
+   "url": "http://arxiv.org/abs/2611.04338v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-11-03",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2611.04338"
+  },
+  {
+   "title": "A Comprehensive Survey of AI-Driven Advancements and Techniques in Automated Program Repair and Code Generation",
+   "authors": [
+    "Avinash Anand",
+    "Akshit Gupta",
+    "Nishchay Yadav",
+    "Shaurya Bajaj"
+   ],
+   "year": 2024,
+   "abstract": "Bug fixing and code generation have been core research topics in software development for many years. The recent explosive growth in Large Language Models has completely transformed these spaces, putting in reach incredibly powerful tools for both. In this survey, 27 recent papers have been reviewed and split into two groups: one dedicated to Automated Program Repair (APR) and LLM integration and the other to code generation using LLMs. The first group consists of new methods for bug detection and repair, which include locating semantic errors, security vulnerabilities, and runtime failure bugs. The place of LLMs in reducing manual debugging efforts is emphasized in this work by APR toward context-aware fixes, with innovations that boost accuracy and efficiency in automatic debugging. The second group dwells on code generation, providing an overview of both general-purpose LLMs fine-tuned for programming and task-specific models. It also presents methods to improve code generation, such as identifier-aware training, fine-tuning at the instruction level, and incorporating semantic code structures. This survey work contrasts the methodologies in APR and code generation to identify trends such as using LLMs, feedback loops to enable iterative code improvement and open-source models. It also discusses the challenges of achieving functional correctness and security and outlines future directions for research in LLM-based software development.",
+   "url": "http://arxiv.org/abs/2411.07586v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-11-12",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2411.07586"
+  },
+  {
+   "title": "Exchange, obligation, accountability: Moral orders of technology repair in Kampala, Uganda",
+   "authors": [
+    "Daniel Mwesigwa",
+    "Steven J. Jackson"
+   ],
+   "year": 2026,
+   "abstract": "This chapter develops the concept of moral orders of repair, defined as the specific norms, rules, values, and expectations that structure and support joint work and exchange in repair worlds and other spheres of collaborative practice. Drawing on ethnographic fieldwork in mobile phone and computing repair markets in Kampala, Uganda, we identify three key dimensions of moral orders: fair exchange, collaboration across hierarchy, and relational accountability. We show how moral orders provide a detailed specification of informal rules gestured as implicit in moral economies, and how these rules inform the practical and ethical work of repair.",
+   "url": "http://arxiv.org/abs/2604.10279v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-04-11",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2604.10279"
+  },
+  {
+   "title": "Guarded Repair for Harm-Aware Post-hoc Replacement of LLM Mathematical Reasoning",
+   "authors": [
+    "Haizhou Xia"
+   ],
+   "year": 2026,
+   "abstract": "Post-hoc repair of LLM mathematical reasoning introduces an asymmetric risk: fixing an incorrect reasoning trace is useful, but replacing a trace that was already correct can be harmful. We study this problem under a selective replacement setting, where a system must decide whether a repaired candidate is safer than preserving the original cached trace. We present GuardedRepair, a guarded best-of-N repair framework that diagnoses cached reasoning traces, selectively triggers repair, and accepts answer-changing candidates only when deterministic verification guards support replacement. The framework combines lightweight symbolic checks, surface semantic-risk diagnostics, bounded candidate generation, and conservative acceptance policies. On the full GSM8K test set, where the initial reasoner already achieves 95.60% accuracy, GuardedRepair improves final accuracy to 96.89%, fixing 17 of 58 remaining errors without measured broken-correct cases in the main run. On a weak-reasoner ASDiv setting, accuracy improves from 78.40% to 87.60%. Direct regeneration baselines show that this gain is not explained by stronger-model re-solving alone: re-solving all GSM8K examples lowers accuracy to 93.03% and breaks 47 initially correct answers. Additional analyses show that guarded repair substantially improves the fixed/broken tradeoff, while also revealing that replacement risk is reduced rather than eliminated. These results support viewing post-hoc repair as harm-aware selective replacement rather than unconstrained re-solving.",
+   "url": "http://arxiv.org/abs/2605.24613v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-05-23",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2605.24613"
+  },
+  {
+   "title": "SoK: Automated Vulnerability Repair: Methods, Tools, and Assessments",
+   "authors": [
+    "Yiwei Hu",
+    "Zhen Li",
+    "Kedie Shu",
+    "Shenghua Guan",
+    "Deqing Zou",
+    "Shouhuai Xu",
+    "Bin Yuan",
+    "Hai Jin"
+   ],
+   "year": 2025,
+   "abstract": "The increasing complexity of software has led to the steady growth of vulnerabilities. Vulnerability repair investigates how to fix software vulnerabilities. Manual vulnerability repair is labor-intensive and time-consuming because it relies on human experts, highlighting the importance of Automated Vulnerability Repair (AVR). In this SoK, we present the systematization of AVR methods through the three steps of AVR workflow: vulnerability analysis, patch generation, and patch validation. We assess AVR tools for C/C++ and Java programs as they have been widely studied by the community. Since existing AVR tools for C/C++ programs are evaluated with different datasets, which often consist of a few vulnerabilities, we construct the first C/C++ vulnerability repair benchmark dataset, dubbed Vul4C, which contains 144 vulnerabilities as well as their exploits and patches. We use Vul4C to evaluate seven AVR tools for C/C++ programs and use the third-party Vul4J dataset to evaluate two AVR tools for Java programs. We also discuss future research directions.",
+   "url": "http://arxiv.org/abs/2506.11697v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-06-13",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2506.11697"
+  },
+  {
+   "title": "Proof Repair and (Co)algebra Equivalences",
+   "authors": [
+    "E. G Plante",
+    "Eric Paul",
+    "Cosmo Viola",
+    "G. A. Kavvos",
+    "Talia Ringer"
+   ],
+   "year": 2026,
+   "abstract": "Maintaining formal proofs in response to breaking changes in their dependencies is a major challenge of proof engineering. Proof repair is a kind of proof automation that lessens the burden of this challenge by automatically adapting proofs in response to those changes. While proof repair is well understood through an algorithmic lens, it has, until now, been poorly understood through a theoretical lens. We address this gap by giving the first foundational treatment of proof repair, focusing in particular on type-theoretic proof repair in response to changes in datatypes. Our key insight is that the core component of a proof repair algorithm---a ``configuration''---is exactly an algebra isomorphism. We formalize and prove this insight, answering open questions from prior work. We then take this one step further and show that, by taking the dual of this representation, we obtain proof repair over coinductive types. All of our results are formalized in Agda.",
+   "url": "http://arxiv.org/abs/2610.36669v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-10-27",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2610.36669"
+  },
+  {
+   "title": "Multi-LLM Collaboration + Data-Centric Innovation = 2x Better Vulnerability Repair",
+   "authors": [
+    "Xin Zhou",
+    "Kisub Kim",
+    "Bowen Xu",
+    "DongGyun Han",
+    "David Lo"
+   ],
+   "year": 2024,
+   "abstract": "The advances of deep learning (DL) have paved the way for automatic software vulnerability repair approaches, which effectively learn the mapping from the vulnerable code to the fixed code. Nevertheless, existing DL-based vulnerability repair methods face notable limitations: 1) they struggle to handle lengthy vulnerable code, 2) they treat code as natural language texts, neglecting its inherent structure, and 3) they do not tap into the valuable expert knowledge present in the expert system.\n  To address this, we propose VulMaster, a Transformer-based neural network model that excels at generating vulnerability repairs through data-centric innovation. Specifically, VulMaster introduces the utilization and combination of various types of input data, including complete vulnerable code of any size, vulnerable code structures, and expert knowledge from the CWE system. Additionally, VulMaster leverages the collaboration between two Large Language Models (LLMs), CodeT5 and ChatGPT: CodeT5 acts as the customizable backbone LLM, fine-tuned with the training data, while ChatGPT supplements by providing missing relevant inputs to CodeT5. We evaluated VulMaster on a real-world C/C++ vulnerability repair dataset comprising 1,754 projects with 5,800 vulnerable functions. The experimental results demonstrated that VulMaster exhibits substantial improvements compared to the learning-based state-of-the-art vulnerability repair approach. Specifically, VulMaster improves the EM, BLEU, and CodeBLEU scores from 10.2\\% to 20.0\\%, 21.3\\% to 29.3\\%, and 32.5\\% to 40.9\\%, respectively.",
+   "url": "http://arxiv.org/abs/2401.15459v3",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-01-27",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2401.15459"
+  },
+  {
+   "title": "Compressibility is not Feedback: A Random-access Gap in Causal Semantic Repair",
+   "authors": [
+    "Milad Bafarassat"
+   ],
+   "year": 2026,
+   "abstract": "Semantic feedback can repair a noisy first decode without retransmitting the whole message, but current end-to-end evaluations hide where a feedback design fails. An oracle that sees both the source-side state and receiver observation may describe a useful correction with few bits, while the receiver, which sees only its own observation, may not know which correction to request. We formulate these as distinct direct and receiver-constrained coding problems, connect repair distortion to retained local utility and prove a random-access separation: one direct bit is exact although receiver utility vanishes with the number of source-conditioned alternatives. A synthetic ladder verifies the exact law. In paired populations of eight Reuters text-JSCC codecs, the trained recurrent population retains over three times more direct 16-bit repair value than the trained DeepSC population despite comparable full-repair opportunity. Nevertheless, an entropy-valid receiver audit across all eight recurrent checkpoints does not resolve against repetition, source-only or shuffled-index controls. The results show that compressible repair is an upper bound, not evidence of deployable feedback, and motivate reporting both rate curves under matched resources.",
+   "url": "http://arxiv.org/abs/2609.25020v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-08-09",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2609.25020"
+  },
+  {
+   "title": "RepairAgent: An Autonomous, LLM-Based Agent for Program Repair",
+   "authors": [
+    "Islem Bouzenia",
+    "Premkumar Devanbu",
+    "Michael Pradel"
+   ],
+   "year": 2024,
+   "abstract": "Automated program repair has emerged as a powerful technique to mitigate the impact of software bugs on system reliability and user experience. This paper introduces RepairAgent, the first work to address the program repair challenge through an autonomous agent based on a large language model (LLM). Unlike existing deep learning-based approaches, which prompt a model with a fixed prompt or in a fixed feedback loop, our work treats the LLM as an agent capable of autonomously planning and executing actions to fix bugs by invoking suitable tools. RepairAgent freely interleaves gathering information about the bug, gathering repair ingredients, and validating fixes, while deciding which tools to invoke based on the gathered information and feedback from previous fix attempts. Key contributions that enable RepairAgent include a set of tools that are useful for program repair, a dynamically updated prompt format that allows the LLM to interact with these tools, and a finite state machine that guides the agent in invoking the tools. Our evaluation on the popular Defects4J dataset demonstrates RepairAgent's effectiveness in autonomously repairing 164 bugs, including 39 bugs not fixed by prior techniques. Interacting with the LLM imposes an average cost of 270,000 tokens per bug, which, under the current pricing of OpenAI's GPT-3.5 model, translates to 14 cents of USD per bug. To the best of our knowledge, this work is the first to present an autonomous, LLM-based agent for program repair, paving the way for future agent-based techniques in software engineering.",
+   "url": "http://arxiv.org/abs/2403.17134v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-03-25",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2403.17134"
+  },
+  {
+   "title": "REPAIR: Resolving Long-Tail Confusion in Scientific Retrievers via Fact-Verified Iterative Refinement",
+   "authors": [
+    "Yerim Oh",
+    "Gunhee Kim"
+   ],
+   "year": 2026,
+   "abstract": "Precise retrieval of scientific information is fundamentally constrained by long-tailed concepts and high fact-sensitivity of scientific corpora. These challenges often limit the effectiveness of dense retrievers and hallucination-prone LLM augmentation. To address this, we present REPAIR, a self-evolving data augmentation framework for scientific dense retrievers. REPAIR iteratively synthesizes training data to address knowledge gaps by cycling through diagnosis of long-tail concepts, API-guided evidence expansion, and differentiation via hard negative mining. This process effectively grounds retrieval in factual reality to resolve fine-grained distinctions. Extensive experiments demonstrate that REPAIR significantly outperforms 19 strong baselines on nine materials science and biomedical benchmarks. Our work highlights that diagnosing and factually augmenting data to long-tail deficits is essential for robust scientific retrieval.",
+   "url": "http://arxiv.org/abs/2609.18262v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-09-16",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2609.18262"
+  },
+  {
+   "title": "Single Domain Generalization in Diabetic Retinopathy: A Neuro-Symbolic Learning Approach",
+   "authors": [
+    "Midhat Urooj",
+    "Ayan Banerjee",
+    "Farhat Shaikh",
+    "Kuntal Thakur",
+    "Sandeep Gupta"
+   ],
+   "year": 2025,
+   "abstract": "Domain generalization remains a critical challenge in medical imaging, where models trained on single sources often fail under real-world distribution shifts. We propose KG-DG, a neuro-symbolic framework for diabetic retinopathy (DR) classification that integrates vision transformers with expert-guided symbolic reasoning to enable robust generalization across unseen domains. Our approach leverages clinical lesion ontologies through structured, rule-based features and retinal vessel segmentation, fusing them with deep visual representations via a confidence-weighted integration strategy. The framework addresses both single-domain generalization (SDG) and multi-domain generalization (MDG) by minimizing the KL divergence between domain embeddings, thereby enforcing alignment of high-level clinical semantics. Extensive experiments across four public datasets (APTOS, EyePACS, Messidor-1, Messidor-2) demonstrate significant improvements: up to a 5.2% accuracy gain in cross-domain settings and a 6% improvement over baseline ViT models. Notably, our symbolic-only model achieves a 63.67% average accuracy in MDG, while the complete neuro-symbolic integration achieves the highest accuracy compared to existing published baselines and benchmarks in challenging SDG scenarios. Ablation studies reveal that lesion-based features (84.65% accuracy) substantially outperform purely neural approaches, confirming that symbolic components act as effective regularizers beyond merely enhancing interpretability. Our findings establish neuro-symbolic integration as a promising paradigm for building clinically robust, and domain-invariant medical AI systems.",
+   "url": "http://arxiv.org/abs/2509.02918v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-09-03",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2509.02918"
+  },
+  {
+   "title": "Agentic Program Repair from Test Failures at Scale: A Neuro-symbolic approach with static analysis and test execution feedback",
+   "authors": [
+    "Chandra Maddila",
+    "Adam Tait",
+    "Claire Chang",
+    "Daniel Cheng",
+    "Nauman Ahmad",
+    "Vijayaraghavan Murali",
+    "Marshall Roch",
+    "Arnaud Avondet",
+    "Aaron Meltzer",
+    "Victor Montalvao",
+    "Michael Hopko",
+    "Chris Waterson",
+    "Parth Thakkar",
+    "Renuka Fernandez",
+    "Kristian Kristensen",
+    "Sivan Barzily",
+    "Sherry Chen",
+    "Rui Abreu",
+    "Nachiappan Nagappan",
+    "Payam Shodjai",
+    "Killian Murphy",
+    "James Everingham",
+    "Aparna Ramani",
+    "Peter C. Rigby"
+   ],
+   "year": 2025,
+   "abstract": "Aim: With the advent of LLMs, sophisticated agentic program repair has become viable at large organizations with large codebases. In this work, we develop an Engineering Agent that fixes the source code based on test failures at scale across diverse software offerings internally.\n  Method: Using Llama as the base, we employ the ReAct harness to develop an agent. We start with a test failure that was triaged by a rule-based test failure bot. We then set up an agentic harness and allow the agent to reason and run a set of 15 actions from reading a file to generating a patch. We provide feedback to the agent through static analysis and test failures so it can refine its solution. We leverage an LLM-as-a-Judge to ensure that the patch conforms to the standards followed by a human review to land fixes.\n  Benchmark Findings: We curated offline benchmarks for our patch generator, the Engineering Agent loop, and the LLM-as-a-Judge. In offline evaluations we found that a specialized 70B model is highly competitive with the much larger but vanilla Llama-405B. In an ablation study, we found that the ReAct harness (neural model) benefited from the symbolic information from static analysis tools and test execution traces. A model that strikes a balance between the solve rate and error rate vs the cost and latency has a benchmark solve rate of 42.3% using an average 11.8 feedback iterations.\n  Production Findings: In a three month period, 80% of the generated fixes were reviewed, of which 31.5% were landed (25.5% of the total number of generated fixes).\n  Feedback from Engineers: We used open coding to extract qualitative themes from engineers' feedback. We saw positive feedback in the form of quick approvals, gratitude, and surprise. We also found mixed feedback when the Engineering Agent's solution was partially correct and it served as a good starting point.",
+   "url": "http://arxiv.org/abs/2507.18755v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-07-24",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2507.18755"
+  },
+  {
+   "title": "Neuro-Symbolic Agentic AI for Networked Low-Altitude UAVs",
+   "authors": [
+    "Yuqi Ping",
+    "Tianhao Liang",
+    "Nanchi Su",
+    "Guangyu Lei",
+    "Junwei Wu",
+    "Qinyu Zhang",
+    "Tingting Zhang"
+   ],
+   "year": 2026,
+   "abstract": "Networked low-altitude unmanned aerial vehicles (UAVs) need reliable and adaptive decision-making capabilities to operate under uncertain observations, dynamic environments, and intermittent connectivity, while many existing agentic systems remain limited by hallucination risks, data dependence, and weak generalization. This article investigates neuro-symbolic agentic AI (NSAAI) as a framework for combining neural grounding, symbolic reasoning, and closed-loop agentic interaction to support more reliable and adaptive UAV autonomy. We first examine its capability foundations in data efficiency, compositional generalization, continual learning, and zero-shot transfer, and then develop a reference architecture integrating task and goal management, neuro-symbolic planning, verification and metacognition, skill execution and network interaction, and shared knowledge and memory. An urban fire-inspection case implemented in LAESim illustrates how a UAV can coordinate sensing and cloud access under intermittent connectivity, reuse a verified image-delivery skill, and satisfy explicit evidence conditions before completing the mission. The results illustrate the potential of NSAAI to support reusable skills, evidence-grounded decision-making, and adaptive mission execution in networked UAV systems. We further discuss key research directions in uncertainty-aware reasoning, knowledge and skill expansion, adaptive self-monitoring, and standardized evaluation.",
+   "url": "http://arxiv.org/abs/2609.19961v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-09-17",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2609.19961"
+  },
+  {
+   "title": "NeSyCoCo: A Neuro-Symbolic Concept Composer for Compositional Generalization",
+   "authors": [
+    "Danial Kamali",
+    "Elham J. Barezi",
+    "Parisa Kordjamshidi"
+   ],
+   "year": 2024,
+   "abstract": "Compositional generalization is crucial for artificial intelligence agents to solve complex vision-language reasoning tasks. Neuro-symbolic approaches have demonstrated promise in capturing compositional structures, but they face critical challenges: (a) reliance on predefined predicates for symbolic representations that limit adaptability, (b) difficulty in extracting predicates from raw data, and (c) using non-differentiable operations for combining primitive concepts. To address these issues, we propose NeSyCoCo, a neuro-symbolic framework that leverages large language models (LLMs) to generate symbolic representations and map them to differentiable neural computations. NeSyCoCo introduces three innovations: (a) augmenting natural language inputs with dependency structures to enhance the alignment with symbolic representations, (b) employing distributed word representations to link diverse, linguistically motivated logical predicates to neural modules, and (c) using the soft composition of normalized predicate scores to align symbolic and differentiable reasoning. Our framework achieves state-of-the-art results on the ReaSCAN and CLEVR-CoGenT compositional generalization benchmarks and demonstrates robust performance with novel concepts in the CLEVR-SYN benchmark.",
+   "url": "http://arxiv.org/abs/2412.15588v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-12-20",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2412.15588"
+  },
+  {
+   "title": "Gram-Space: Structure-Preserving Codebook Compression for Memory-Efficient Neuro-Symbolic AI",
+   "authors": [
+    "Weilun Wang",
+    "Wantong Li"
+   ],
+   "year": 2026,
+   "abstract": "Vector symbolic architectures (VSA) are widely used for reasoning in neuro-symbolic (NeSy) AI, yet high-dimensional codebooks often create severe memory bottlenecks that limit scalability and deployment. In this paper, we propose Gram-Space, a compression framework that applies Gram-Schmidt orthogonalization to represent codebook vectors in a compact orthonormal coordinate system. Gram-Space preserves the dot-product structure required by matrix-based VSA operators, which supports numerically equivalent execution of matrix similarity, probability vectorization, and attention score computations. We provide a correctness analysis showing that inner products are preserved under the orthonormal basis representation. Using modern GPU hardware, we benchmark the Gram-Space framework on standard neuro-symbolic reasoning datasets. Experimental evaluations across state-of-the-art VSA models show that Gram-Space reduces model-level GPU memory usage by up to 15.75x and improves inference latency by up to 3.62x. Profiling results further indicate that Gram-Space reduces allocation-heavy overhead in codebook-associated stages and improves hardware utilization for NeSy workloads.",
+   "url": "http://arxiv.org/abs/2608.01528v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-08-02",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2608.01528"
+  },
+  {
+   "title": "ASAP-Repair: API-Specific Automated Program Repair Based on API Usage Graphs",
+   "authors": [
+    "Sebastian Nielebock",
+    "Paul Blockhaus",
+    "Jacob Krüger",
+    "Frank Ortmeier"
+   ],
+   "year": 2024,
+   "abstract": "Modern software development relies on the reuse of code via Application Programming Interfaces (APIs). Such reuse relieves developers from learning and developing established algorithms and data structures anew, enabling them to focus on their problem at hand. However, there is also the risk of misusing an API due to a lack of understanding or proper documentation. While many techniques target API misuse detection, only limited efforts have been put into automatically repairing API misuses. In this paper, we present our advances on our technique API-Specific Automated Program Repair (ASAP-Repair). ASAP-Repair is intended to fix API misuses based on API Usage Graphs (AUGs) by leveraging API usage templates of state-of-the-art API misuse detectors. We demonstrate that ASAP-Repair is in principle applicable on an established API misuse dataset. Moreover, we discuss next steps and challenges to evolve ASAP-Repair towards a full-fledged Automatic Program Repair (APR) technique.",
+   "url": "http://arxiv.org/abs/2402.07542v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-02-12",
+   "source": "arxiv",
+   "doi": "10.1145/3643788.3648011",
+   "arxiv_id": "2402.07542"
+  },
+  {
+   "title": "A Comprehensive Survey of AI-Driven Advancements and Techniques in Automated Program Repair and Code Generation",
+   "authors": [
+    "Avinash Anand",
+    "Akshit Gupta",
+    "Nishchay Yadav",
+    "Shaurya Bajaj"
+   ],
+   "year": 2024,
+   "abstract": "Bug fixing and code generation have been core research topics in software development for many years. The recent explosive growth in Large Language Models has completely transformed these spaces, putting in reach incredibly powerful tools for both. In this survey, 27 recent papers have been reviewed and split into two groups: one dedicated to Automated Program Repair (APR) and LLM integration and the other to code generation using LLMs. The first group consists of new methods for bug detection and repair, which include locating semantic errors, security vulnerabilities, and runtime failure bugs. The place of LLMs in reducing manual debugging efforts is emphasized in this work by APR toward context-aware fixes, with innovations that boost accuracy and efficiency in automatic debugging. The second group dwells on code generation, providing an overview of both general-purpose LLMs fine-tuned for programming and task-specific models. It also presents methods to improve code generation, such as identifier-aware training, fine-tuning at the instruction level, and incorporating semantic code structures. This survey work contrasts the methodologies in APR and code generation to identify trends such as using LLMs, feedback loops to enable iterative code improvement and open-source models. It also discusses the challenges of achieving functional correctness and security and outlines future directions for research in LLM-based software development.",
+   "url": "http://arxiv.org/abs/2411.07586v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-11-12",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2411.07586"
+  },
+  {
+   "title": "Neuro-Symbolic Generative Diffusion Models for Physically Grounded, Robust, and Safe Generation",
+   "authors": [
+    "Jacob K. Christopher",
+    "Michael Cardei",
+    "Jinhao Liang",
+    "Ferdinando Fioretto"
+   ],
+   "year": 2025,
+   "abstract": "Despite the remarkable generative capabilities of diffusion models, their integration into safety-critical or scientifically rigorous applications remains hindered by the need to ensure compliance with stringent physical, structural, and operational constraints. To address this challenge, this paper introduces Neuro-Symbolic Diffusion (NSD), a novel framework that interleaves diffusion steps with symbolic optimization, enabling the generation of certifiably consistent samples under user-defined functional and logic constraints. This key feature is provided for both standard and discrete diffusion models, enabling, for the first time, the generation of both continuous (e.g., images and trajectories) and discrete (e.g., molecular structures and natural language) outputs that comply with constraints. This ability is demonstrated on tasks spanning three key challenges: (1) Safety, in the context of non-toxic molecular generation and collision-free trajectory optimization; (2) Data scarcity, in domains such as drug discovery and materials engineering; and (3) Out-of-domain generalization, where enforcing symbolic constraints allows adaptation beyond the training distribution.",
+   "url": "http://arxiv.org/abs/2506.01121v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-06-01",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2506.01121"
+  },
+  {
+   "title": "NESA: Relational Neuro-Symbolic Static Program Analysis",
+   "authors": [
+    "Chengpeng Wang",
+    "Yifei Gao",
+    "Wuqi Zhang",
+    "Xuwei Liu",
+    "Jinyao Guo",
+    "Mingwei Zheng",
+    "Qingkai Shi",
+    "Xiangyu Zhang"
+   ],
+   "year": 2024,
+   "abstract": "Static program analysis plays an essential role in program optimization, bug detection, and debugging. However, reliance on compilation and limited customization hinder its adoption in the real world. This paper presents a compositional neuro-symbolic approach named NESA that facilitates compilation-free and customizable static program analysis using large language models (LLMs) with mitigated hallucinations. Specifically, we propose an analysis policy language, a restricted form of Datalog, to support users decomposing a static program analysis problem into several sub-problems that target simpler syntactic or semantic properties upon smaller code snippets. The problem decomposition enables the LLMs to target more manageable semantic-related sub-problems with reduced hallucinations, while the syntactic ones are resolved by parsing-based analysis without hallucinations. An analysis policy then is evaluated with lazy and incremental prompting, which significantly mitigates the hallucinations and improves the performance. We evaluate NESA for program slicing and bug detection upon benchmark and real-world programs. Evaluation results show that while NESA supports compilation-free and customizable analysis, it can still achieve comparable and even better performance than existing techniques. In a customized taint vulnerability detection upon TaintBench, for example, NESA achieves a precision of 66.27%, a recall of 78.57%, and an F1 score of 0.72, surpassing an industrial approach by 0.20 in F1 score. NESA also detects 13 real-world memory leak bugs, which have been fixed by developers.",
+   "url": "http://arxiv.org/abs/2412.14399v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-12-18",
+   "source": "arxiv",
+   "doi": "10.1145/3808161",
+   "arxiv_id": "2412.14399"
+  },
+  {
+   "title": "What Does a Repair Agent Gain from Remembering Its Failure? An Exploratory Study on Real Python Bugs",
+   "authors": [
+    "Wenbo Ye",
+    "Yongxi Zhou",
+    "Junwei Yao",
+    "Jiahui Ge"
+   ],
+   "year": 2026,
+   "abstract": "When a coding agent fails a repair task, it is often retried with a record of the failure: the transcript, a self-written lesson, or extracted test signals. We ask what such failure memory changes in the retry. On 75 BugsInPy bugs, we retried each of 181 failed attempts of gpt-5.4-mini under five conditions, with a predeclared analysis whose deviations we report. Two predeclared follow-ups repeated the plain-retry, transcript and lesson conditions with the larger gpt-5.4 and added a notice-only control. On the bug-revealing tests, every memory condition gained over a plain retry in point estimate (+5.5 to +9.9 points over 29.8%), but none significantly. Five further findings stand out. First, a model-written lesson showed no advantage over the transcript it summarises (-1.7 points, 95% CI [-8.7, +4.9]; -3.5 for gpt-5.4), although it costs an extra model call. Second, the transcript may do more than tell the agent that it failed: a notice alone produced no significant change, while the transcript resolved 12.2 points more failures than the notice for gpt-5.4-mini (CI [+4.2, +20.0], partial run of 156 failures; the only significant one of twelve predeclared contrasts, and not significant for gpt-5.4). Third, post hoc, fewer retries with memory ended without modifying any Python file, while the share of editing retries that touched a file the fix changes was near ceiling. Fourth, in a post hoc full-test-suite check, retries that had also seen the previous attempt's test results more often failed other tests that the reference fix passes, which shrinks their apparent gains. Fifth, outcomes varied far more between failures than between conditions, and we give the sample sizes a confirmatory study would need.",
+   "url": "http://arxiv.org/abs/2610.41433v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-10-30",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2610.41433"
+  },
+  {
+   "title": "Neuro-Symbolic RDF and Description Logic Reasoners: The State-Of-The-Art and Challenges",
+   "authors": [
+    "Gunjan Singh",
+    "Sumit Bhatia",
+    "Raghava Mutharaju"
+   ],
+   "year": 2023,
+   "abstract": "Ontologies are used in various domains, with RDF and OWL being prominent standards for ontology development. RDF is favored for its simplicity and flexibility, while OWL enables detailed domain knowledge representation. However, as ontologies grow larger and more expressive, reasoning complexity increases, and traditional reasoners struggle to perform efficiently. Despite optimization efforts, scalability remains an issue. Additionally, advancements in automated knowledge base construction have created large and expressive ontologies that are often noisy and inconsistent, posing further challenges for conventional reasoners. To address these challenges, researchers have explored neuro-symbolic approaches that combine neural networks' learning capabilities with symbolic systems' reasoning abilities. In this chapter,we provide an overview of the existing literature in the field of neuro-symbolic deductive reasoning supported by RDF(S), the description logics EL and ALC, and OWL 2 RL, discussing the techniques employed, the tasks they address, and other relevant efforts in this area.",
+   "url": "http://arxiv.org/abs/2308.04814v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2023-08-09",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2308.04814"
+  },
+  {
+   "title": "Beyond Prompt Engineering: Neuro-Symbolic-Causal Architecture for Robust Multi-Objective AI Agents",
+   "authors": [
+    "Gokturk Aytug Akarlar"
+   ],
+   "year": 2025,
+   "abstract": "Large language models show promise as autonomous decision-making agents, yet their deployment in high-stakes domains remains fraught with risk. Without architectural safeguards, LLM agents exhibit catastrophic brittleness: identical capabilities produce wildly different outcomes depending solely on prompt framing. We present Chimera, a neuro-symbolic-causal architecture that integrates three complementary components - an LLM strategist, a formally verified symbolic constraint engine, and a causal inference module for counterfactual reasoning. We benchmark Chimera against baseline architectures (LLM-only, LLM with symbolic constraints) across 52-week simulations in a realistic e-commerce environment featuring price elasticity, trust dynamics, and seasonal demand. Under organizational biases toward either volume or margin optimization, LLM-only agents fail catastrophically (total loss of \\$99K in volume scenarios) or destroy brand trust (-48.6% in margin scenarios). Adding symbolic constraints prevents disasters but achieves only 43-87% of Chimera's profit. Chimera consistently delivers the highest returns (\\$1.52M and \\$1.96M respectively, some cases +\\$2.2M) while improving brand trust (+1.8% and +10.8%, some cases +20.86%), demonstrating prompt-agnostic robustness. Our TLA+ formal verification proves zero constraint violations across all scenarios. These results establish that architectural design not prompt engineering determines the reliability of autonomous agents in production environments. We provide open-source implementations and interactive demonstrations for reproducibility.",
+   "url": "http://arxiv.org/abs/2510.23682v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-10-27",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2510.23682"
+  }
+ ],
+ "openreview": [],
+ "crossref": [
+  {
+   "title": "Repair Ingredients Are All You Need: Improving Large Language Model-Based Program Repair via Repair Ingredients Search",
+   "authors": [
+    "Jiayi Zhang",
+    "Kai Huang",
+    "Jian Zhang",
+    "Yang Liu",
+    "Chunyang Chen"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3744916.3764534",
+   "venue": "Proceedings of the 2026 IEEE/ACM 48th International Conference on Software Engineering",
+   "citation_count": 3,
+   "publication_date": "2026-04-12",
+   "source": "crossref",
+   "doi": "10.1145/3744916.3764534",
+   "arxiv_id": null
+  },
+  {
+   "title": "Context-Aware LLM-Based Program Repair Enhanced by Historical Patch Retrieval",
+   "authors": [
+    "yang li",
+    "qin luo",
+    "Peng Wu"
+   ],
+   "year": null,
+   "abstract": "",
+   "url": "https://doi.org/10.2139/ssrn.5495910",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.5495910",
+   "arxiv_id": null
+  },
+  {
+   "title": "Test-in-the-loop LLM Repair: Verifiable Automated Program Repair on QuixBugs with a “Failing Test → Patch → Regression Test” Loop",
+   "authors": [
+    "Yunhe Li"
+   ],
+   "year": 2024,
+   "abstract": "<jats:p>Automated Program Repair (APR) has long promised to reduce debugging cost by synthesizing patches that satisfy a test oracle. Recent large language models (LLMs) have revived interest in APR because they can propose semantically rich edits, yet their outputs often remain unverifiable unless integrated with an execution-based validation loop. In this paper we study a concrete and fully reproducible variant of test-driven LLM repair, which we call Test-in-the-loop LLM Repair (TiLLR). TiLLR explicitly closes the loop “failing tests → candidate patch → regression tests → next patch” and treats tests as the ground-truth accept/reject criterion. We evaluate TiLLR on QuixBugs, a 40-program bilingual benchmark with failing and passing tests for Python and Java [1]. To make the end-to-end evaluation deterministic and runnable without external services, we instantiate the “LLM” component as a lightweight code language model used solely for ranking and selecting candidate edits from a template-driven operator space. The repair operators implement common one-line fixes (operator substitution, variable swap, off-by-one adjustment, and a constrained statement insertion), while localization uses failing-test stack traces to prioritize suspicious lines. Across 40 Python tasks, TiLLR produces 6 plausible patches (15.0% success rate) within a budget of 10 test-and-repair iterations. A single-shot ranking baseline (LM-1shot) achieves 3/40 (7.5%) and a pure rule/template baseline (RuleRepair) achieves 4/40 (10.0%) only when allowed a much larger search budget (50 candidates). TiLLR’s main advantage is sample efficiency: it reaches 10.0% after two attempts and 15.0% by six attempts, while RuleRepair does not succeed until attempt 10. Using a held-out regression split of passing tests, we observe zero overfitting among the plausible patches that are validated, and the successful patches are compact (mean unified-diff size: 2 changed lines). We further analyze performance by defect category, show success-vs-budget curves, and provide a detailed audit table of the repaired tasks. Overall, our findings support a pragmatic view: when tightly coupled with a test-in-the-loop validation protocol, even modest generative models can yield measurable, verifiable APR gains on small algorithmic programs, and the loop structure provides a clean axis to trade compute budget for reliability.</jats:p>",
+   "url": "https://doi.org/10.69987/jacs.2024.40206",
+   "venue": "Journal of Advanced Computing Systems",
+   "citation_count": 0,
+   "publication_date": "2024-02-18",
+   "source": "crossref",
+   "doi": "10.69987/jacs.2024.40206",
+   "arxiv_id": null
+  },
+  {
+   "title": "Semantic Patch Learning for Vulnerability Repair in LLM-Generated Code Authors",
+   "authors": [
+    "Elina Korhonen",
+    "Jukka Lehtola",
+    "Mikael Saarinen"
+   ],
+   "year": null,
+   "abstract": "<jats:p>We introduce a semantic patch learning model that generalizes repair templates from historical CVE patches. Extracted semantic patterns guide automatic correction of insecure LLM outputs. Using 28,000 real vulnerability patches, the model learns transformations for memory bugs, crypto misuse, and authorization bypasses. On a benchmark with 900 insecure LLM-generated samples, the repair tool fixes 68% of vulnerabilities automatically and partially mitigates another 21%. This work demonstrates that semantic patch abstraction is a powerful mechanism for improving LLM code security.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.6143888",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.6143888",
+   "arxiv_id": null
+  },
+  {
+   "title": "Memorization in LLM-Based Program Repair",
+   "authors": [
+    "Jiaolong Kong",
+    "Mingfei Cheng",
+    "Xiaofei Xie"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/apr66717.2025.00011",
+   "venue": "2025 IEEE/ACM International Workshop on Automated Program Repair (APR)",
+   "citation_count": 1,
+   "publication_date": "2025-04-29",
+   "source": "crossref",
+   "doi": "10.1109/apr66717.2025.00011",
+   "arxiv_id": null
+  },
+  {
+   "title": "Evaluating Symbolic Feedback Granularity for LLM-Based Program Repair",
+   "authors": [
+    "Taoer Guo"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3843776.3844675",
+   "venue": "Proceedings of the 7th International Workshop on Automated Program Repair",
+   "citation_count": 0,
+   "publication_date": "2026-10-08",
+   "source": "crossref",
+   "doi": "10.1145/3843776.3844675",
+   "arxiv_id": null
+  },
+  {
+   "title": "Hybrid Arch Repair: Different Ingredients for the Same Recipe",
+   "authors": [
+    "Ahmed Elsharkawy"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.21608/cvrepj.2026.509758",
+   "venue": "Cardiovascular Research Prove Journal",
+   "citation_count": 0,
+   "publication_date": "2026-06-01",
+   "source": "crossref",
+   "doi": "10.21608/cvrepj.2026.509758",
+   "arxiv_id": null
+  },
+  {
+   "title": "The Targeted Regulation of Extracellular Vesicles by Natural Active Ingredients for Skin Repair",
+   "authors": [
+    "Shiqi Xu"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>Extracellular vesicles (EVs), as natural nano EVs, not only have high biocompatibility and strong penetration, but also can achieve targeted delivery, making them an ideal natural drug carrier. Natural active substances have advantages such as multi-target, anti-inflammatory and antioxidant properties, and have good application prospects in the field of skin repair. In recent years, studies have shown that the combination of EVs and natural active ingredients can form significant synergistic effects. This article analyzes the limitations and challenges of a single EV mechanism, summarizes the roles and deficiencies of different natural active ingredients, points out the problems of insufficient standardized preparation in current research, and concludes that natural active ingredients complement EVs when combined. The combined application of natural active ingredients and EVs provides new research directions and theoretical basis for safe and efficient skin repair and natural drug delivery strategies. This provides a reference for targeted regulation of EVs by natural active ingredients and a theoretical basis for subsequent research on the combination therapy of natural drugs and EVs.</jats:p>",
+   "url": "https://doi.org/10.62051/wmjhhb48",
+   "venue": "Transactions on Materials, Biotechnology and Life Sciences",
+   "citation_count": 0,
+   "publication_date": "2026-09-15",
+   "source": "crossref",
+   "doi": "10.62051/wmjhhb48",
+   "arxiv_id": null
+  },
+  {
+   "title": "Decided or Open? Comparing Program Repair Techniques When Patch Correctness Is Unknown",
+   "authors": [
+    "Sadnan Nafis"
+   ],
+   "year": null,
+   "abstract": "<title>Abstract</title>\n                <p>Comparisons of automated program repair (APR) techniques depend on knowing which patches are correct, but many patches are never checked and some archived test results are wrong. We propose reporting each comparison as decided or open. For two techniques that each pick one patch per bug, we compute the full range of the difference in their success rates over every possible value of the unknown labels, and we call the comparison decided when that range excludes zero. Because a test can only show that a patch is wrong, more testing can move this range in one direction only. This lets us tell, before any test runs, which open comparisons testing could never settle. We study eight settings, including 55,466 candidate patches for Defects4J bugs. The labels already in the archive decide 12 of 16 comparisons between a learned patch selector and its baselines, and adding further evidence decides all 16. In a campaign whose predictions we published in advance, all eight predictions held. We also show that copies of the developer's fix, which must pass, are recorded as failing for 33.5% of GPT-4's copies but for only 2.5% of the RepairLLaMA model's, so the reliability of archived test results differs between models. With these checks, researchers can see which comparisons need more evidence and which kind of evidence can help.</p>",
+   "url": "https://doi.org/10.21203/rs.3.rs-11480796/v1",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.21203/rs.3.rs-11480796/v1",
+   "arxiv_id": null
+  },
+  {
+   "title": "Externalizing Requirement-to-Repair Artifacts as Observable Traces for LLM-Based Program Repair",
+   "authors": [
+    "Zewen Tao",
+    "Shin-nosuke Ishikawa"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.18653/2026.realm-1.30",
+   "venue": "Proceedings of the Second Workshop for REsearch on Agent Language Models (REALM 2026)",
+   "citation_count": 0,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.18653/2026.realm-1.30",
+   "arxiv_id": null
+  },
+  {
+   "title": "Studying and Understanding the Effectiveness and Failures of Conversational LLM-Based Repair",
+   "authors": [
+    "Aolin Chen",
+    "Haojun Wu",
+    "Qi Xin",
+    "Steven P. Reiss",
+    "Jifeng Xuan"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/apr66717.2025.00014",
+   "venue": "2025 IEEE/ACM International Workshop on Automated Program Repair (APR)",
+   "citation_count": 2,
+   "publication_date": "2025-04-29",
+   "source": "crossref",
+   "doi": "10.1109/apr66717.2025.00014",
+   "arxiv_id": null
+  },
+  {
+   "title": "LLM-Driven CI Failure Diagnosis and Automated Repair: From GitHub Actions Logs to Patch Recommendation",
+   "authors": [
+    "Hanqi Zhang"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>Continuous Integration (CI) pipelines surface regressions early but also produce long, noisy logs. Diagnosing a failing GitHub Actions run and drafting a safe repair patch can be time-consuming, especially when dealing with dependency drift or configuration errors. We study a practical CI-repair pipeline decomposed into three measurable tasks: (1) coarse failure-type classification, (2) retrieval-based repair (log similarity  reuse the closest historical fix diff), and (3) constrained patch generation that emits a unified diff via template+slot filling. The pipeline follows the schema and task framing of JetBrains-Research’s lca-ci-builds-repair dataset from Long Code Arena (212 samples). Because runtime restrictions in our environment prevent downloading the original Hugging Face-hosted parquet files, all quantitative results in this paper are evaluated on a locally generated proxy dataset, CI-Repair-Sim212, which matches the benchmark’s field schema and evaluation protocol. On CI-Repair-Sim212, failure-type classification reaches a ceiling (Macro-F1=1.000), whereas repair-pattern prediction remains harder (Macro-F1=0.796 with log+workflow). For patch recommendation, retrieval achieves Token-F1@1=0.898 and Pattern@1=0.783 when combining logs with workflow context, and constrained generation further improves diff similarity to Token-F1=0.923. Across tasks, adding workflow YAML context yields consistent gains, motivating hybrid CI assistants that prioritize retrieval when near-duplicate failures exist and fall back to constrained generation when close matches are absent.</jats:p>",
+   "url": "https://doi.org/10.51903/jtie.v4i1.484",
+   "venue": "Journal of Technology Informatics and Engineering",
+   "citation_count": 0,
+   "publication_date": "2026-02-25",
+   "source": "crossref",
+   "doi": "10.51903/jtie.v4i1.484",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Neuro-Symbolic Fuzzy BDI Multi-Agent Architecture for Automated Unit Test Generation",
+   "authors": [
+    "Muhammad Asaf",
+    "Angelo Mendicelli",
+    "Francesco Scarcello"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/swc69865.2026.11764032",
+   "venue": "2026 IEEE Smart World Congress (SWC)",
+   "citation_count": 0,
+   "publication_date": "2026-09",
+   "source": "crossref",
+   "doi": "10.1109/swc69865.2026.11764032",
+   "arxiv_id": null
+  },
+  {
+   "title": "Agentic Program Repair From Test Failures at Scale: A Neuro-Symbolic Approach With Static Analysis and Test Execution Feedback",
+   "authors": [
+    "Chandra Maddila",
+    "Adam Tait",
+    "Claire Chang",
+    "Daniel Cheng",
+    "Nauman Ahmad",
+    "Vijayaraghavan Murali",
+    "Marshall Roch",
+    "Arnaud Avondet",
+    "Aaron Meltzer",
+    "Victor Montalvao",
+    "Michael Hopko",
+    "Chris Waterson",
+    "Parth Thakkar",
+    "Renuka Fernandez",
+    "Kristian Kristensen",
+    "Sivan Barzily",
+    "Sherry Chen",
+    "Rui Abreu",
+    "Nachiappan Nagappan",
+    "Payam Shodjai",
+    "Killian Murphy",
+    "James Everingham",
+    "Aparna Ramani",
+    "Peter C. Rigby"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/tse.2026.3696849",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 3,
+   "publication_date": "2026-08",
+   "source": "crossref",
+   "doi": "10.1109/tse.2026.3696849",
+   "arxiv_id": null
+  },
+  {
+   "title": "CHAPTER 2. NEURO-SYMBOLIC CONSTRAINED REASONING: GROUNDING LLM-DRIVEN STATIC ANALYSIS IN DIFFERENTIABLE PROGRAM INVARIANTS FOR SECURE SDLC",
+   "authors": [
+    "Maksym Shvets",
+    "Iaroslav Dorohyi"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.65237/15-2026-2",
+   "venue": "Cross-disciplinary studies in science, innovation and social development. Vol. 15. Monograph. Prague: Publishing house Education and Science s.r.o., 2026.",
+   "citation_count": 0,
+   "publication_date": "2026-07-07",
+   "source": "crossref",
+   "doi": "10.65237/15-2026-2",
+   "arxiv_id": null
+  },
+  {
+   "title": "Automating Routing of Product Returns for Failure Analysis with Neuro-Symbolic AI",
+   "authors": [
+    "Felix Mitterer",
+    "Christian Burmer",
+    "Konstantin Schekotihin"
+   ],
+   "year": 2024,
+   "abstract": "<jats:title>Abstract</jats:title>\n                  <jats:p>Before failure analysis (FA) can start, a product must get from the customer to the correct location, which is not always trivial, especially in larger companies with many FA labs. Automating and optimizing this routing, therefore reducing manual labor, misrouting, and turnaround time, requires the development of problem-solving methods utilizing both explicit and implicit knowledge. The first type refers to known routing rules, e.g., based on lab equipment or certifications, whereas the second type must be induced from available data, e.g., by analyzing customer descriptions using machine learning (ML) methods. Therefore, to solve the routing problem, we suggest a neurosymbolic integration of natural language processing methods into the symbolic context of a logic-based solver. The conducted evaluation shows that the suggested method can reduce the reships by appr. 33% while ensuring the fulfillment of all shipment constraints.</jats:p>",
+   "url": "https://doi.org/10.31399/asm.cp.istfa2024p0047",
+   "venue": "International Symposium for Testing and Failure Analysis ISTFA 2024: Conference Proceedings from the 50th International Symposium for Testing and Failure Analysis",
+   "citation_count": 0,
+   "publication_date": "2024-10-28",
+   "source": "crossref",
+   "doi": "10.31399/asm.cp.istfa2024p0047",
+   "arxiv_id": null
+  },
+  {
+   "title": "An Autonomous Software Resilience: A Neuro-Symbolic Framework for Real-Time Automated Program Repair",
+   "authors": [
+    "Aslesha Kokate",
+    "Chaitali Kshirsagar"
+   ],
+   "year": 2026,
+   "abstract": "<jats:p>The modern software systems have grown quickly, making manual debugging and maintenance more immoderate, ineffective, and liable to mistakes. Automated Program Repair (APR) has emerged as a promising solution; However, due to probabilistic reasoning, illusion, and insufficient formal validation, existing AI-driven techniques—particularly those based on large language models (LLMs)—often result in patches that are syntactically correct but semantically flawed. Regression errors and unreliable deployments are caused by these limitations, particularly in distributed and safety-critical settings.</jats:p>",
+   "url": "https://doi.org/10.55041/ijsmt.v2i4.101",
+   "venue": "International Journal of Science, Strategic Management and Technology",
+   "citation_count": 0,
+   "publication_date": "2026-04-09",
+   "source": "crossref",
+   "doi": "10.55041/ijsmt.v2i4.101",
+   "arxiv_id": null
+  },
+  {
+   "title": "Utilizing Dynamic Context and Static Analysis for Agent-Based Automated Program Repair",
+   "authors": [
+    "Aslan Safarovich Abdinabiev",
+    "Eunseo Jung",
+    "Byungjeong Lee"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/access.2026.3691783",
+   "venue": "IEEE Access",
+   "citation_count": 1,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.1109/access.2026.3691783",
+   "arxiv_id": null
+  },
+  {
+   "title": "Neuro-Symbolic Learning for Context-Aware Real-time Human-Agent Interaction",
+   "authors": [
+    "Vinod Mishra",
+    "Julian Briseno",
+    "Mani Srivastava"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.21236/ad1230960",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": "2024-06-27",
+   "source": "crossref",
+   "doi": "10.21236/ad1230960",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Neuro-Symbolic and Blockchain-Enhanced Multi-Agent Framework for Fair and Consistent Cross-Regulatory Audit Intelligence",
+   "authors": [
+    "Tiantian Zhang"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Ensuring consistency, fairness, and transparency in cross-regulatory compliance has become a critical national priority as enterprises increasingly file interdependent reports to agencies such as the IRS, SEC, and DOL. However, fragmented regulatory ecosystems often lead to inconsistent filings, elevated fraud risk, and inefficient allocation of audit resources. To address these challenges, this paper proposes a unified audit-intelligence framework that integrates neuro-symbolic reasoning, blockchain-based trust management, and deep reinforcement learning within a multi-agent system. First, a neuro-symbolic consistency engine combines graph neural networks with first-order logical rules to detect subtle, cross-form discrepancies that may indicate misreporting or fraud. Second, all generated evidence trails and verification outcomes are anchored on a permissioned blockchain to ensure tamper-proof traceability and transparent regulatory collaboration. Third, a multi-agent deep reinforcement learning module dynamically allocates IRS audit resources by jointly optimizing long-term tax recovery and fairness objectives, mitigating disproportionate enforcement on disadvantaged groups or small businesses. Experimental simulations using synthetic and semi-real regulatory datasets demonstrate that the proposed system significantly improves cross-agency report consistency detection (+21.7%), enhances audit transparency, and reduces allocation bias by up to 34%. This research provides a technologically grounded pathway for modernizing regulatory intelligence, safeguarding tax bases, and supporting equitable and sustainable compliance enforcement in the United States.</jats:p>",
+   "url": "https://doi.org/10.20944/preprints202512.1648.v1",
+   "venue": "",
+   "citation_count": 9,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.20944/preprints202512.1648.v1",
+   "arxiv_id": null
+  },
+  {
+   "title": "RECON: A Recipe-Driven, Evidence-Fused, Neuro-Symbolic Multi-Agent Architecture for Autonomous Document Compliance Auditing across Heterogeneous Enterprise Repositories",
+   "authors": [
+    "Swapnil"
+   ],
+   "year": null,
+   "abstract": "<title>Abstract</title>\n                <p>Document compliance review in regulated organisations stays slow, uneven and hard to defend, because human reviewers disagree on borderline clauses and rarely record a verifiable account of why a document passed or failed (Morande &amp; Shah, 2020; Lipton, 2018). Rule-only engines read precisely yet miss paraphrase, while pipelines built only on a Large Language Model (LLM) read flexibly yet hallucinate and drift between runs (Ji et al., 2023; Gao et al., 2023). This paper presents RECON, a Recipe-Driven, Evidence-Fused, neuro-symbolic multi-agent architecture for autonomous document compliance auditing across heterogeneous enterprise repositories. A compliance regime is declared as a YAML recipe rather than written as program code, so a control owner adds a regime by authoring a file. During an audit a five-agent crew is configured from the selected recipe, and findings from three independent signals (deterministic symbolic rules, fuzzy near-miss detection and agentic LLM reasoning over hybrid retrieval) are merged by union and reduced by a rule identifier. Each verdict carries a confidence interval (CI) whose half-width narrows as corpus size and finding count rise, and each run is written to an append-only ledger chained by a SHA-256 hash so that later edits break verification. A reference build was evaluated on a mixed corpus of 43 enterprise documents that spanned contracts, treasury records, policy manuals and regulatory returns. The fused pipeline produced 57 findings and a failing verdict of 30 of 100 with a reported interval of [28, 32], where a focused contract batch returned a warning verdict of 72 of 100 over 13 findings. An ablation that removed the symbolic signal lowered precision, and a removal of the agentic signal lowered recall. The results suggest that pairing symbolic precision with neural recall, under a tamper-evident record and an evidence-aware interval, may support compliance decisions that are reproducible and defensible, warranting cautious generalisation beyond the present corpus.</p>",
+   "url": "https://doi.org/10.21203/rs.3.rs-10259383/v1",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.21203/rs.3.rs-10259383/v1",
+   "arxiv_id": null
+  },
+  {
+   "title": "Evaluating Symbolic Feedback Granularity for LLM-Based Program Repair",
+   "authors": [
+    "Taoer Guo"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3843776.3844675",
+   "venue": "Proceedings of the 7th International Workshop on Automated Program Repair",
+   "citation_count": 0,
+   "publication_date": "2026-10-08",
+   "source": "crossref",
+   "doi": "10.1145/3843776.3844675",
+   "arxiv_id": null
+  },
+  {
+   "title": "Program Committee",
+   "authors": [],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/nse66660.2025.00006",
+   "venue": "2025 IEEE/ACM 1st International Workshop on Neuro-Symbolic Software Engineering (NSE)",
+   "citation_count": 0,
+   "publication_date": "2025-05-03",
+   "source": "crossref",
+   "doi": "10.1109/nse66660.2025.00006",
+   "arxiv_id": null
+  },
+  {
+   "title": "Towards Formal Verification of Neuro-symbolic Multi-agent Systems",
+   "authors": [
+    "Panagiotis Kouvaros"
+   ],
+   "year": 2023,
+   "abstract": "<jats:p>This paper outlines some of the key methods we developed towards the formal verification of multi- agent systems, covering both symbolic and connectionist systems. It discusses logic-based methods for the verification of unbounded multi-agent systems (i.e., systems composed of an arbitrary number of homogeneous agents, e.g., robot swarms), optimisation approaches for establishing the robustness of neural network models, and methods for analysing properties of neuro-symbolic multi-agent systems.</jats:p>",
+   "url": "https://doi.org/10.24963/ijcai.2023/800",
+   "venue": "Proceedings of the Thirty-Second International Joint Conference on Artificial Intelligence",
+   "citation_count": 2,
+   "publication_date": "2023-08",
+   "source": "crossref",
+   "doi": "10.24963/ijcai.2023/800",
+   "arxiv_id": null
+  },
+  {
+   "title": "From Automated Program Repair to Automated Agent Repair: Why Failed Trajectories Matter",
+   "authors": [
+    "Xiangxin Zhao"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3832783.3844579",
+   "venue": "Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering",
+   "citation_count": 0,
+   "publication_date": "2026-10-07",
+   "source": "crossref",
+   "doi": "10.1145/3832783.3844579",
+   "arxiv_id": null
+  },
+  {
+   "title": "Failure Explanations: The Missing Abstraction between Debugging and Repair",
+   "authors": [
+    "Marius Smytzek"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3843776.3844670",
+   "venue": "Proceedings of the 7th International Workshop on Automated Program Repair",
+   "citation_count": 0,
+   "publication_date": "2026-10-08",
+   "source": "crossref",
+   "doi": "10.1145/3843776.3844670",
+   "arxiv_id": null
+  },
+  {
+   "title": "FedDualFix: A Federated Multi-Agent Framework for Privacy-Aware and Adaptive Automated Program Repair",
+   "authors": [
+    "Xiaolin JU",
+    "Qingyun Liu",
+    "Haocheng Wang",
+    "Heling Cao",
+    "Xiang Chen"
+   ],
+   "year": null,
+   "abstract": "",
+   "url": "https://doi.org/10.2139/ssrn.5571166",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.5571166",
+   "arxiv_id": null
+  },
+  {
+   "title": "AnchorRepair: A Reference-Guided Dual-Agent Framework for Code Translation Repair",
+   "authors": [
+    "Jiajun Sun",
+    "Yaocai Zhao",
+    "Fengjie Li",
+    "Jiajun Jiang"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3843776.3844669",
+   "venue": "Proceedings of the 7th International Workshop on Automated Program Repair",
+   "citation_count": 0,
+   "publication_date": "2026-10-08",
+   "source": "crossref",
+   "doi": "10.1145/3843776.3844669",
+   "arxiv_id": null
+  },
+  {
+   "title": "Reduce Before you Repair: Advantages of Combining Program Slicing with Automated Program Repair",
+   "authors": [
+    "Omar I. Al-Bataineh"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/saner64311.2025.00094",
+   "venue": "2025 IEEE International Conference on Software Analysis, Evolution and Reengineering (SANER)",
+   "citation_count": 0,
+   "publication_date": "2025-03-04",
+   "source": "crossref",
+   "doi": "10.1109/saner64311.2025.00094",
+   "arxiv_id": null
+  },
+  {
+   "title": "Utilizing Dynamic Context and Static Analysis for Agent-Based Automated Program Repair",
+   "authors": [
+    "Aslan Safarovich Abdinabiev",
+    "Eunseo Jung",
+    "Byungjeong Lee"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/access.2026.3691783",
+   "venue": "IEEE Access",
+   "citation_count": 1,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.1109/access.2026.3691783",
+   "arxiv_id": null
+  },
+  {
+   "title": "ARJA-e for the First International Competition on Automated Program Repair",
+   "authors": [
+    "Yuan Yuan"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3643788.3648019",
+   "venue": "Proceedings of the 5th ACM/IEEE International Workshop on Automated Program Repair",
+   "citation_count": 0,
+   "publication_date": "2024-04-20",
+   "source": "crossref",
+   "doi": "10.1145/3643788.3648019",
+   "arxiv_id": null
+  },
+  {
+   "title": "Towards Cognitive-Agent-Driven Prompt Optimization for Automated Program Repair",
+   "authors": [
+    "Felipe Gaia",
+    "Marcelo Maia"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3774748.3787658",
+   "venue": "Proceedings of the 2026 IEEE/ACM 48th International Conference on Software Engineering",
+   "citation_count": 0,
+   "publication_date": "2026-04-12",
+   "source": "crossref",
+   "doi": "10.1145/3774748.3787658",
+   "arxiv_id": null
+  },
+  {
+   "title": "Evaluating the Effectiveness of Multi-Agent Large Language Models for Automated Vulnerable Code Repair",
+   "authors": [
+    "Martin Kilgi",
+    "Hayretdin Bahsi"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.5220/0014480400004061",
+   "venue": "Proceedings of the 12th International Conference on Information Systems Security and Privacy",
+   "citation_count": 0,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.5220/0014480400004061",
+   "arxiv_id": null
+  },
+  {
+   "title": "ASAP-Repair: API-Specific Automated Program Repair Based on API Usage Graphs",
+   "authors": [
+    "Sebastian Nielebock",
+    "Paul Blockhaus",
+    "Jacob Kruger",
+    "Frank Ortmeier"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3643788.3648011",
+   "venue": "Proceedings of the 5th ACM/IEEE International Workshop on Automated Program Repair",
+   "citation_count": 0,
+   "publication_date": "2024-04-20",
+   "source": "crossref",
+   "doi": "10.1145/3643788.3648011",
+   "arxiv_id": null
+  },
+  {
+   "title": "Program Repair Competition",
+   "authors": [
+    "Ridwan Shariffdeen",
+    "Martin Mirchev",
+    "Abhik Roychoudhury"
+   ],
+   "year": 2023,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/apr59189.2023.00010",
+   "venue": "2023 IEEE/ACM International Workshop on Automated Program Repair (APR)",
+   "citation_count": 3,
+   "publication_date": "2023-05",
+   "source": "crossref",
+   "doi": "10.1109/apr59189.2023.00010",
+   "arxiv_id": null
+  },
+  {
+   "title": "Designing Benchmarks and Evaluation Protocols for Agent Failure Diagnosis and Repair Capabilities",
+   "authors": [
+    "Albert Schmidt"
+   ],
+   "year": null,
+   "abstract": "<jats:p>The growing deployment of LLM-based autonomous agents has exposed a critical gap in evaluation methodology: existing benchmarks predominantly measure task success under nominal conditions, offering little insight into why agents fail or whether they can recover. This paper addresses the design of benchmarks and evaluation protocols that systematically diagnose agent failures and assess repair capabilities. We argue that meaningful robustness evaluation requires (i) controlled fault injection across architectural layers, (ii) fine-grained diagnosis localizing failures to specific components-input handling, prompting, tool use, or planning-and (iii) protocols that distinguish passive success from active recovery. Recent work has charted this territory with frameworks combining detection tools and rootcause analysis to uncover failures across agent layers, demonstrating that trace-grounded diagnosis substantially outperforms prompt-only repair strategies. Systematic perturbation taxonomies have been proposed-distinguishing transient from persistent faults and singlepath from multi-path tasks-with metrics quantifying recovery independent of task completion. Complementary evaluation frameworks have revealed significant reliability gaps between nominal and stressed performance across baseline architectures. Yet substantial challenges remain. Benchmark validity itself is a concern, with auditing pipelines detecting hidden flaws in widely used benchmarks, confounding model errors with benchmark artifacts. Diagnostic tools must bridge the gap between curated benchmark data and real LLM-generated traces, where feature-based detectors degrade considerably. Furthermore, the notion of \"repair\" requires operational definition-whether involving prompt refinement, tool schema updates, harness modification, or self-healing through closed-loop validation. This paper synthesizes these emerging threads to propose design principles for failure diagnosis and repair evaluation: composable fault scenarios targeting specific failure modes, multi-metric frameworks separating detection, localization, and repair effectiveness; regression-aware validation preventing repair-induced degradation; and architecture-agnostic protocols accommodating diverse assessment approaches. We discuss benchmark auditing as a prerequisite for trustworthy evaluation and outline open questions regarding generalization, calibration of LLM-based judges, and the transition from benchmark performance to deployment reliability.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.7335138",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.7335138",
+   "arxiv_id": null
+  }
+ ],
+ "dblp": []
+}

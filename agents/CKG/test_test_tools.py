@@ -367,3 +367,109 @@ def test_self_unlock_skewed_assertion_requires_non_weakening_and_red_on_base(nor
     assert ("Cargo.toml", "test_regression_skewed") not in state._locked_regressions
     assert ("Cargo.toml", "test_regression_skewed") in state._unlocked_regressions
     assert "7" in (state.root / "tests" / "test_regression_skewed.rs").read_text(encoding="utf-8")
+
+
+def test_p0_p1_guards_untouched_tests_inline_block_lockfile_dummy_and_macro_callers(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("tools_p0p1", Path(__file__).with_name("tools.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests" / "integration").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "Cargo.lock").write_text('version = 3\n[[package]]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text(
+        "macro_rules! buf_get {\n    ($x:expr) => { $x };\n}\n"
+        "pub fn get_int() -> i32 { buf_get!(1) }\n"
+        "pub fn get_uint() -> u32 { buf_get!(1) }\n"
+        "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert_eq!(1, 1); }\n}\n",
+        encoding="utf-8",
+    )
+    (repo / "tests" / "integration" / "library.rs").write_text("#[test]\nfn it() {}\n", encoding="utf-8")
+
+    tools_list, state = mod.make_tools(repo, post_strip_check=False)
+    tools = {t.name: t for t in tools_list}
+    try:
+        # 1. Untouched dedicated tests/ E0063 is tolerated
+        diag = "error[E0063]: missing field `overwrite`\n  --> tests/integration/library.rs:1:1\n"
+        assert mod._compile_errors_only_in_untouched_inline_tests(state.root, diag, state.originals)
+
+        # 2. Inline #[cfg(test)] modification is blocked upfront when _allows_test_changes is False
+        blocked = tools["edit_file"].invoke({
+            "path": "src/lib.rs",
+            "old_text": "fn t() { assert_eq!(1, 1); }",
+            "new_text": "fn t() { assert_eq!(1, 2); }",
+        })
+        assert "Error" in blocked and "Inline-Test Isolation" in blocked
+
+        # 3. Macro modification surfaces all callers in the file
+        macro_edit = tools["edit_file"].invoke({
+            "path": "src/lib.rs",
+            "old_text": "($x:expr) => { $x };",
+            "new_text": "($x:expr) => { $x + 0 };",
+        })
+        assert "Macro-Modification Notice" in macro_edit
+        assert "get_int" in macro_edit and "get_uint" in macro_edit
+
+        # 4. Dummy assert!(false) regression is not locked
+        tools["write_regression_test"].invoke({
+            "path": "tests/test_regression_dummy.rs",
+            "content": "#[test]\nfn dummy() { assert!(false); }\n",
+        })
+        state.fail_test(
+            state.start_test(), manifest_path="Cargo.toml", test_target="test_regression_dummy",
+            executed=1, failures=["dummy"], returncode=101,
+        )
+        assert ("Cargo.toml", "test_regression_dummy") not in state._locked_regressions
+
+        # 5. Cargo.toml edit triggers offline Cargo.lock sync when cache succeeds
+        import shutil as sh_mod, subprocess as sp_mod
+        orig_sp_run = sp_mod.run
+        monkeypatch.setattr(sh_mod, "which", lambda cmd: "/usr/bin/cargo" if cmd == "cargo" else None)
+
+        def fake_cargo(cmd, **kw):
+            if cmd and cmd[:2] == ["cargo", "metadata"]:
+                if "--locked" in cmd:
+                    return SimpleNamespace(returncode=101, stdout="", stderr="error: the lock file Cargo.lock needs to be updated, but --locked was passed")
+                (state.root / "Cargo.lock").write_text('version = 3\n# updated\n', encoding="utf-8")
+                return SimpleNamespace(returncode=0, stdout="{}", stderr="")
+            return orig_sp_run(cmd, **kw)
+
+        monkeypatch.setattr(sp_mod, "run", fake_cargo)
+        toml_res = tools["edit_file"].invoke({
+            "path": "Cargo.toml",
+            "old_text": 'version = "0.1.0"',
+            "new_text": 'version = "0.2.0"',
+        })
+        assert "[Cargo.lock synced offline]" in toml_res
+        assert Path("Cargo.lock") in state.changed_paths()
+    finally:
+        state.close()
+
+
+def test_macro_invocation_callers_includes_impl_top_level_and_cross_file(tmp_path):
+    spec = importlib.util.spec_from_file_location("tools_macro", Path(__file__).with_name("tools.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    src = tmp_path / "src"
+    src.mkdir()
+    lib_code = (
+        "macro_rules! def_num {\n"
+        "    ($t:ty) => {};\n"
+        "}\n"
+        "struct Wrap;\n"
+        "impl Wrap {\n"
+        "    def_num!(u8);\n"
+        "}\n"
+        "def_num!(i8);\n"
+    )
+    (src / "lib.rs").write_text(lib_code, encoding="utf-8")
+    (src / "extra.rs").write_text("def_num!(u16);\n", encoding="utf-8")
+
+    found = dict(mod._macro_invocation_callers(lib_code, [2], root=tmp_path, rel_path="src/lib.rs"))
+    callers = " | ".join(found.get("def_num", []))
+    assert "impl Wrap@L6" in callers
+    assert "top_level@L8" in callers
+    assert "src/extra.rs:top_level@L1" in callers

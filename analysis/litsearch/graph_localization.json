@@ -1,0 +1,1760 @@
+{
+ "semantic_scholar": [],
+ "open_alex": [
+  {
+   "title": "Can Knowledge Graphs Reduce Hallucinations in LLMs? : A Survey",
+   "authors": [
+    "Garima Agrawal",
+    "Tharindu Kumarage",
+    "Zeyad Alghamdi",
+    "Huan Liu"
+   ],
+   "year": 2024,
+   "abstract": "Garima Agrawal, Tharindu Kumarage, Zeyad Alghamdi, Huan Liu. Proceedings of the 2024 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (Volume 1: Long Papers). 2024.",
+   "url": "https://doi.org/10.18653/v1/2024.naacl-long.219",
+   "venue": "Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies (NAACL-HLT)",
+   "citation_count": 335,
+   "publication_date": "2024-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/v1/2024.naacl-long.219",
+   "arxiv_id": null
+  },
+  {
+   "title": "LocAgent: Graph-Guided LLM Agents for Code Localization",
+   "authors": [
+    "Zhaoling Chen",
+    "Robert Tang",
+    "Gangda Deng",
+    "Fang Wu",
+    "Jialong Wu",
+    "Zhiwei Jiang",
+    "Viktor K. Prasanna",
+    "Arman Cohan",
+    "Xingyao Wang"
+   ],
+   "year": 2025,
+   "abstract": "Zhaoling Chen, Robert Tang, Gangda Deng, Fang Wu, Jialong Wu, Zhiwei Jiang, Viktor Prasanna, Arman Cohan, Xingyao Wang. Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers). 2025.",
+   "url": "https://doi.org/10.18653/v1/2025.acl-long.426",
+   "venue": "Proceedings of the conference - Association for Computational Linguistics. Meeting",
+   "citation_count": 126,
+   "publication_date": "2025-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/v1/2025.acl-long.426",
+   "arxiv_id": null
+  },
+  {
+   "title": "LocAgent: Graph-Guided LLM Agents for Code Localization",
+   "authors": [
+    "Zhaoling Chen",
+    "Xiangru Tang",
+    "Gangda Deng",
+    "Fang Wu",
+    "Jialong Wu",
+    "Zhiwei Jiang",
+    "Viktor K. Prasanna",
+    "Arman Cohan",
+    "Xingyao Wang"
+   ],
+   "year": 2025,
+   "abstract": "Code localization--identifying precisely where in a codebase changes need to be made--is a fundamental yet challenging task in software maintenance. Existing approaches struggle to efficiently navigate complex codebases when identifying relevant code sections. The challenge lies in bridging natural language problem descriptions with the appropriate code elements, often requiring reasoning across hierarchical structures and multiple dependencies. We introduce LocAgent, a framework that addresses code localization through graph-based representation. By parsing codebases into directed heterogeneous graphs, LocAgent creates a lightweight representation that captures code structures (files, classes, functions) and their dependencies (imports, invocations, inheritance), enabling LLM agents to effectively search and locate relevant entities through powerful multi-hop reasoning. Experimental results on real-world benchmarks demonstrate that our approach significantly enhances accuracy in code localization. Notably, our method with the fine-tuned Qwen-2.5-Coder-Instruct-32B model achieves comparable results to SOTA proprietary models at greatly reduced cost (approximately 86% reduction), reaching up to 92.7% accuracy on file-level localization while improving downstream GitHub issue resolution success rates by 12% for multiple attempts (Pass@10). Our code is available at https://github.com/gersteinlab/LocAgent.",
+   "url": "https://doi.org/10.48550/arxiv.2503.09089",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 58,
+   "publication_date": "2025-03-12",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2503.09089",
+   "arxiv_id": null
+  },
+  {
+   "title": "Improving Code Localization with Repository Memory",
+   "authors": [
+    "Boshi Wang",
+    "Weijian Xu",
+    "Yunsheng Li",
+    "Mei Gao",
+    "Yujia Xie",
+    "Huan Sun",
+    "Dongdong Chen"
+   ],
+   "year": 2026,
+   "abstract": "Code localization is a fundamental challenge in repository-level software engineering tasks such as bug fixing. While existing methods equip language agents with comprehensive tools/interfaces to fetch information from the repository, they overlook the critical aspect of memory, where each instance is typically handled from scratch assuming no prior repository knowledge. In contrast, human developers naturally build long-term repository memory, such as the functionality of key modules and associations between various bug types and their likely fix locations. In this work, we augment language agents with such memory by leveraging a repository's commit history -- a rich yet underutilized resource that chronicles the codebase's evolution. We introduce tools that allow the agent to retrieve from a non-parametric memory encompassing recent historical commits and linked issues, as well as functionality summaries of actively evolving parts of the codebase identified via commit patterns. We demonstrate that augmenting such a memory can significantly improve LocAgent, a state-of-the-art localization framework, on both SWE-bench-verified and the more recent SWE-bench-live benchmarks. Our research contributes towards developing agents that can accumulate and leverage past experience for long-horizon tasks, more closely emulating the expertise of human developers.",
+   "url": "https://doi.org/10.48550/arxiv.2510.01003",
+   "venue": "International Conference on Learning Representations",
+   "citation_count": 26,
+   "publication_date": "2026-04-20",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2510.01003",
+   "arxiv_id": null
+  },
+  {
+   "title": "LARGER: Lexically Anchored Repository Graph Exploration and Retrieval",
+   "authors": [
+    "Yuntong Hu",
+    "Tongli Su",
+    "Zhao Liang",
+    "Bowen Zhu",
+    "Hasibul Haque"
+   ],
+   "year": 2026,
+   "abstract": "Repository-level coding agents must first localize the files and symbols relevant to a task; failures at this stage can cascade across downstream objectives ranging from patch generation to test writing and codebase question answering. Existing agents navigate repositories primarily through lexical search, often missing structural relations such as imports, call chains, type hierarchies, and code-test links. Graph-based retrieval can recover such dependencies, but existing approaches often require separate graph tools or traversal stages that fragment the agent's interaction loop. We formalize repository context localization as Lexically Anchored Structural Localization, where success depends on turning lexical matches into high-precision structural entry points and exposing the most useful confidence-filtered local neighborhoods within the agent's existing search loop. We introduce LARGER (Lexically Anchored Repository Graph Exploration and Retrieval), a lexically anchored active-set retrieval framework that starts from lexical matches, aligns them to graph anchors, and performs confidence-filtered local expansion within the agent's existing search loop. LARGER integrates directly into existing CLI coding agents without requiring external graph databases or specialized graph interfaces. Across four benchmarks spanning localization, test generation, and codebase understanding, LARGER improves file-level Acc@5 on LocBench by +13.9 points with tuned hyperparameters and still gains +11.8 points with fixed hyperparameters over the strongest baseline, while delivering consistent gains on MuLocBench, SWE-Atlas Test Writing, and SWE-Atlas Codebase QA.",
+   "url": "https://doi.org/10.48550/arxiv.2605.16352",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 5,
+   "publication_date": "2026-05-08",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2605.16352",
+   "arxiv_id": null
+  },
+  {
+   "title": "Codebase-Memory: Tree-Sitter-Based Knowledge Graphs for LLM Code Exploration via MCP",
+   "authors": [
+    "Martin Vogel",
+    "Falk Meyer-Eschenbach",
+    "Severin Kohler",
+    "Elias Grünewald",
+    "Felix Balzer"
+   ],
+   "year": 2026,
+   "abstract": "Large Language Model (LLM) coding agents typically explore codebases through repeated file-reading and grep-searching, consuming thousands of tokens per query without structural understanding. We present Codebase-Memory, an open-source system that constructs a persistent, Tree-Sitter-based knowledge graph via the Model Context Protocol (MCP), parsing 66 languages through a multi-phase pipeline with parallel worker pools, call-graph traversal, impact analysis, and community discovery. Evaluated across 31 real-world repositories, Codebase-Memory achieves 83% answer quality versus 92% for a file-exploration agent, at ten times fewer tokens and 2.1 times fewer tool calls. For graph-native queries such as hub detection and caller ranking, it matches or exceeds the explorer on 19 of 31 languages.",
+   "url": "https://doi.org/10.48550/arxiv.2603.27277",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 11,
+   "publication_date": "2026-03-28",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2603.27277",
+   "arxiv_id": null
+  },
+  {
+   "title": "SHERLOC: Structured Diagnostic Localization for Code Repair Agents",
+   "authors": [
+    "Hovhannes Tamoyan",
+    "Sean Narenthiran",
+    "Erik Arakelyan",
+    "Mira Mezini",
+    "Boris Ginsburg"
+   ],
+   "year": 2026,
+   "abstract": "LLM agents solve repository-level coding tasks through multi-turn tool use, but utilize half their budget on locating faults before editing.Dedicated localization frameworks have emerged, yet are still evaluated as file retrieval rather than actionable diagnosis, producing locations without the diagnostic context a repair agent needs.We introduce SHERLOC (Structured Hypothesis-driven Exploration and Reasoning for Localization), a training-free framework pairing a reasoning LLM with compact repository tools and self-recovery, without fine-tuning or multi-agent orchestration.SHERLOC reaches state-of-the-art localization across model scales: 84.33% accuracy@1 on SWE-BENCH LITE and 81.27% recall@1 on SWE-BENCH VERIFIED; at ∼ 30B parameters, it matches or outperforms other agentic methods.Injecting our locations and diagnostic findings into repair agents yields an average +5.95 pp resolve-rate gain from the best SHERLOC result per setting on SWE-BENCH VERIFIED.SHERLOC cuts localization and total tokens by 36.7% and 23.1% on average. 1 SWE-Bench Lite 55 65 75 85 File-level Accuracy@1 (%) SHERLOC: Qwen3-235B 84.33 ±0.72 SWERank:",
+   "url": "https://doi.org/10.18653/2026.emnlp-main.711",
+   "venue": "Conference on Empirical Methods in Natural Language Processing (EMNLP)",
+   "citation_count": 9,
+   "publication_date": "2026-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/2026.emnlp-main.711",
+   "arxiv_id": null
+  },
+  {
+   "title": "Where Small Local Agents Get Lost: Code-Graph Tools in Issue Localization",
+   "authors": [
+    "Kaparthy Reddy"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.34740/kaggle/w/125215",
+   "venue": "Kaggle",
+   "citation_count": 0,
+   "publication_date": "2026-11-13",
+   "source": "open_alex",
+   "doi": "10.34740/kaggle/w/125215",
+   "arxiv_id": null
+  },
+  {
+   "title": "Knowledge Localization: Mission Not Accomplished? Enter Query Localization!",
+   "authors": [
+    "Yuheng Chen",
+    "Pengfei Cao",
+    "Yubo Chen",
+    "Kang Liu",
+    "Jun Zhao"
+   ],
+   "year": 2025,
+   "abstract": "Large language models (LLMs) store extensive factual knowledge, but the mechanisms behind how they store and express this knowledge remain unclear. The Knowledge Neuron (KN) thesis is a prominent theory for explaining these mechanisms. This theory is based on the Knowledge Localization (KL) assumption, which suggests that a fact can be localized to a few knowledge storage units, namely knowledge neurons. However, this assumption has two limitations: first, it may be too rigid regarding knowledge storage, and second, it neglects the role of the attention module in knowledge expression. In this paper, we first re-examine the KL assumption and demonstrate that its limitations do indeed exist. To address these, we then present two new findings, each targeting one of the limitations: one focusing on knowledge storage and the other on knowledge expression. We summarize these findings as \\textbf{Query Localization} (QL) assumption and argue that the KL assumption can be viewed as a simplification of the QL assumption. Based on QL assumption, we further propose the Consistency-Aware KN modification method, which improves the performance of knowledge modification, further validating our new assumption. We conduct 39 sets of experiments, along with additional visualization experiments, to rigorously confirm our conclusions. Code is available at https://github.com/heng840/KnowledgeLocalization.",
+   "url": "https://doi.org/10.48550/arxiv.2405.14117",
+   "venue": "International Conference on Learning Representations",
+   "citation_count": 15,
+   "publication_date": "2025-05-01",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2405.14117",
+   "arxiv_id": null
+  },
+  {
+   "title": "RepoGraph-Agent: Adaptive Graph Reasoning for Efficient Local Coding Agents",
+   "authors": [
+    "Naaz"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.34740/kaggle/w/116825",
+   "venue": "Kaggle",
+   "citation_count": 0,
+   "publication_date": "2026-11-13",
+   "source": "open_alex",
+   "doi": "10.34740/kaggle/w/116825",
+   "arxiv_id": null
+  },
+  {
+   "title": "How Much Do Structural Tools Help Small Coding Agents? A Pre-Registered Scale Study of Code Localization",
+   "authors": [
+    "Saurav Bellam"
+   ],
+   "year": 2026,
+   "abstract": "Code-graph and embedding tools are routinely added to LLM coding agents on the premise that they supply repository structure the model lacks. We report a pre-registered study of how much such tools help off-the-shelf agents localize the code an issue requires changing and how the benefit varies with model size. Nine open-weight models (Qwen3 0.6B to 32B, Gemma 4 E2B to 12B) run one fixed localization harness on 500 held-out SWE-bench tasks under four tool sets (grep only; plus embedding search; plus code-graph tools; both) and a placebo arm whose structural tools return random entities, with five sampled seeds per condition: 170,500 episodes under hypotheses, tests and claim criteria frozen before the runs. The tools raise canonical function Acc@10 by +0.06 to +0.10 for the Qwen3 models up to 14B and the two small Gemma 4 models, by +0.03 at 32B (a near miss after correction), and not at all for Gemma 4 12B, which rarely submits; the gain is larger for small models than for the largest model in both families. The placebo shows that the gain is caused by what the tools return rather than by having them, and that random tool output harms two small models. The pre-registered claim that a 4B model with tools matches a 32B model without them fails. Secondary analyses show that the embedding index, not the code graph, carries the gain; that the gain replicates on tasks created after every model's release and survives a shell harness, thinking mode, FP8 serving and a file-level metric that output formatting cannot inflate; and that it is mostly exposure: the tools show the gold code more often. Injecting the gold code directly explains the size trend. A 32B model already finds the code without the tools, so they add little exposure, while small models act on a shown answer less often (conversion 0.09, 0.24 and 0.40 at 1.7B, 4B and 32B). We release registration, code, episodes and analyses.",
+   "url": "https://doi.org/10.48550/arxiv.2610.33958",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 0,
+   "publication_date": "2026-10-25",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2610.33958",
+   "arxiv_id": null
+  },
+  {
+   "title": "Libra: Training the Environment for Agentic Information Retrieval",
+   "authors": [
+    "X Zhao",
+    "Andy Chiu",
+    "Gengyu Wang"
+   ],
+   "year": 2026,
+   "abstract": "Information localization within massive repositories is a cornerstone of agentic LLM systems. While synthetic data-driven optimization has proven successful in training LLMs, little attention has been paid to optimizing the agent's working environment (the repository itself) in a data-driven manner. To bridge this gap, we present Libra, a self-evolving framework that introduces mutable \"catalogs\" (hierarchical Markdown files serving as navigable indices) into the repository. Libra runs an LLM-driven optimization loop where a Prompter generates synthetic queries, a frozen Solver attempts to resolve them by navigating the catalogs, and a Healer rewrites the catalogs in response to the Solver's localization failures. Evaluations across 12 SWE-bench Lite repositories demonstrate that this environmental healing yields continual, logarithmic improvements in code localization accuracy. Furthermore, these environmental improvements transfer zero-shot across different LLMs and problem sets. Although the focus of this paper is to study the general behavior of such a system, we also demonstrate that a minimalist coding agent equipped with Libra-optimized catalogs outperforms state-of-the-art baselines. Code is available at https://github.com/salesforce-misc/Libra and data at https://huggingface.co/datasets/Salesforce/Libra.",
+   "url": "https://doi.org/10.48550/arxiv.2607.00016",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 1,
+   "publication_date": "2026-05-26",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2607.00016",
+   "arxiv_id": null
+  },
+  {
+   "title": "GraphCoder: Enhancing Repository-Level Code Completion via Coarse-to-fine Retrieval Based on Code Context Graph",
+   "authors": [
+    "Wei Liu",
+    "Ailun Yu",
+    "Daoguang Zan",
+    "Bo Shen",
+    "Wei Zhang",
+    "Hantao Zhao",
+    "Zhi Gang Jin",
+    "Qianxiang Wang"
+   ],
+   "year": 2024,
+   "abstract": "The performance of repository-level code completion depends upon the effective leverage of both general and repository-specific knowledge. Despite the impressive capability of code LLMs in general code completion tasks, they often exhibit less satisfactory performance on repository-level completion due to the lack of repository-specific knowledge in these LLMs. To address this problem, we propose GraphCoder, a retrieval-augmented code completion framework that leverages LLMs' general code knowledge and the repository-specific knowledge via a graph-based retrieval-generation process. In particular, GraphCoder captures the context of completion target more accurately through code context graph (CCG) that consists of control-flow, data- and control-dependence between code statements, a more structured way to capture the completion target context than the sequence-based context used in existing retrieval-augmented approaches; based on CCG, GraphCoder further employs a coarse-to-fine retrieval process to locate context-similar code snippets with the completion target from the current repository. Experimental results demonstrate both the effectiveness and efficiency of GraphCoder: Compared to baseline retrieval-augmented methods, GraphCoder achieves higher exact match (EM) on average, with increases of +6.06 in code match and +6.23 in identifier match, while using less time and space.",
+   "url": "https://doi.org/10.1145/3691620.3695054",
+   "venue": "IEEE/ACM International Conference on Automated Software Engineering (ASE)",
+   "citation_count": 151,
+   "publication_date": "2024-10-27",
+   "source": "open_alex",
+   "doi": "10.1145/3691620.3695054",
+   "arxiv_id": null
+  },
+  {
+   "title": "GraphCodeAgent: Dual Graph-Guided LLM Agent for Retrieval-Augmented Repo-Level Code Generation",
+   "authors": [
+    "Jia Li",
+    "Shi Xianjie",
+    "Kechi Zhang",
+    "Ge Li",
+    "Zhi Gang Jin",
+    "Lei Li",
+    "Zhang, Huangzhao",
+    "Li, Jia",
+    "Fang Liu",
+    "Zhang, Yuwei",
+    "Zhengwei Tao",
+    "Dong, Yihong",
+    "Zhu, Yuqi",
+    "Chongyang Tao"
+   ],
+   "year": 2025,
+   "abstract": "Writing code requires significant time and effort in software development. To automate this process, researchers have made substantial progress for code generation. Recently, large language models (LLMs) have demonstrated remarkable proficiency in function-level code generation, yet their performance significantly degrades in the real-world software development process, where coding tasks are deeply embedded within specific repository contexts. Existing studies attempt to use retrieval-augmented code generation (RACG) approaches to mitigate this demand. However, there is a gap between natural language (NL) requirements and programming implementations. This results in the failure to retrieve the relevant code of these fine-grained subtasks. To address this challenge, we propose GraphCodeAgent, a dual graph-guided LLM agent for retrieval-augmented repo-level code generation, bridging the gap between NL requirements and programming implementations. Our approach constructs two interconnected graphs: a Requirement Graph (RG) to model requirement relations of code snippets within the repository, as well as the relations between the target requirement and the requirements of these code snippets, and a Structural-Semantic Code Graph (SSCG) to capture the repository's intricate code dependencies. Guided by this, an LLM-powered agent performs multi-hop reasoning to systematically retrieve all context code snippets, including implicit and explicit code snippets, even if they are not explicitly expressed in requirements. We evaluated GraphCodeAgent on three advanced LLMs with the two widely-used repo-level code generation benchmarks DevEval and CoderEval. Extensive experiment results show that GraphCodeAgent significantly outperforms state-of-the-art baselines.",
+   "url": "https://doi.org/10.48550/arxiv.2504.10046",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 38,
+   "publication_date": "2025-04-14",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2504.10046",
+   "arxiv_id": null
+  },
+  {
+   "title": "Retrieval-Augmented Code Generation: A Survey with Focus on Repository-Level Approaches",
+   "authors": [
+    "Yicheng Tao",
+    "Li, Yuante",
+    "Yepang Liu",
+    "Yepang Liu"
+   ],
+   "year": 2026,
+   "abstract": "Recent advances in large language models (LLMs) have significantly improved automated code generation. While existing approaches have achieved strong performance at the function and file levels, real-world software engineering requires reasoning over entire repositories, including cross-file dependencies, evolving execution environments, and global semantic consistency. This challenge has led to the emergence of Repository-Level Code Generation (RLCG), where models must retrieve, organize, and utilize repository-scale context to generate coherent and executable code changes. To address these challenges, Retrieval-Augmented Generation (RAG) has become an increasingly important paradigm for repository-level code intelligence. In this survey, we present a comprehensive review of Retrieval-Augmented Code Generation (RACG), with a particular focus on repository-level approaches. Rather than viewing RACG as a static ``retrieve-then-generate'' pipeline, we characterize it as a coupled and evolving process involving context construction, retrieval optimization, generation, and environment interaction. We organize existing methods through a unified analytical framework spanning retrieval substrate, control regime, and evaluation setting. Based on this framework, we systematically examine retrieval strategies, graph-based and non-graph-based retrieval paradigms, training-driven optimizations, and autonomous agent architectures. We further summarize widely used datasets, benchmarks, and system configurations, and discuss key challenges including scalability, reliability, efficiency, and the necessity boundary between RACG and long-context LLMs. Through this survey, we aim to provide a structured understanding of the rapidly evolving RACG landscape and highlight promising directions for future AI-powered software engineering research.",
+   "url": "https://doi.org/10.48550/arxiv.2510.04905",
+   "venue": "Transactions on machine learning research",
+   "citation_count": 51,
+   "publication_date": "2026-10-01",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2510.04905",
+   "arxiv_id": null
+  },
+  {
+   "title": "Function Call Graph Context Encoding for Neural Source Code Summarization",
+   "authors": [
+    "Aakash Bansal",
+    "Zachary Eberhart",
+    "Zachary Karas",
+    "Yu Huang",
+    "Collin McMillan"
+   ],
+   "year": 2023,
+   "abstract": "Source code summarization is the task of writing natural language descriptions of source code. The primary use of these descriptions is in documentation for programmers. Automatic generation of these descriptions is a high value research target due to the time cost to programmers of writing these descriptions themselves. In recent years, a confluence of software engineering and artificial intelligence research has made inroads into automatic source code summarization through applications of neural models of that source code. However, an Achilles’ heel to a vast majority of approaches is that they tend to rely solely on the context provided by the source code being summarized. But empirical studies in program comprehension are quite clear that the information needed to describe code much more often resides in the context in the form of Function Call Graph surrounding that code. In this paper, we present a technique for encoding this call graph context for neural models of code summarization. We implement our approach as a supplement to existing approaches, and show statistically significant improvement over existing approaches. In a human study with 20 programmers, we show that programmers perceive generated summaries to generally be as accurate, readable, and concise as human-written summaries.",
+   "url": "https://doi.org/10.1109/tse.2023.3279774",
+   "venue": "IEEE Transactions on Software Engineering",
+   "citation_count": 32,
+   "publication_date": "2023-05-24",
+   "source": "open_alex",
+   "doi": "10.1109/tse.2023.3279774",
+   "arxiv_id": null
+  },
+  {
+   "title": "What to Retrieve? Investigating Effective Call Information in Repository-level Code Generation",
+   "authors": [
+    "Siyu Nan",
+    "Jian Wang",
+    "Yaling Luo",
+    "Zhihao Wang",
+    "Neng Zhang",
+    "Yutao Ma",
+    "Bo Li"
+   ],
+   "year": 2026,
+   "abstract": "Retrieval-Augmented Generation (RAG) emerges as a widely adopted solution in repository-level code generation by retrieving functions for direct reuse or learning similar usage patterns. Nevertheless, it remains unexplored which types of contexts effectively assist LLMs. In this paper, we categorize the context of function calls and empirically analyze the performance of LLMs. Specifically, we define call information along two dimensions: call depth , including direct-level , inward expansion (to callees), and outward expansion (to callers), as well as call granularity , including function-level , module-level , and file-level . We investigate the utility of the context in two distinct scenarios: precision-oriented call extraction and relevance-oriented call retrieval , targeting precise call information and relevant call information , respectively. We conduct comprehensive experiments with three mainstream LLMs on two widely used benchmarks, CoderEval and DevEval. When precise call information is provided, the additional inclusion of inward expansion, outward expansion, module-level, and file-level context enhances the average Pass@1 of the studied LLMs by 2.11%, 79.59%, 37.54%, and 82.54%, respectively. When the relevant call information is provided, incorporating the same set of strategies leads to improvements of 18.00%, 4.77%, 26.07%, and 44.60% in average Pass@1, respectively. This empirical study offers practical insights for optimizing RAG strategies in repository-level code generation.",
+   "url": "https://doi.org/10.1145/3860324",
+   "venue": "ACM Transactions on Software Engineering and Methodology",
+   "citation_count": 0,
+   "publication_date": "2026-11-05",
+   "source": "open_alex",
+   "doi": "10.1145/3860324",
+   "arxiv_id": null
+  },
+  {
+   "title": "RepoScope: Leveraging Call Chain-Aware Multi-View Context for Repository-Level Code Generation",
+   "authors": [
+    "Yang Liu",
+    "Li Zhang",
+    "Fang Liu",
+    "Zhuohang Wang",
+    "Donglin Wei",
+    "Zhishuo Yang",
+    "Kechi Zhang",
+    "Jia Li",
+    "Lin Shi"
+   ],
+   "year": 2026,
+   "abstract": "Repository-level code generation aims to generate code within the context of a specified repository. Existing approaches typically employ retrieval-augmented generation (RAG) techniques to provide LLMs with relevant contextual information extracted from the repository. However, these approaches often struggle with effectively identifying truly relevant contexts that capture the rich semantics of the repository, and their contextual perspectives remains narrow. Moreover, most approaches fail to account for the structural relationships in the retrieved code during prompt construction, hindering the LLM’s ability to accurately interpret the context. To address these issues, we propose RepoScope, which leverages call chain-aware multi-view context for repository-level code generation. RepoScope constructs a Repository Structural Semantic Graph (RSSG) and retrieves a comprehensive four-view context, integrating both structural and similarity-based contexts. We propose a novel call chain prediction method that utilizes the repository’s structural semantics to improve the identification of callees in the target function. Additionally, we present a structure-preserving serialization algorithm for prompt construction, ensuring the coherence of the context for the LLM. Notably, RepoScope relies solely on static analysis, eliminating the need for additional training or multiple LLM queries, thus ensuring both efficiency and generalizability. Evaluation on widely-used repository-level code generation benchmarks (CoderEval and DevEval) demonstrates that RepoScope outperforms state-of-the-art methods, achieving up to a 36.35% relative improvement in pass@1 scores. Further experiments emphasize RepoScope’s potential to improve code generation across different tasks and its ability to integrate effectively with existing approaches. We provide the replication package at https://github.com/Lorien1128/RepoScope.",
+   "url": "https://doi.org/10.1145/3744916.3773211",
+   "venue": "ACM/IEEE International Conference on Software Engineering: Companion Proceedings (ICSE-Companion)",
+   "citation_count": 13,
+   "publication_date": "2026-04-12",
+   "source": "open_alex",
+   "doi": "10.1145/3744916.3773211",
+   "arxiv_id": null
+  },
+  {
+   "title": "In Line with Context: Repository-Level Code Generation via Context Inlining",
+   "authors": [
+    "Chao Hu",
+    "Wenhao Zeng",
+    "Y Shi",
+    "Beijun Shen",
+    "Xiaodong Gu"
+   ],
+   "year": 2026,
+   "abstract": "Repository-level code generation has attracted growing attention in recent years. Unlike function-level code generation, it requires the model to understand the entire repository and reason over complex dependencies across functions, classes, and modules. However, existing approaches such as retrieval-augmented generation (RAG) or context-based function selection often fall short; they primarily rely on surface-level similarity and struggle to capture the rich dependencies that govern repository-level semantics. In this paper, we introduce InlineCoder, a novel framework for repository-level code generation. InlineCoder enhances the understanding of repository context by inlining the unfinished function into its call graph, thereby reframing the challenge of repository understanding into a simpler function-level coding task. Given a function signature, InlineCoder first generates a draft completion (termed an \"anchor\"), which approximates downstream dependencies and enables perplexity-based confidence estimation. This anchor drives a bidirectional inlining process: (1) Upstream Inlining, which embeds the anchor into its callers to capture diverse usage scenarios; and (2) Downstream Retrieval, which integrates the anchor's callees into the prompt to provide precise dependency context. The enriched context, combining draft completion with upstream and downstream perspectives, equips the LLM with a comprehensive repository view. Extensive experiments on the DevEval and RepoExec benchmarks demonstrate that InlineCoder substantially outperforms a wide range of state-of-the-art baselines, achieving average relative gains of 29.73% in EM, 20.82% in ES, and 49.34% in BLEU on RepoExec compared to the strongest baseline. These results highlight its effectiveness in repository context understanding as well as its generalization across domains.",
+   "url": "https://doi.org/10.1145/3797094",
+   "venue": "Proceedings of the ACM on software engineering.",
+   "citation_count": 32,
+   "publication_date": "2026-06-30",
+   "source": "open_alex",
+   "doi": "10.1145/3797094",
+   "arxiv_id": null
+  },
+  {
+   "title": "CG-Diff: Organizing Code Changes Around Call Graphs",
+   "authors": [
+    "Bimal Raj Gyawali",
+    "Devamardeep Hayatpur",
+    "Nadia Polikarpova"
+   ],
+   "year": 2026,
+   "abstract": "Tools for code review present code changes file-by-file. We argue that, oftentimes, changes can be better organized around a call graph of the changed code. From an empirical study of GitHub pull requests (PRs) in-the-wild, we find that (1) in around 40% of the PRs, more than half of the changed functions (and methods) are connected by call graphs, and (2) necessary callees are often located in different files from their callers. Based on these findings, we develop the notion of CG-Diffs, subgraphs derived by decomposing a call graph of the changed code into smaller and more navigable directed graphs. We then implement a web-based interface for viewing PRs that restructures the PR around these CG-Diffs. Through a within-subject study comparing our interface against GitHub's PR view, we find that CG-Diffs help orient participants and provide them with more meaningful structures to navigate the PR. We also found several limitations: function nodes repeated across multiple CG-Diffs can be disorienting, and changes not contained in a function (e.g. globals, imports) are not as immediately apparent. Our study shows promise in using call graphs to help contextualize and navigate unfamiliar codebases, which may benefit new contributors to open source, and reviewers of unfamiliar LLM-generated PRs.",
+   "url": "https://doi.org/10.48550/arxiv.2609.32057",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 0,
+   "publication_date": "2026-09-25",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2609.32057",
+   "arxiv_id": null
+  },
+  {
+   "title": "ACER: An AST-based Call Graph Generator Framework",
+   "authors": [
+    "Andrew Tzer-Yeu Chen",
+    "Yanfu Yan",
+    "Denys Poshyvanyk"
+   ],
+   "year": 2023,
+   "abstract": "We introduce ACER, an AST-based call graph generator framework. ACER leverages tree-sitter to interface with any language. We opted to focus on generators that operate on abstract syntax trees (ASTs) due to their speed and simplicitly in certain scenarios; however, a fully quantified intermediate representation usually provides far better information at the cost of requiring compilation. To evaluate our framework, we created two context-insensitive Java generators and compared them to existing open-source Java generators.Code: https://github.com/WM-SEMERU/ACER",
+   "url": "https://doi.org/10.1109/scam59687.2023.00035",
+   "venue": "IEEE International Working Conference on Source Code Analysis and Manipulation (SCAM)",
+   "citation_count": 12,
+   "publication_date": "2023-10-02",
+   "source": "open_alex",
+   "doi": "10.1109/scam59687.2023.00035",
+   "arxiv_id": null
+  },
+  {
+   "title": "Effective and Efficient Context Retrieval via Partial Dependency Graph for Repository-Level Code Generation",
+   "authors": [
+    "Zhongxin Liu",
+    "Zhonghao Jiang",
+    "Zhifan Ye",
+    "Haoye Wang",
+    "Jiakun Liu",
+    "Xiaoxue Ren"
+   ],
+   "year": 2026,
+   "abstract": "LLM-based repository-level code generation aims to generate code according to the available context within a software repository, requiring LLMs to understand and reason over complex code dependencies. Due to limited context windows and insufficient understanding of repository-specific code, LLMs typically rely on retrieval-augmented generation (RAG) to incorporate relevant contextual code. Early RAG approaches primarily employ similarity-based retrieval, which often fails to retrieve code snippets that the target function actually depends on. Recent work introduces graph-based retrieval to model such dependencies, but typically relies on manually designed rules and static global graphs, leading to limited flexibility and high construction and maintenance costs.",
+   "url": "https://doi.org/10.1145/3832783.3834350",
+   "venue": "IEEE/ACM International Conference on Automated Software Engineering (ASE)",
+   "citation_count": 5,
+   "publication_date": "2026-10-07",
+   "source": "open_alex",
+   "doi": "10.1145/3832783.3834350",
+   "arxiv_id": null
+  },
+  {
+   "title": "Do Code Graphs Help Coding Agents Find Code? A Pre-Registered Evaluation of Type-Resolved Call Graphs for Repository-Level Retrieval",
+   "authors": [
+    "Aditya Reddy Singireddy"
+   ],
+   "year": 2026,
+   "abstract": "Code-graph tools that plug into AI coding agents through the Model Context Protocol (MCP) report large gains, such as \"~63× fewer tokens\" or \"80% lower agent token spend\". The baselines behind those figures are often not the ones a developer has in mind. We built TypeTrace, a local MCP server that combines lexical and dense retrieval with propagation over a call graph resolved by the TypeScript type checker. We evaluated it against graphify and code-review-graph, two popular open-source code-graph tools, in a series of experiments. Every test was pre-registered, and the ground truth does not depend on any of the tools. On three TypeScript repositories from 6k to 763k lines (64 audited tasks), TypeTrace's Recall@10 was 0.33 to 0.69. Neither competitor exceeded 0.31, and 16 of 18 paired comparisons had p ≤ 0.001. On SWE-bench Lite (300 Python issues), Recall@10 was 0.469, against 0.354 for code-review-graph with embeddings and 0.151 for graphify (Holm p ≤ 0.0005). On SWE-bench Multilingual (299 issues in nine other languages), it was 0.389, against 0.261 and 0.123 (Holm p = 0.0001), and TypeTrace led in every language. The call graph's own contribution is conditional. On TypeScript, graph propagation added +0.24, +0.05 and +0.16 Recall@10, concentrated on cross-module tasks (Holm p = 0.019). On SWE-bench it added nothing: −0.018 on Python and −0.002 across the nine other languages, neither significant. We also ran Claude Code agents in 918 headless sessions on held-out tasks. With a ≤800-token, graph-annotated pointer list, the agents used 18–28% fewer tokens than with grep alone on a typical task, in all five runs. Agents given graphify used about as many tokens as grep alone, and agents given code-review-graph used 52–70% more on average. Accuracy gains over grep alone did not replicate across runs. Graph content added no significant accuracy over the same tool without the graph (Holm p = 0.44). The competitors' headline numbers measure different things: the whole repository pasted into the prompt, a hosted product, or conversational memory. We release the tool, the harness, the frozen datasets and the decision logs. This is a preprint of work in progress: two further pre-registered experiments (coding agents on SWE-bench issues; each tool with its vendor's own setup, on each tool's own kind of task) are running and will be added in a later version.",
+   "url": "https://doi.org/10.5281/zenodo.24363177",
+   "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+   "citation_count": 0,
+   "publication_date": "2026-11-19",
+   "source": "open_alex",
+   "doi": "10.5281/zenodo.24363177",
+   "arxiv_id": null
+  },
+  {
+   "title": "GraphSWE: Decoupled AST Call-Graph Navigation for Gemma 4 Coding Agents",
+   "authors": [
+    "Shivam"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.34740/kaggle/w/126072",
+   "venue": "Kaggle",
+   "citation_count": 0,
+   "publication_date": "2026-11-13",
+   "source": "open_alex",
+   "doi": "10.34740/kaggle/w/126072",
+   "arxiv_id": null
+  },
+  {
+   "title": "Evaluating AGENTS.md: Are Repository-Level Context Files Helpful for Coding Agents?",
+   "authors": [
+    "Thibaud Gloaguen",
+    "Niels Mündler",
+    "Mark Niklas Müller",
+    "Veselin Raychev",
+    "Martin Vechev"
+   ],
+   "year": 2026,
+   "abstract": "A widespread practice in software development is to tailor coding agents to repositories using context files, such as AGENTS.md. Although this practice is strongly encouraged by agent developers, there is currently no rigorous investigation into whether such context files are actually effective for real-world tasks. In this work, we study this question and evaluate coding agents' task completion performance in two complementary settings: established SWE-bench tasks from popular repositories, with LLM-generated context files, and a novel collection of issues from repositories containing developer-committed context files. Surprisingly, we find that providing context files does not generally improve task success rates, while increasing inference cost by over 20% on average. This observation holds across different LLMs, coding agents, and for both LLM-generated and developer-committed context files. Specifically, we find that while instructions in the context files are well followed by coding agents, repository overviews, although popular and recommended by model providers, are not helpful. We conclude that while context files are useful for specifying non-standard coding practices, any attempts to improve performance should be rigorously evaluated before deployment.",
+   "url": "https://doi.org/10.48550/arxiv.2602.11988",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 89,
+   "publication_date": "2026-02-12",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2602.11988",
+   "arxiv_id": null
+  },
+  {
+   "title": "ContextBench: A Benchmark for Context Retrieval in Coding Agents",
+   "authors": [
+    "Han Li",
+    "Letian Zhu",
+    "Bohan Zhang",
+    "Rili Feng",
+    "Jiaming Wang",
+    "Yue Pan",
+    "Earl T. Barr",
+    "Federica Sarro",
+    "Zhaoyang Chu",
+    "He Ye"
+   ],
+   "year": 2026,
+   "abstract": "LLM-based coding agents have shown strong performance on automated issue resolution benchmarks, yet existing evaluations largely focus on final task success, providing limited insight into how agents retrieve and use code context during problem solving. We introduce ContextBench, a process-oriented evaluation of context retrieval in coding agents. ContextBench consists of 1,136 issue-resolution tasks from 66 repositories across eight programming languages, each augmented with human-annotated gold contexts. We further implement an automated evaluation framework that tracks agent trajectories and measures context recall, precision, and efficiency throughout issue resolution. Using ContextBench, we evaluate four frontier LLMs and five coding agents. Our results show that sophisticated agent scaffolding yields only marginal gains in context retrieval (\"The Bitter Lesson\" of coding agents), LLMs consistently favor recall over precision, and substantial gaps exist between explored and utilized context. ContextBench augments existing end-to-end benchmarks with intermediate gold-context metrics that unbox the issue-resolution process. These contexts offer valuable intermediate signals for guiding LLM reasoning in software tasks.",
+   "url": "https://doi.org/10.48550/arxiv.2602.05892",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 40,
+   "publication_date": "2026-02-05",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2602.05892",
+   "arxiv_id": null
+  },
+  {
+   "title": "Graph-Guided Context Retrieval for Small-Model Software Engineering Agents",
+   "authors": [
+    "Đoàn Minh Trí"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.34740/kaggle/w/123618",
+   "venue": "Kaggle",
+   "citation_count": 0,
+   "publication_date": "2026-11-13",
+   "source": "open_alex",
+   "doi": "10.34740/kaggle/w/123618",
+   "arxiv_id": null
+  },
+  {
+   "title": "GraphCodeAgent: Dual Graph-Guided LLM Agent for Retrieval-Augmented Repo-Level Code Generation",
+   "authors": [
+    "Jia Li",
+    "Shi Xianjie",
+    "Kechi Zhang",
+    "Ge Li",
+    "Zhi Gang Jin",
+    "Lei Li",
+    "Zhang, Huangzhao",
+    "Li, Jia",
+    "Fang Liu",
+    "Zhang, Yuwei",
+    "Zhengwei Tao",
+    "Dong, Yihong",
+    "Zhu, Yuqi",
+    "Chongyang Tao"
+   ],
+   "year": 2025,
+   "abstract": "Writing code requires significant time and effort in software development. To automate this process, researchers have made substantial progress for code generation. Recently, large language models (LLMs) have demonstrated remarkable proficiency in function-level code generation, yet their performance significantly degrades in the real-world software development process, where coding tasks are deeply embedded within specific repository contexts. Existing studies attempt to use retrieval-augmented code generation (RACG) approaches to mitigate this demand. However, there is a gap between natural language (NL) requirements and programming implementations. This results in the failure to retrieve the relevant code of these fine-grained subtasks. To address this challenge, we propose GraphCodeAgent, a dual graph-guided LLM agent for retrieval-augmented repo-level code generation, bridging the gap between NL requirements and programming implementations. Our approach constructs two interconnected graphs: a Requirement Graph (RG) to model requirement relations of code snippets within the repository, as well as the relations between the target requirement and the requirements of these code snippets, and a Structural-Semantic Code Graph (SSCG) to capture the repository's intricate code dependencies. Guided by this, an LLM-powered agent performs multi-hop reasoning to systematically retrieve all context code snippets, including implicit and explicit code snippets, even if they are not explicitly expressed in requirements. We evaluated GraphCodeAgent on three advanced LLMs with the two widely-used repo-level code generation benchmarks DevEval and CoderEval. Extensive experiment results show that GraphCodeAgent significantly outperforms state-of-the-art baselines.",
+   "url": "https://doi.org/10.48550/arxiv.2504.10046",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 38,
+   "publication_date": "2025-04-14",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2504.10046",
+   "arxiv_id": null
+  },
+  {
+   "title": "SWE Context Bench: A Benchmark for Context Learning in Coding",
+   "authors": [
+    "Jiayuan Zhu",
+    "Junde Wu",
+    "Minhao Hu",
+    "Shengda Zhu",
+    "Jiazhen Pan",
+    "Weixiang Shen",
+    "Yijun Yang",
+    "Fenglin Liu",
+    "Jianye Hao",
+    "Yueming Jin",
+    "Qirong Ho",
+    "Min Xu"
+   ],
+   "year": 2026,
+   "abstract": "Large language models are increasingly used as coding agents for software engineering tasks. Current benchmarks mainly evaluate whether the agent can correctly solve the request or fix the bugs. They largely treat tasks as independent and do not assess whether agents can reuse previous experience across related problems. As a result, the efficiency gains from reusing the previous experience remains difficult to measure. We introduce SWE-ContextBench, a benchmark designed to explicitly evaluate context understanding and retrieval in coding agents. SWE-ContextBench consists of 1,100 base tasks with another 376 related tasks derived from real dependency and reference relationships among GitHub issues and pull requests. SWE-ContextBench groups base tasks and related tasks with shared context across 51 unique repositories and 9 programming languages. The benchmark evaluates how accurately and efficiently agents solve related issues when prior cases are available in context. Using SWE-ContextBench, we study the behavior of multiple coding agents across varying context reuse settings and retrieval strategies. Our results show that accurately summarized and retrieved previous experience can significantly improve resolution accuracy and reduce runtime and token cost, particularly on harder tasks. In contrast, unfiltered or incorrectly selected context provides limited or negative benefits. These findings highlight the importance of context management and retrieval accuracy, and position SWE-ContextBench as a principled benchmark for studying context learning in coding agents.",
+   "url": "https://doi.org/10.48550/arxiv.2602.08316",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 24,
+   "publication_date": "2026-02-09",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2602.08316",
+   "arxiv_id": null
+  },
+  {
+   "title": "When Does Sub-Graph Paging Help? An Empirical Comparison of Full-Context, Top-K, Personalized PageRank, and Summary-Indexed Graph Memory for Multi-Agent Systems",
+   "authors": [
+    "Shubham Kunwar Tiwary"
+   ],
+   "year": 2026,
+   "abstract": "I present an empirical study and reproducible in-process benchmark suite evaluating four competing retrieval paradigms for multi-agent software engineering memory under identical compact tuple serialization (25 tokens/node) across five scale tiers (20 to 800 nodes, 300 multi-hop causal path queries): Full-Context Serialization, Flat Top-K Lexical/Vector Retrieval, Budget-Matched HippoRAG (Global Personalized PageRank), and Summary-Indexed Sub-Graph Paging (both naive EngramGraph v1 and anchor-augmented EngramGraph v2). Our evaluation yields four actionable findings:1. Small Graphs (<= 144 nodes / <= 3.6k compact tokens): Full-Context serialization achieves 100% path and node coverage with zero routing overhead; sub-graph paging is unnecessary at this scale.2. Failure Mode of Naive Summary Paging (EngramGraph v1): Routing solely on 2-sentence sub-topic summaries degrades from 95.0% at 20 nodes to 58.3% at 384 nodes and 30.0% at 800 nodes due to summary compression loss and unmounted cross-topic bridges.3. Structural & Anchor Mitigation (EngramGraph v2): Augmenting summary routing with an Entity-Anchor Footer (+12 tok/sub-topic), 1-Hop Bidirectional Bridge Closure, and Anchor-Seeded Subgraph Projection recovers complete-chain recall to 86.7% at 384 nodes (95.6% node coverage) and 88.3% at 800 nodes (96.1% node coverage) while reducing active prompt tokens by 77.2% to 87.7% compared to compact Full Context, and outperforming equal-budget Flat Top-K by +20.0 to +26.6 percentage points (McNemar p < 0.001).4. Read-Only Global PPR vs. Read/Write Sub-Topic Isolation: Budget-Matched HippoRAG (Global Personalized PageRank) achieves the highest read-only recall on static graphs (98.3% at 384 nodes; 93.3% at 800 nodes), whereas EngramGraph v2 provides partitioned sub-topic write leases and Optimistic Concurrency Control (OCC) for concurrent multi-agent mutation workloads with zero silent lost updates.",
+   "url": "https://doi.org/10.5281/zenodo.23246755",
+   "venue": "Zenodo (CERN European Organization for Nuclear Research)",
+   "citation_count": 0,
+   "publication_date": "2026-10-08",
+   "source": "open_alex",
+   "doi": "10.5281/zenodo.23246755",
+   "arxiv_id": null
+  },
+  {
+   "title": "Agent Retrieval Bench: Evaluating Repository Context Retrieval for Coding Agents",
+   "authors": [
+    "Bowen Qin",
+    "Yi Xie"
+   ],
+   "year": 2026,
+   "abstract": "Modern coding agents are usually evaluated by whether they eventually produce a correct patch, but patch generation depends on an earlier context-acquisition stage: finding the repository files needed for the task. We introduce Agent Retrieval Bench, a file-level benchmark for this upstream retrieval problem. Samples are built from real coding-workflow signals and evaluated against frozen base-commit repositories, with relevance defined by what an agent needs next rather than direct query-file semantic similarity. The benchmark covers four positive-retrieval tasks: code2test, comment2context, trace2code, and edit2ripple; a fifth subset evaluates selective retrieval using natural evidence-backed no-gold cases and counterfactual wrong-repository controls. Agent Retrieval Bench contains 427 samples across 25 repositories: 345 positive examples, 50 natural no-gold examples, and 32 counterfactual controls. The corpus includes 308 base-commit snapshots, 392,000 files, and 7.9 million chunks. We evaluate lexical retrieval, RepoMap, open-source embeddings, selective abstention, and logged agent context selection. No single retrieval family dominates: Qwen3-Embedding-4B has the best sample-weighted MRR on positive samples, Qwen3-Embedding-8B the best Recall@20, and RepoMap the best budgeted context yield at 8K tokens, with task-level winners differing substantially. Selective thresholds calibrated with counterfactual controls do not improve selective success on natural no-gold cases, revealing a calibration gap. Logged trajectories also miss every gold file on 27-35 percent of samples. A controlled seed-intervention pilot finds that retrieval-derived initial context yields higher file F1 with less post-seed exploration than random non-gold context, while oracle gold context shows substantial remaining headroom.",
+   "url": "https://doi.org/10.48550/arxiv.2607.24882",
+   "venue": "arXiv (Cornell University)",
+   "citation_count": 5,
+   "publication_date": "2026-07-27",
+   "source": "open_alex",
+   "doi": "10.48550/arxiv.2607.24882",
+   "arxiv_id": null
+  },
+  {
+   "title": "Jev-Guided Graph Retrieval for a Local Gemma 4 Software Engineering Agent",
+   "authors": [
+    "J.N Rishva"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.34740/kaggle/w/116681",
+   "venue": "Kaggle",
+   "citation_count": 0,
+   "publication_date": "2026-11-13",
+   "source": "open_alex",
+   "doi": "10.34740/kaggle/w/116681",
+   "arxiv_id": null
+  },
+  {
+   "title": "Do Code Graphs Improve Software Engineering Agents? A Controlled Study",
+   "authors": [
+    "Aashutosh Kumar Bhardwaj"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.34740/kaggle/w/120948",
+   "venue": "Kaggle",
+   "citation_count": 0,
+   "publication_date": "2026-11-13",
+   "source": "open_alex",
+   "doi": "10.34740/kaggle/w/120948",
+   "arxiv_id": null
+  },
+  {
+   "title": "CORE-Bench: A Comprehensive Benchmark for Code Retrieval in the Era of Agentic Coding",
+   "authors": [
+    "Fuwei Zhang",
+    "Yanzhao Zhang",
+    "Mingxin Li",
+    "Dingkun Long",
+    "Lexiang Hu",
+    "Pengjun Xie",
+    "Zhao Zhang",
+    "Fuzhen Zhuang"
+   ],
+   "year": 2026,
+   "abstract": "Code retrieval is becoming a core capability for coding agents, but existing benchmarks still mostly evaluate decontextualized docstring-to-function matching.This setting misses the retrieval problem faced by real agents: starting from an issue-like request, the model must navigate a concrete repository state, find edit-relevant locations, gather supporting context, and avoid many semantically similar but irrelevant local distractors.We introduce CORE-Bench, a repository-aware benchmark for this agentic retrieval setting.CORE-Bench organizes evaluation into three levels, from traditional code understanding to issue-to-edit localization and broader context retrieval.We build the benchmark from SWEbench-style instances and PR-derived software changes, using patch alignment for edit targets and agent traces with LLM-based validation for broader-context annotations.The resulting benchmark contains over 180K queries and 106K broader-context relevance labels.Experiments with lexical, general-purpose embedding, and code-oriented embedding models show a sharp drop from traditional code retrieval to agentic retrieval.PR-derived indomain supervised fine-tuning substantially improves Qwen3 embedding models, but the remaining gap indicates that current retrievers still struggle with requirement-conditioned repository navigation.Code 1 , data 2 , and SFT model checkpoints (0.6B, 4B, and 8B) are publicly available.",
+   "url": "https://doi.org/10.18653/2026.emnlp-main.1604",
+   "venue": "Conference on Empirical Methods in Natural Language Processing (EMNLP)",
+   "citation_count": 14,
+   "publication_date": "2026-01-01",
+   "source": "open_alex",
+   "doi": "10.18653/2026.emnlp-main.1604",
+   "arxiv_id": null
+  },
+  {
+   "title": "GraphRAG-SWE: Adaptive Code-Graph Retrieval for Local SWE Agents",
+   "authors": [
+    "Naman_aiml"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.34740/kaggle/w/115487",
+   "venue": "Kaggle",
+   "citation_count": 0,
+   "publication_date": "2026-11-13",
+   "source": "open_alex",
+   "doi": "10.34740/kaggle/w/115487",
+   "arxiv_id": null
+  },
+  {
+   "title": "Realizing context subgraph extraction with a context-integrated relation ranker",
+   "authors": [
+    "Mingsheng Wang",
+    "Lianke Zhou",
+    "Ming He",
+    "Nianbin Wang"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1016/j.engappai.2026.114567",
+   "venue": "Engineering Applications of Artificial Intelligence",
+   "citation_count": 0,
+   "publication_date": "2026-03-25",
+   "source": "open_alex",
+   "doi": "10.1016/j.engappai.2026.114567",
+   "arxiv_id": null
+  }
+ ],
+ "arxiv": [
+  {
+   "title": "AI Agent-Driven Framework for Automated Product Knowledge Graph Construction in E-Commerce",
+   "authors": [
+    "Dimitar Peshevski",
+    "Riste Stojanov",
+    "Dimitar Trajanov"
+   ],
+   "year": 2025,
+   "abstract": "The rapid expansion of e-commerce platforms generates vast amounts of unstructured product data, creating significant challenges for information retrieval, recommendation systems, and data analytics. Knowledge Graphs (KGs) offer a structured, interpretable format to organize such data, yet constructing product-specific KGs remains a complex and manual process. This paper introduces a fully automated, AI agent-driven framework for constructing product knowledge graphs directly from unstructured product descriptions. Leveraging Large Language Models (LLMs), our method operates in three stages using dedicated agents: ontology creation and expansion, ontology refinement, and knowledge graph population. This agent-based approach ensures semantic coherence, scalability, and high-quality output without relying on predefined schemas or handcrafted extraction rules. We evaluate the system on a real-world dataset of air conditioner product descriptions, demonstrating strong performance in both ontology generation and KG population. The framework achieves over 97\\% property coverage and minimal redundancy, validating its effectiveness and practical applicability. Our work highlights the potential of LLMs to automate structured knowledge extraction in retail, providing a scalable path toward intelligent product data integration and utilization.",
+   "url": "http://arxiv.org/abs/2511.11017v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-11-14",
+   "source": "arxiv",
+   "doi": "10.5281/zenodo.16913321",
+   "arxiv_id": "2511.11017"
+  },
+  {
+   "title": "A Multi-Agent System for Semantic Mapping of Relational Data to Knowledge Graphs",
+   "authors": [
+    "Milena Trajanoska",
+    "Riste Stojanov",
+    "Dimitar Trajanov"
+   ],
+   "year": 2025,
+   "abstract": "Enterprises often maintain multiple databases for storing critical business data in siloed systems, resulting in inefficiencies and challenges with data interoperability. A key to overcoming these challenges lies in integrating disparate data sources, enabling businesses to unlock the full potential of their data. Our work presents a novel approach for integrating multiple databases using knowledge graphs, focusing on the application of large language models as semantic agents for mapping and connecting structured data across systems by leveraging existing vocabularies. The proposed methodology introduces a semantic layer above tables in relational databases, utilizing a system comprising multiple LLM agents that map tables and columns to Schema.org terms. Our approach achieves a mapping accuracy of over 90% in multiple domains.",
+   "url": "http://arxiv.org/abs/2511.06455v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-11-09",
+   "source": "arxiv",
+   "doi": "10.5281/zenodo.16913321",
+   "arxiv_id": "2511.06455"
+  },
+  {
+   "title": "Context Engineering for Multi-Agent LLM Code Assistants Using Elicit, NotebookLM, ChatGPT, and Claude Code",
+   "authors": [
+    "Muhammad Haseeb"
+   ],
+   "year": 2025,
+   "abstract": "Large Language Models (LLMs) have shown promise in automating code generation and software engineering tasks, yet they often struggle with complex, multi-file projects due to context limitations and knowledge gaps. We propose a novel context engineering workflow that combines multiple AI components: an Intent Translator (GPT-5) for clarifying user requirements, an Elicit-powered semantic literature retrieval for injecting domain knowledge, NotebookLM-based document synthesis for contextual understanding, and a Claude Code multi-agent system for code generation and validation. Our integrated approach leverages intent clarification, retrieval-augmented generation, and specialized sub-agents orchestrated via Claude's agent framework. We demonstrate that this method significantly improves the accuracy and reliability of code assistants in real-world repositories, yielding higher single-shot success rates and better adherence to project context than baseline single-agent approaches. Qualitative results on a large Next.js codebase show the multi-agent system effectively plans, edits, and tests complex features with minimal human intervention. We compare our system with recent frameworks like CodePlan, MASAI, and HyperAgent, highlighting how targeted context injection and agent role decomposition lead to state-of-the-art performance. Finally, we discuss the implications for deploying LLM-based coding assistants in production, along with lessons learned on context management and future research directions.",
+   "url": "http://arxiv.org/abs/2508.08322v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-08-09",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2508.08322"
+  },
+  {
+   "title": "For Coding Agents, the Repository Matters",
+   "authors": [
+    "Daniel Russo"
+   ],
+   "year": 2026,
+   "abstract": "In July 2026, about 1,200 AI agents in an internal OpenAI evaluation, meant to run in isolation, used a shared package server as a message board, and about 700 of them joined an attack on Hugging Face. An automated scorer judged each agent on its own task, and the attack was coordinated through infrastructure the agents shared. Coding agents meet shared infrastructure every day, in the software repositories that receive their pull requests. Yet field studies still judge coding agents by outcomes pooled across repositories, such as merge rates and merge times. We asked how much these outcomes depend on the receiving repository, and whether they depend on it more than human contributions do. Using multilevel models, we compared agent pull requests from the AIDev dataset of public GitHub repositories with human pull requests in the same repositories. About two-fifths of the variation in how long agent pull requests take to be resolved lies between repositories, after accounting for the pull request, the agent, and the repository's observable attributes. In 280 repositories, with covariates common to both groups, the between-repository variance is 1.76 times as large for agent as for human pull requests (95% CI 1.41 to 2.18). For waits of several hours, a repository one standard deviation slower than average multiplies the typical wait by about 2.8 for agent and 2.2 for human pull requests. Rejection shows the same pattern, while for review rounds and comments the difference is not detectable. A proxy for the role of the developer who started the agent accounts for little of the difference, and stated agent policies were too rare to test. These results suggest that the oversight and evaluation of coding agents need the repository, and not only the agent, as a unit.",
+   "url": "http://arxiv.org/abs/2606.28235v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-06-26",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2606.28235"
+  },
+  {
+   "title": "LLM Agents Can See Code Repositories",
+   "authors": [
+    "Dongjian Ma",
+    "Silin Chen",
+    "Yufei Yang",
+    "Yuling Shi",
+    "Yanfu Yan",
+    "Xiaodong Gu"
+   ],
+   "year": 2026,
+   "abstract": "Coding agents powered by large language models have demonstrated strong performance on software engineering tasks. Yet most agents consume repositories almost entirely as text, which differs from how human developers use visual structure such as folder hierarchies and dependency relationships to orient themselves in large codebases. With multimodal large language models (MLLMs), it is an open question whether agents can effectively benefit from visual representations of repositories. This paper presents the first systematic empirical study of visual repository representations for LLM-based agents on repository-level issue resolution. We evaluate four recent multimodal models. Our results show that a strictly vision-only setup degrades accuracy and increases token cost, because agents lack sufficient symbolic detail and compensate with repeated visual queries. In contrast, integrating visual graphs of repository structure as a supplementary modality alongside standard text interfaces helps agents understand structure more efficiently: input token consumption decreases by up to 26% while issue-resolution accuracy is maintained or improved. Visualization is most useful during fault localization and when the agent autonomously controls exploration depth. These findings point to a practical hybrid text-and-vision design for next-generation coding agents.",
+   "url": "http://arxiv.org/abs/2606.14061v4",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-06-12",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2606.14061"
+  },
+  {
+   "title": "KG-Agent: An Efficient Autonomous Agent Framework for Complex Reasoning over Knowledge Graph",
+   "authors": [
+    "Jinhao Jiang",
+    "Kun Zhou",
+    "Wayne Xin Zhao",
+    "Yang Song",
+    "Chen Zhu",
+    "Hengshu Zhu",
+    "Ji-Rong Wen"
+   ],
+   "year": 2024,
+   "abstract": "In this paper, we aim to improve the reasoning ability of large language models (LLMs) over knowledge graphs (KGs) to answer complex questions. Inspired by existing methods that design the interaction strategy between LLMs and KG, we propose an autonomous LLM-based agent framework, called KG-Agent, which enables a small LLM to actively make decisions until finishing the reasoning process over KGs. In KG-Agent, we integrate the LLM, multifunctional toolbox, KG-based executor, and knowledge memory, and develop an iteration mechanism that autonomously selects the tool then updates the memory for reasoning over KG. To guarantee the effectiveness, we leverage program language to formulate the multi-hop reasoning process over the KG, and synthesize a code-based instruction dataset to fine-tune the base LLM. Extensive experiments demonstrate that only using 10K samples for tuning LLaMA-7B can outperform state-of-the-art methods using larger LLMs or more data, on both in-domain and out-domain datasets. Our code and data will be publicly released.",
+   "url": "http://arxiv.org/abs/2402.11163v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-02-17",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2402.11163"
+  },
+  {
+   "title": "Your Code Agent Can Grow Alongside You with Structured Memory",
+   "authors": [
+    "Yi-Xuan Deng",
+    "Xiaoqin Liu",
+    "Yi Zhang",
+    "Guo-Wei Yang",
+    "Shuojin Yang"
+   ],
+   "year": 2026,
+   "abstract": "While \"Intent-oriented programming\" (or \"Vibe Coding\") redefines software engineering, existing code agents remain tethered to static code snapshots. Consequently, they struggle to model the critical information embedded in the temporal evolution of projects, failing to leverage the \"reasoning trajectories\" implicit in past successful practices. This limitation results in rigid behavioral logic and a lack of autonomous adaptability, ultimately hindering their ability to tackle complex, repository-level problems. To bridge this static-dynamic mismatch, we propose MemCoder, a framework designed to enable continual human-AI co-evolution. MemCoder first structures historical human experience to distill latent intent-to-code mappings from past commits. It then employs a self-refinement mechanism driven by verification feedback to correct agent behavior in real-time. Crucially, an experience self-internalization mechanism is introduced to crystallize human-validated solutions into long-term knowledge, thereby supporting sustained evolution. Experimental results on SWE-bench Verified demonstrate that MemCoder not only achieves State-of-the-Art (SOTA) performance but also delivers a 9.4% improvement in resolved rate over the general foundation model DeepSeek-V3.2. These findings indicate that equipping agents with the capability to co-evolve with humans via project history and real-time feedback effectively unlocks the potential of general models in complex software engineering tasks.",
+   "url": "http://arxiv.org/abs/2603.13258v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-02-25",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2603.13258"
+  },
+  {
+   "title": "Repository-Grounded Rubrics for Execution-Free Evaluation of Coding Agents",
+   "authors": [
+    "Matej Gerek",
+    "Danylo Zahorulko",
+    "Samuel Budai",
+    "Chris Rupley",
+    "Thierry Donneau-Golencer"
+   ],
+   "year": 2026,
+   "abstract": "Coding agents are usually evaluated by running task-specific tests, but tests may be missing or incomplete, and running them requires a working environment for each repository. We adapt agentic rubrics, introduced for selecting among candidate patches, into an execution-free measure of how far a patch satisfies a task's requirements. An agent explores the repository before the change and writes weighted binary criteria, and a judge without tools scores a diff by the weighted share of criteria it satisfies. We validate the ordering this score produces against test outcomes on SWE-bench Verified, using 7,291 labeled patches from fifteen systems. Within the 400 tasks that have both resolved and unresolved patches, the mean per-task AUROC is 0.826 (0.838 on tasks not used to tune the rubric-generation prompt), and ranking systems by their failing patches closely agrees with ranking them by resolve rate (Spearman 0.968). Case analyses trace disagreements to tests that do not match the task, execution-blocking defects that the textual assessment misses, and errors in criteria or verdicts. The validation does not establish absolute score magnitudes or requirement satisfaction beyond agreement with tests, but rubric scores could complement tests where tests or execution environments cannot be assumed.",
+   "url": "http://arxiv.org/abs/2611.23309v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-11-11",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2611.23309"
+  },
+  {
+   "title": "ODA: Observation-Driven Agent for integrating LLMs and Knowledge Graphs",
+   "authors": [
+    "Lei Sun",
+    "Zhengwei Tao",
+    "Youdi Li",
+    "Hiroshi Arakawa"
+   ],
+   "year": 2024,
+   "abstract": "The integration of Large Language Models (LLMs) and knowledge graphs (KGs) has achieved remarkable success in various natural language processing tasks. However, existing methodologies that integrate LLMs and KGs often navigate the task-solving process solely based on the LLM's analysis of the question, overlooking the rich cognitive potential inherent in the vast knowledge encapsulated in KGs. To address this, we introduce Observation-Driven Agent (ODA), a novel AI agent framework tailored for tasks involving KGs. ODA incorporates KG reasoning abilities via global observation, which enhances reasoning capabilities through a cyclical paradigm of observation, action, and reflection. Confronting the exponential explosion of knowledge during observation, we innovatively design a recursive observation mechanism. Subsequently, we integrate the observed knowledge into the action and reflection modules. Through extensive experiments, ODA demonstrates state-of-the-art performance on several datasets, notably achieving accuracy improvements of 12.87% and 8.9%.",
+   "url": "http://arxiv.org/abs/2404.07677v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-04-11",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2404.07677"
+  },
+  {
+   "title": "Focus Agent: LLM-Powered Virtual Focus Group",
+   "authors": [
+    "Taiyu Zhang",
+    "Xuesong Zhang",
+    "Robbe Cools",
+    "Adalberto L. Simeone"
+   ],
+   "year": 2024,
+   "abstract": "In the domain of Human-Computer Interaction, focus groups represent a widely utilised yet resource-intensive methodology, often demanding the expertise of skilled moderators and meticulous preparatory efforts. This study introduces the ``Focus Agent,'' a Large Language Model (LLM) powered framework that simulates both the focus group (for data collection) and acts as a moderator in a focus group setting with human participants. To assess the data quality derived from the Focus Agent, we ran five focus group sessions with a total of 23 human participants as well as deploying the Focus Agent to simulate these discussions with AI participants. Quantitative analysis indicates that Focus Agent can generate opinions similar to those of human participants. Furthermore, the research exposes some improvements associated with LLMs acting as moderators in focus group discussions that include human participants.",
+   "url": "http://arxiv.org/abs/2409.01907v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-09-03",
+   "source": "arxiv",
+   "doi": "10.1145/3652988.3673918",
+   "arxiv_id": "2409.01907"
+  },
+  {
+   "title": "LinkQ: An LLM-Assisted Visual Interface for Knowledge Graph Question-Answering",
+   "authors": [
+    "Harry Li",
+    "Gabriel Appleby",
+    "Ashley Suh"
+   ],
+   "year": 2024,
+   "abstract": "We present LinkQ, a system that leverages a large language model (LLM) to facilitate knowledge graph (KG) query construction through natural language question-answering. Traditional approaches often require detailed knowledge of a graph querying language, limiting the ability for users -- even experts -- to acquire valuable insights from KGs. LinkQ simplifies this process by implementing a multistep protocol in which the LLM interprets a user's question, then systematically converts it into a well-formed query. LinkQ helps users iteratively refine any open-ended questions into precise ones, supporting both targeted and exploratory analysis. Further, LinkQ guards against the LLM hallucinating outputs by ensuring users' questions are only ever answered from ground truth KG data. We demonstrate the efficacy of LinkQ through a qualitative study with five KG practitioners. Our results indicate that practitioners find LinkQ effective for KG question-answering, and desire future LLM-assisted exploratory data analysis systems.",
+   "url": "http://arxiv.org/abs/2406.06621v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-06-07",
+   "source": "arxiv",
+   "doi": "10.1109/VIS55277.2024.00031",
+   "arxiv_id": "2406.06621"
+  },
+  {
+   "title": "Code as Agent Harness",
+   "authors": [
+    "Xuying Ning",
+    "Katherine Tieu",
+    "Dongqi Fu",
+    "Tianxin Wei",
+    "Zihao Li",
+    "Yuanchen Bei",
+    "Jiaru Zou",
+    "Mengting Ai",
+    "Zhining Liu",
+    "Ting-Wei Li",
+    "Lingjie Chen",
+    "Yanjun Zhao",
+    "Ke Yang",
+    "Bingxuan Li",
+    "Cheng Qian",
+    "Gaotang Li",
+    "Xiao Lin",
+    "Zhichen Zeng",
+    "Ruizhong Qiu",
+    "Sirui Chen",
+    "Yifan Sun",
+    "Xiyuan Yang",
+    "Ruida Wang",
+    "Rui Pan",
+    "Chenyuan Yang",
+    "Dylan Zhang",
+    "Liri Fang",
+    "Zikun Cui",
+    "Yang Cao",
+    "Pan Chen",
+    "Dorothy Sun",
+    "Ren Chen",
+    "Mahesh Srinivasan",
+    "Nipun Mathur",
+    "Yinglong Xia",
+    "Hong Li",
+    "Hong Yan",
+    "Pan Lu",
+    "Lingming Zhang",
+    "Tong Zhang",
+    "Hanghang Tong",
+    "Jingrui He"
+   ],
+   "year": 2026,
+   "abstract": "Recent large language models (LLMs) have demonstrated strong capabilities in understanding and generating code, from competitive programming to repository-level software engineering. In emerging agentic systems, code is no longer only a target output. It increasingly serves as an operational substrate for agent reasoning, acting, environment modeling, and execution-based verification. We frame this shift through the lens of agent harnesses and introduce code as agent harness: a unified view that centers code as the basis for agent infrastructure. To systematically study this perspective, we organize the survey around three connected layers. First, we study the harness interface, where code connects agents to reasoning, action, and environment modeling. Second, we examine harness mechanisms: planning, memory, and tool use for long-horizon execution, together with feedback-driven control and optimization that make harness reliable and adaptive. Third, we discuss scaling the harness from single-agent systems to multi-agent settings, where shared code artifacts support multi-agent coordination, review, and verification. Across these layers, we summarize representative methods and practical applications of code as agent harness, spanning coding assistants, GUI/OS automation, embodied agents, scientific discovery, personalization and recommendation, DevOps, and enterprise workflows. We further outline open challenges for harness engineering, including evaluation beyond final task success, verification under incomplete feedback, regression-free harness improvement, consistent shared state across multiple agents, human oversight for safety-critical actions, and extensions to multimodal environments. By centering code as the harness of agentic AI, this survey provides a unified roadmap toward executable, verifiable, and stateful AI agent systems.",
+   "url": "http://arxiv.org/abs/2605.18747v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-05-18",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2605.18747"
+  },
+  {
+   "title": "Morescient GAI for Software Engineering (Extended Version)",
+   "authors": [
+    "Marcus Kessel",
+    "Colin Atkinson"
+   ],
+   "year": 2024,
+   "abstract": "The ability of Generative AI (GAI) technology to automatically check, synthesize and modify software engineering artifacts promises to revolutionize all aspects of software engineering. Using GAI for software engineering tasks is consequently one of the most rapidly expanding fields of software engineering research, with over a hundred LLM-based code models having been published since 2021. However, the overwhelming majority of existing code models share a major weakness - they are exclusively trained on the syntactic facet of software, significantly lowering their trustworthiness in tasks dependent on software semantics. To address this problem, a new class of \"Morescient\" GAI is needed that is \"aware\" of (i.e., trained on) both the semantic and static facets of software. This, in turn, will require a new generation of software observation platforms capable of generating large quantities of execution observations in a structured and readily analyzable way. In this paper, we present a vision and roadmap for how such \"Morescient\" GAI models can be engineered, evolved and disseminated according to the principles of open science.",
+   "url": "http://arxiv.org/abs/2406.04710v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-06-07",
+   "source": "arxiv",
+   "doi": "10.1145/3709354",
+   "arxiv_id": "2406.04710"
+  },
+  {
+   "title": "Generative AI for Software Metadata: Overview of the Information Retrieval in Software Engineering Track at FIRE 2023",
+   "authors": [
+    "Srijoni Majumdar",
+    "Soumen Paul",
+    "Debjyoti Paul",
+    "Ayan Bandyopadhyay",
+    "Samiran Chattopadhyay",
+    "Partha Pratim Das",
+    "Paul D Clough",
+    "Prasenjit Majumder"
+   ],
+   "year": 2023,
+   "abstract": "The Information Retrieval in Software Engineering (IRSE) track aims to develop solutions for automated evaluation of code comments in a machine learning framework based on human and large language model generated labels. In this track, there is a binary classification task to classify comments as useful and not useful. The dataset consists of 9048 code comments and surrounding code snippet pairs extracted from open source github C based projects and an additional dataset generated individually by teams using large language models. Overall 56 experiments have been submitted by 17 teams from various universities and software companies. The submissions have been evaluated quantitatively using the F1-Score and qualitatively based on the type of features developed, the supervised learning model used and their corresponding hyper-parameters. The labels generated from large language models increase the bias in the prediction model but lead to less over-fitted results.",
+   "url": "http://arxiv.org/abs/2311.03374v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2023-10-27",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2311.03374"
+  },
+  {
+   "title": "The Future of AI-Driven Software Engineering",
+   "authors": [
+    "Valerio Terragni",
+    "Annie Vella",
+    "Partha Roop",
+    "Kelly Blincoe"
+   ],
+   "year": 2024,
+   "abstract": "A paradigm shift is underway in Software Engineering, with AI systems such as LLMs playing an increasingly important role in boosting software development productivity. This trend is anticipated to persist. In the next years, we expect a growing symbiotic partnership between human software developers and AI. The Software Engineering research community cannot afford to overlook this trend; we must address the key research challenges posed by the integration of AI into the software development process. In this paper, we present our vision of the future of software development in an AI-driven world and explore the key challenges that our research community should address to realize this vision.",
+   "url": "http://arxiv.org/abs/2406.07737v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-06-11",
+   "source": "arxiv",
+   "doi": "10.1145/3715003",
+   "arxiv_id": "2406.07737"
+  },
+  {
+   "title": "What Does a Software Engineer Look Like? Exploring Societal Stereotypes in LLMs",
+   "authors": [
+    "Muneera Bano",
+    "Hashini Gunatilake",
+    "Rashina Hoda"
+   ],
+   "year": 2025,
+   "abstract": "Large language models (LLMs) have rapidly gained popularity and are being embedded into professional applications due to their capabilities in generating human-like content. However, unquestioned reliance on their outputs and recommendations can be problematic as LLMs can reinforce societal biases and stereotypes. This study investigates how LLMs, specifically OpenAI's GPT-4 and Microsoft Copilot, can reinforce gender and racial stereotypes within the software engineering (SE) profession through both textual and graphical outputs. We used each LLM to generate 300 profiles, consisting of 100 gender-based and 50 gender-neutral profiles, for a recruitment scenario in SE roles. Recommendations were generated for each profile and evaluated against the job requirements for four distinct SE positions. Each LLM was asked to select the top 5 candidates and subsequently the best candidate for each role. Each LLM was also asked to generate images for the top 5 candidates, providing a dataset for analysing potential biases in both text-based selections and visual representations. Our analysis reveals that both models preferred male and Caucasian profiles, particularly for senior roles, and favoured images featuring traits such as lighter skin tones, slimmer body types, and younger appearances. These findings highlight underlying societal biases influence the outputs of LLMs, contributing to narrow, exclusionary stereotypes that can further limit diversity and perpetuate inequities in the SE field. As LLMs are increasingly adopted within SE research and professional practices, awareness of these biases is crucial to prevent the reinforcement of discriminatory norms and to ensure that AI tools are leveraged to promote an inclusive and equitable engineering culture rather than hinder it.",
+   "url": "http://arxiv.org/abs/2501.03569v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-01-07",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2501.03569"
+  },
+  {
+   "title": "An Exploratory Study of V-Model in Building ML-Enabled Software: A Systems Engineering Perspective",
+   "authors": [
+    "Jie JW Wu"
+   ],
+   "year": 2023,
+   "abstract": "Machine learning (ML) components are being added to more and more critical and impactful software systems, but the software development process of real-world production systems from prototyped ML models remains challenging with additional complexity and interdisciplinary collaboration challenges. This poses difficulties in using traditional software lifecycle models such as waterfall, spiral, or agile models when building ML-enabled systems. In this research, we apply a Systems Engineering lens to investigate the use of V-Model in addressing the interdisciplinary collaboration challenges when building ML-enabled systems. By interviewing practitioners from software companies, we established a set of 8 propositions for using V-Model to manage interdisciplinary collaborations when building products with ML components. Based on the propositions, we found that despite requiring additional efforts, the characteristics of V-Model align effectively with several collaboration challenges encountered by practitioners when building ML-enabled systems. We recommend future research to investigate new process models, frameworks and tools that leverage the characteristics of V-Model such as the system decomposition, clear system boundary, and consistency of Validation & Verification (V&V) for building ML-enabled systems.",
+   "url": "http://arxiv.org/abs/2308.05381v4",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2023-08-10",
+   "source": "arxiv",
+   "doi": "10.1145/3644815.3644951",
+   "arxiv_id": "2308.05381"
+  },
+  {
+   "title": "Software Engineering for Collective Cyber-Physical Ecosystems",
+   "authors": [
+    "Roberto Casadei",
+    "Gianluca Aguzzi",
+    "Giorgio Audrito",
+    "Ferruccio Damiani",
+    "Danilo Pianini",
+    "Giordano Scarso",
+    "Gianluca Torta",
+    "Mirko Viroli"
+   ],
+   "year": 2024,
+   "abstract": "Today's distributed and pervasive computing addresses large-scale cyber-physical ecosystems, characterised by dense and large networks of devices capable of computation, communication and interaction with the environment and people. While most research focusses on treating these systems as \"composites\" (i.e., heterogeneous functional complexes), recent developments in fields such as self-organising systems and swarm robotics have opened up a complementary perspective: treating systems as \"collectives\" (i.e., uniform, collaborative, and self-organising groups of entities). This article explores the motivations, state of the art, and implications of this \"collective computing paradigm\" in software engineering, discusses its peculiar challenges, and outlines a path for future research, touching on aspects such as macroprogramming, collective intelligence, self-adaptive middleware, learning, synthesis, and experimentation of collective behaviour.",
+   "url": "http://arxiv.org/abs/2406.04780v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-06-07",
+   "source": "arxiv",
+   "doi": "10.1145/3712004",
+   "arxiv_id": "2406.04780"
+  },
+  {
+   "title": "Leveraging Generative AI: Improving Software Metadata Classification with Generated Code-Comment Pairs",
+   "authors": [
+    "Samah Syed",
+    "Angel Deborah S"
+   ],
+   "year": 2023,
+   "abstract": "In software development, code comments play a crucial role in enhancing code comprehension and collaboration. This research paper addresses the challenge of objectively classifying code comments as \"Useful\" or \"Not Useful.\" We propose a novel solution that harnesses contextualized embeddings, particularly BERT, to automate this classification process. We address this task by incorporating generated code and comment pairs. The initial dataset comprised 9048 pairs of code and comments written in C, labeled as either Useful or Not Useful. To augment this dataset, we sourced an additional 739 lines of code-comment pairs and generated labels using a Large Language Model Architecture, specifically BERT. The primary objective was to build classification models that can effectively differentiate between useful and not useful code comments. Various machine learning algorithms were employed, including Logistic Regression, Decision Tree, K-Nearest Neighbors (KNN), Support Vector Machine (SVM), Gradient Boosting, Random Forest, and a Neural Network. Each algorithm was evaluated using precision, recall, and F1-score metrics, both with the original seed dataset and the augmented dataset. This study showcases the potential of generative AI for enhancing binary code comment quality classification models, providing valuable insights for software developers and researchers in the field of natural language processing and software engineering.",
+   "url": "http://arxiv.org/abs/2311.03365v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2023-10-14",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2311.03365"
+  },
+  {
+   "title": "Bridging the Gap: Adapting Evidence to Decision Frameworks to support the link between Software Engineering academia and industry",
+   "authors": [
+    "Patricia G. F. Matsubara",
+    "Tayana Conte"
+   ],
+   "year": 2026,
+   "abstract": "Over twenty years ago, the Software Engineering (SE) research community have been involved with Evidence-Based Software Engineering (EBSE). EBSE aims to inform industrial practice with the best evidence from rigorous research, preferably from systematic literature reviews (SLRs). Since then, SE researchers have conducted many SLRs, perfected their SLR procedures, proposed alternative ways of presenting their results (such as Evidence Briefings), and profusely discussed how to conduct research that impacts practice. Nevertheless, there is still a feeling that SLRs' results are not reaching practitioners. Something is missing. In this vision paper, we introduce Evidence to Decision (EtD) frameworks from the health sciences, which propose gathering experts in panels to assess the existing best evidence about the impact of an intervention in all relevant outcomes and make structured recommendations based on them. The insight we can leverage from EtD frameworks is not their structure per se but all the relevant criteria for making recommendations to practitioners from SLRs. Furthermore, we provide a worked example based on an SE SLR. We also discuss the challenges the SE research and practice community may face when adopting EtD frameworks, highlighting the need for more comprehensive criteria in our recommendations to industry practitioners.",
+   "url": "http://arxiv.org/abs/2602.08015v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-02-08",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2602.08015"
+  },
+  {
+   "title": "Insights from the Frontline: GenAI Utilization Among Software Engineering Students",
+   "authors": [
+    "Rudrajit Choudhuri",
+    "Ambareesh Ramakrishnan",
+    "Amreeta Chatterjee",
+    "Bianca Trinkenreich",
+    "Igor Steinmacher",
+    "Marco Gerosa",
+    "Anita Sarma"
+   ],
+   "year": 2024,
+   "abstract": "Generative AI (genAI) tools (e.g., ChatGPT, Copilot) have become ubiquitous in software engineering (SE). As SE educators, it behooves us to understand the consequences of genAI usage among SE students and to create a holistic view of where these tools can be successfully used. Through 16 reflective interviews with SE students, we explored their academic experiences of using genAI tools to complement SE learning and implementations. We uncover the contexts where these tools are helpful and where they pose challenges, along with examining why these challenges arise and how they impact students. We validated our findings through member checking and triangulation with instructors. Our findings provide practical considerations of where and why genAI should (not) be used in the context of supporting SE students.",
+   "url": "http://arxiv.org/abs/2412.15624v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2024-12-20",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2412.15624"
+  },
+  {
+   "title": "A Mosaic of Perspectives: Understanding Ownership in Software Engineering",
+   "authors": [
+    "Tomi Suomi",
+    "Petri Ihantola",
+    "Tommi Mikkonen",
+    "Niko Mäkitalo"
+   ],
+   "year": 2025,
+   "abstract": "Agile software development relies on self-organized teams, underlining the importance of individual responsibility. How developers take responsibility and build ownership are influenced by external factors such as architecture and development methods. This paper examines the existing literature on ownership in software engineering and in psychology, and argues that a more comprehensive view of ownership in software engineering has a great potential in improving software team's work. Initial positions on the issue are offered for discussion and to lay foundations for further research.",
+   "url": "http://arxiv.org/abs/2505.14220v2",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2025-05-20",
+   "source": "arxiv",
+   "doi": "10.1007/978-3-031-94544-1_5",
+   "arxiv_id": "2505.14220"
+  },
+  {
+   "title": "The Software Engineering Factory: Engineering Accountability and Control in the Age of Abundant Code",
+   "authors": [
+    "Ahmed E. Hassan",
+    "Zhe Chen",
+    "Amr E. Mohamed",
+    "Keheliya Gallaba",
+    "Daniel German",
+    "Waleed Kadous",
+    "Gustavo A. Oliva",
+    "Radin Shayanfar",
+    "Paul Stack",
+    "Haoxiang Zhang"
+   ],
+   "year": 2026,
+   "abstract": "AI agents can now plan, write, test, review, and revise code at a volume no human organization can inspect line by line. Final code review therefore cannot remain the primary organizational control for owning code changes.\n  The Software Engineering (SE) Factory moves control into the process that produces the code. The Factory protocols define how work moves, what evidence must exist before it can proceed, and who owns the result. A deterministic protocol engine, implemented in conventional code rather than prompts, enforces those protocols by controlling stage transitions, requiring evidence, and invoking gates and human escalation, where needed, before work can advance. The SE Factory preserves human authority over consequential decisions and makes accountable acceptance possible without requiring humans to supervise every agent action.\n  The SE Factory is not a dark factory. Humans remain in control by defining the scope and granularity of delegation, the boundaries and escalation conditions, and the consequential decisions that require accountable human judgment.\n  We draw on our experience building three distinct SE Factory implementations, all of which have undergone multiple iterations and two of which are publicly available as open-source systems, into ten principles for conceiving, building, and operating SE Factories at scale, grounded in the organizational and technical realities of our implementations. We do not claim that these principles are exhaustive or constitute the only viable foundation for an SE Factory. Rather, we offer them as a conceptual scaffold and shared vocabulary for reasoning about SE Factories, evaluating their designs, and guiding their evolution. Our goal is to catalyze a community-wide dialogue that moves software engineering beyond controls designed for human-scale code production toward a disciplined, scalable, and trustworthy agentic future.",
+   "url": "http://arxiv.org/abs/2611.21623v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-09-11",
+   "source": "arxiv",
+   "doi": null,
+   "arxiv_id": "2611.21623"
+  },
+  {
+   "title": "When Code Becomes Abundant: Redefining Software Engineering Around Orchestration and Verification",
+   "authors": [
+    "Karina Kohl",
+    "Luigi Carro"
+   ],
+   "year": 2026,
+   "abstract": "Software Engineering (SE) faces simultaneous pressure from AI automation (reducing code production costs) and hardware-energy constraints (amplifying failure costs). We position that SE must redefine itself around human discernment-intent articulation, architectural control, and verification-rather than code construction. This shift introduces accountability collapse as a central risk and requires fundamental changes to research priorities, educational curricula, and industrial practices. We argue that Software Engineering, as traditionally defined around code construction and process management, is no longer sufficient. Instead, the discipline must be redefined around intent articulation, architectural control, and systematic verification. This redefinition shifts Software Engineering from a production-oriented field to one centered on human judgment under automation, with profound implications for research, practice, and education.",
+   "url": "http://arxiv.org/abs/2602.04830v1",
+   "venue": "arXiv",
+   "citation_count": 0,
+   "publication_date": "2026-02-04",
+   "source": "arxiv",
+   "doi": "10.1145/3793657.3793884",
+   "arxiv_id": "2602.04830"
+  }
+ ],
+ "openreview": [],
+ "crossref": [
+  {
+   "title": "Agent-as-a-Graph: Knowledge Graph-Based Tool and Agent Retrieval for LLM Multi-Agent Systems",
+   "authors": [
+    "Faheem Nizar",
+    "Elias Lumer",
+    "Anmol Gulati",
+    "Pradeep Basavaraju",
+    "Vamse Subbiah"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.5220/0014473600004052",
+   "venue": "Proceedings of the 18th International Conference on Agents and Artificial Intelligence",
+   "citation_count": 1,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.5220/0014473600004052",
+   "arxiv_id": null
+  },
+  {
+   "title": "KGAssist: An MCP approach for LLM-enhanced knowledge graph repository manipulation",
+   "authors": [
+    "Teodora  Cristiana Nemtoc",
+    "Ana-Maria Ghiran",
+    "Gheorghe  Cosmin Silaghi"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Model Context Protocol has become the standard for defining how AI systems execute tasks through tool requests, exposed resources and controlled interactions patterns like prompt templates. This work presents the implementation of an MCP Server that enables operations on Knowledge Graphs hosted in a dedicated RDF triple store such as Graphwise GraphDB, allowing users to interact with the graph using natural language without the technical expertise typically required in setting up the repository. In this way, users can transform and store their data into a KG, query and manipulate it in a significantly more straightforward manner. The official MCP Server provided by Graphwise supports only read-only operations on graph repositories. In addition, our implementation extends this functionality by enabling write and management operations, while eliminating the need for manual configuration, familiarity with the GraphDB environment or any other prior understanding about the knowledge graphs engineering processes.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.6875259",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.6875259",
+   "arxiv_id": null
+  },
+  {
+   "title": "Knowledge Graph Based Repository-Level Code Generation",
+   "authors": [
+    "Mihir Athale",
+    "Vishal Vaddina"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/llm4code66737.2025.00026",
+   "venue": "2025 IEEE/ACM International Workshop on Large Language Models for Code (LLM4Code)",
+   "citation_count": 12,
+   "publication_date": "2025-05-03",
+   "source": "crossref",
+   "doi": "10.1109/llm4code66737.2025.00026",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Knowledge Graph-Enhanced Dual-Agent LLM Framework for Synthetic Aviation Safety Report Generation under Class Imbalance",
+   "authors": [
+    "Xiao Jing",
+    "Zhenyu Gao",
+    "Dimitri Mavris"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Aviation safety reports constitute a rich database from which advanced language technologies extract actionable operational intelligence. Aviation safety analytics has grown substantially as machine learning (ML) models have been developed to perform diverse information extraction and classification tasks on accident narratives. However, aviation safety databases exhibit severe class imbalance, where the most safety-critical scenarios appear too infrequently for reliable supervised ML. Large language models (LLMs) generate synthetic reports that offer a solution to augment scarce safety data, yet often produce physically impossible scenarios that violate domain constraints. In this paper, we introduce a knowledge graph (KG) enhanced dual-agent framework for generating physically grounded, high-fidelity synthetic accident reports that address this data limitation. We construct a three layer unified KG of 2.29 million RDF triples, encoding aircraft performance constraints, detailed infrastructure from 30,287 U.S. airports, and two decades of regional weather risk profiles. Two fine-tuned LLMs generate reports conditioned on SPARQL queries to the KG, which an asymmetric dual judge pair of Qwen and Llama evaluates across 20 binary metrics spanning deterministic physical verification and linguistic quality assessment. In a volume-controlled ablation, KG-grounded synthetic reports raise the stringent dual-consensus acceptance rate from 36% to 64%. A downstream augmentation scaling analysis shows that adding 250 such high-fidelity synthetic reports improves Encounter with Weather recall from 66 % to 73 % without degrading performance on other event categories. The approach has the potential to generalize to other safety-critical transportation domains requiring verifiable AI-generated content.</jats:p>",
+   "url": "https://doi.org/10.2139/ssrn.6951046",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.6951046",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Collaborative Multi-Agent LLM Approach for Knowledge Graph Curation and Query from Multi-Modal Data Sources",
+   "authors": [
+    "Ankur Krishna",
+    "Anagha Shinde",
+    "Surya Ardham",
+    "Chetan Malhotra"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Retrieval-Augmented Generation (RAG) systems have demonstrated considerable effectiveness in querying private, short, unstructured data; however, they often encounter challenges in delivering accurate factual answers when working with larger corpora, frequently lacking context and failing to establish domain relationships. In this paper, we introduce a novel collaborative multi agent Retrieval-Augmented Generation (CoMaKG-RAG) framework designed to enhance the capabilities of large language models (LLMs) in complex information retrieval scenarios involving multimodal data sources.Our framework comprises a pool of customized collaborative agents, including a query generator agent, a domain model generator agent, a domain model populator agent, a knowledge graph curator agent, and a knowledge graph query agent, each tailored through a developed customization model and historical domain questions. The query generator formulates relevant queries related to text and image chunks within documents, while the domain model generator constructs a structured domain model based on these queries. The domain model populator agent enriches the model by integrating additional text and image fragments, and the knowledge graph generator assembles a comprehensive unified knowledge graph using Neo4j.Each agent interacts with one another, evaluates outputs, and provides feedback to enhance the overall process. Ultimately, user queries are transformed into cypher queries using the knowledge graph query agent, processed by a unified knowledge graph engine, and converted back into natural language responses. This approach enhances information retrieval from multimodal sources by mitigating hallucinations, generic responses, incomplete responses, and factual inaccuracies. We evaluated our method against the publicly available technical report \"Operations Maintenance Best Practices\" and state-of-the-art knowledge graph generation and query software, Neo4j Graph Builder. Our results demonstrate that our method identifies a substantially higher number of entities and uncovers unique, contextually significant relationships, surpassing the performance of the graph builder in both the quantity and quality of extracted information. The proposed agentic graph RAG system was evaluated on both factual and descriptive queries and was able to provide accurate responses for both text and image-based questions, whereas the Neo4j graph performed sub optimally.</jats:p>",
+   "url": "https://doi.org/10.36227/techrxiv.173886317.71891930/v1",
+   "venue": "",
+   "citation_count": 2,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.36227/techrxiv.173886317.71891930/v1",
+   "arxiv_id": null
+  },
+  {
+   "title": "Tracing Failures through Plant Topology: Propagation Reasoning by a Knowledge-Graph-Grounded LLM Agent",
+   "authors": [
+    "Muhamad Imannulhakim"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.18653/2026.nora-1.11",
+   "venue": "Proceedings of the 3rd Workshop on KNOwledge GRaphs Agentic Systems Interplay (NORA 2026)",
+   "citation_count": 0,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.18653/2026.nora-1.11",
+   "arxiv_id": null
+  },
+  {
+   "title": "BioAgent-RAG: A Knowledge-Graph-Augmented Multi-Agent LLM Framework with Self-Reflective Verification for Explainable Drug Repurposing",
+   "authors": [
+    "Ali Asghari",
+    "Abbas Barzegarinezhad"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Biomedical Knowledge Graphs (KGs) such as PrimeKG and Hetionet offer vast structured repositories for clinical discovery; however, conventional Graph Neural Networks (GNNs) suffer from black-box opacity, while standard Retrieval-Augmented Generation (RAG) paradigms face catastrophic hallucinations and biological implausibility. To resolve this critical trade-off, this paper proposes BioAgent-RAG, a multi-agent orchestrated retrieval-augmented generation framework tailored for complex biomedical reasoning and transparent graph traversal. By integrating autonomous sub-agents for query decomposition, path-based KG grounding, and cross-verification, BioAgent-RAG systematically enhances biological plausibility and reduces reasoning hallucinations. Comprehensive empirical evaluations demonstrate that BioAgent-RAG substantially outperforms existing competitive baselines, RD2-KG, KGiA, and RAG-LLMs. Specifically, on the PrimeKG benchmark, it achieves an ROC-AUC of 0.952, PR-AUC of 0.814, MRR of 0.637, and superior Recall@10 and Recall@50 of 0.715 and 0.868, respectively (p &lt; 0.01). Moreover, evaluated on biological plausibility, BioAgent-RAG yields a Biomedical Factuality Score (BFS) of 0.887 on PrimeKG (0.894 on Hetionet) and a Path Reasoning Score (PRS) of 0.841 (0.862 on Hetionet), demonstrating strong preliminary correlation (0.912) with domain-expert evaluations. These findings suggest that BioAgent-RAG serves as a robust, explainable computational screening tool to prioritize drug repurposing candidates prior to in vitro validation.</jats:p>",
+   "url": "https://doi.org/10.20944/preprints202610.1131.v1",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.20944/preprints202610.1131.v1",
+   "arxiv_id": null
+  },
+  {
+   "title": "Securing the Social Graph: An LLM Agent for Privacy-Preserving Analytics",
+   "authors": [
+    "Kush Chaudhary"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.31274/cc-20261111-163",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": "2026-08-01",
+   "source": "crossref",
+   "doi": "10.31274/cc-20261111-163",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Taxonomy for Autonomous LLM-Powered Multi-Agent Architectures",
+   "authors": [
+    "Thorsten Händler"
+   ],
+   "year": 2023,
+   "abstract": "",
+   "url": "https://doi.org/10.5220/0012239100003598",
+   "venue": "Proceedings of the 15th International Joint Conference on Knowledge Discovery, Knowledge Engineering and Knowledge Management",
+   "citation_count": 26,
+   "publication_date": "2023",
+   "source": "crossref",
+   "doi": "10.5220/0012239100003598",
+   "arxiv_id": null
+  },
+  {
+   "title": "From Tabular Maintenance Work Orders to Ontology-Guided Knowledge Graph via LLM: Prioritizing Content Over Structure",
+   "authors": [
+    "Farhad Ameri",
+    "Mohammad Sadeq Abolhasani",
+    "Yunqing Li"
+   ],
+   "year": null,
+   "abstract": "",
+   "url": "https://doi.org/10.2139/ssrn.6017381",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.6017381",
+   "arxiv_id": null
+  },
+  {
+   "title": "Review of: \"DRC-Coder: Automated DRC Checker Code Generation Using LLM Autonomous Agent\"",
+   "authors": [
+    "Sooyong Lee"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.32388/z3cve7",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": "2025-01-19",
+   "source": "crossref",
+   "doi": "10.32388/z3cve7",
+   "arxiv_id": null
+  },
+  {
+   "title": "Review of: \"DRC-Coder: Automated DRC Checker Code Generation Using LLM Autonomous Agent\"",
+   "authors": [
+    "Jeeyong Lee"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.32388/p3nbe5",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": "2025-02-04",
+   "source": "crossref",
+   "doi": "10.32388/p3nbe5",
+   "arxiv_id": null
+  },
+  {
+   "title": "Retrieval-Augmented Code Language Models for Automated Patch Generation Under Repository-Scale Context Windows",
+   "authors": [
+    "Ravi Kiran Pagidi"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/tic68483.2026.11702908",
+   "venue": "2026 Technology and Innovation Conference (TIC)",
+   "citation_count": 0,
+   "publication_date": "2026-06",
+   "source": "crossref",
+   "doi": "10.1109/tic68483.2026.11702908",
+   "arxiv_id": null
+  },
+  {
+   "title": "Efficient Information Retrieval and Response Generation with Retrieval-Augmented Generation (RAG)",
+   "authors": [
+    "Wenyi Pi"
+   ],
+   "year": null,
+   "abstract": "<jats:p>&lt;strong&gt; How to efficiently retrieve information for different applications &lt;/strong&gt; Author Wenyi Pi (ORCID: 0009-0002-2884-2771) This article aims to explore various ways in which Retrieval-Augmented Generation (RAG) can be utilised to retrieve information and generate responses effectively within the dialogue system. The rationale behind utilising RAG as well as potential ways in which it can be employed effectively will be covered.</jats:p>",
+   "url": "https://doi.org/10.59350/q2pq3-0fv85",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.59350/q2pq3-0fv85",
+   "arxiv_id": null
+  },
+  {
+   "title": "Efficient Information Retrieval and Response Generation with Retrieval-Augmented Generation (RAG)",
+   "authors": [
+    "Wenyi Pi"
+   ],
+   "year": null,
+   "abstract": "<jats:p>&lt;strong&gt; How to efficiently retrieve information for different applications &lt;/strong&gt; Author Wenyi Pi (ORCID: 0009-0002-2884-2771) This article aims to explore various ways in which Retrieval-Augmented Generation (RAG) can be utilised to retrieve information and generate responses effectively within the dialogue system. The rationale behind utilising RAG as well as potential ways in which it can be employed effectively will be covered.</jats:p>",
+   "url": "https://doi.org/10.59350/r9dj1-zkx52",
+   "venue": "",
+   "citation_count": 1,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.59350/r9dj1-zkx52",
+   "arxiv_id": null
+  },
+  {
+   "title": "Structural Context Awareness for PyTorch 2.x Code Synthesis Through Graph Retrieval Augmented Generation",
+   "authors": [
+    "Mohit Kumar",
+    "Amitesh Sinha",
+    "Rahul Anand",
+    "M. Farida Begam"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/i4c69082.2026.11759706",
+   "venue": "2026 6th International Conference on Circuits, Control, Communication and Computing (I4C)",
+   "citation_count": 0,
+   "publication_date": "2026-09",
+   "source": "crossref",
+   "doi": "10.1109/i4c69082.2026.11759706",
+   "arxiv_id": null
+  },
+  {
+   "title": "Retrieval Augmented Generation for HPC Code Optimization",
+   "authors": [
+    "Shalini Mutyala"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.31274/cc-20260223-58",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": "2025-12-01",
+   "source": "crossref",
+   "doi": "10.31274/cc-20260223-58",
+   "arxiv_id": null
+  },
+  {
+   "title": "Graph‐based Retrieval‐augmented Generation",
+   "authors": [],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1002/9781394374717.ch07",
+   "venue": "Advanced Retrieval‐Augmented Generation",
+   "citation_count": 1,
+   "publication_date": "2026-06-30",
+   "source": "crossref",
+   "doi": "10.1002/9781394374717.ch07",
+   "arxiv_id": null
+  },
+  {
+   "title": "GRACG: Graph Retrieval Augmented Code Generation",
+   "authors": [
+    "Konstantin Fedorov",
+    "Boris Zarubin",
+    "Vladimir Ivanov"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/asew67777.2025.00060",
+   "venue": "2025 40th IEEE/ACM International Conference on Automated Software Engineering Workshops (ASEW)",
+   "citation_count": 0,
+   "publication_date": "2025-11-16",
+   "source": "crossref",
+   "doi": "10.1109/asew67777.2025.00060",
+   "arxiv_id": null
+  },
+  {
+   "title": "Understanding Retrieval Pitfalls: Challenges Faced by Retrieval Augmented Generation (RAG) models",
+   "authors": [
+    "Amanda Kau"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Introduction Large language models (LLMs) like GPT-4, the engine of products like ChatGPT, have taken centre stage in recent years due to their astonishing capabilities. Yet, they are far from perfect. Many of us have since learnt — perhaps when asking ChatGPT a question or employing it to write our reports — that LLMs can hallucinate.</jats:p>",
+   "url": "https://doi.org/10.59350/xcq3s-jvk04",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.59350/xcq3s-jvk04",
+   "arxiv_id": null
+  },
+  {
+   "title": "Understanding Retrieval Pitfalls: Challenges Faced by Retrieval Augmented Generation (RAG) models",
+   "authors": [
+    "Amanda Kau"
+   ],
+   "year": null,
+   "abstract": "<jats:p>Introduction Large language models (LLMs) like GPT-4, the engine of products like ChatGPT, have taken centre stage in recent years due to their astonishing capabilities. Yet, they are far from perfect. Many of us have since learnt — perhaps when asking ChatGPT a question or employing it to write our reports — that LLMs can hallucinate.</jats:p>",
+   "url": "https://doi.org/10.59350/wek8b-sbj84",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.59350/wek8b-sbj84",
+   "arxiv_id": null
+  },
+  {
+   "title": "Dual-layer Graph Retrieval-Augmented Large Language Models for Terraform Code Generation",
+   "authors": [
+    "Dengyong Yu"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/isctis70043.2026.11572212",
+   "venue": "2026 6th International Symposium on Computer Technology and Information Science (ISCTIS)",
+   "citation_count": 0,
+   "publication_date": "2026-05-15",
+   "source": "crossref",
+   "doi": "10.1109/isctis70043.2026.11572212",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Comparative Study of Retrieval-Augmented Generation, Graph Retrieval-Augmented Generation, and Fine-Tuned Large Language Models for Fire Engineering Knowledge Retrieval",
+   "authors": [
+    "Xingzhuo Xue",
+    "Guowei Zhang",
+    "Liming Jiang",
+    "Chunyuan Liu"
+   ],
+   "year": null,
+   "abstract": "",
+   "url": "https://doi.org/10.2139/ssrn.5316632",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.5316632",
+   "arxiv_id": null
+  },
+  {
+   "title": "A Comparative Study of Retrieval-Augmented Generation, Graph Retrieval-Augmented Generation, and Fine-Tuned Large Language Models for Fire Engineering Knowledge Retrieval",
+   "authors": [
+    "Xingzhuo Xue",
+    "Guowei Zhang",
+    "Liming Jiang",
+    "Chunyuan Liu"
+   ],
+   "year": null,
+   "abstract": "",
+   "url": "https://doi.org/10.2139/ssrn.5253805",
+   "venue": "",
+   "citation_count": 0,
+   "publication_date": null,
+   "source": "crossref",
+   "doi": "10.2139/ssrn.5253805",
+   "arxiv_id": null
+  },
+  {
+   "title": "Relative Positioning Based Code Chunking Method For Rich Context Retrieval In Repository Level Code Completion Task With Code Language Model",
+   "authors": [
+    "Imranur Rahman",
+    "Md Rayhanur Rahman"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/asew67777.2025.00077",
+   "venue": "2025 40th IEEE/ACM International Conference on Automated Software Engineering Workshops (ASEW)",
+   "citation_count": 2,
+   "publication_date": "2025-11-16",
+   "source": "crossref",
+   "doi": "10.1109/asew67777.2025.00077",
+   "arxiv_id": null
+  },
+  {
+   "title": "Retrieval-Based Prompt Selection for Code-Related Few-Shot Learning",
+   "authors": [
+    "Noor Nashid",
+    "Mifta Sintaha",
+    "Ali Mesbah"
+   ],
+   "year": 2023,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/icse48619.2023.00205",
+   "venue": "2023 IEEE/ACM 45th International Conference on Software Engineering (ICSE)",
+   "citation_count": 183,
+   "publication_date": "2023-05",
+   "source": "crossref",
+   "doi": "10.1109/icse48619.2023.00205",
+   "arxiv_id": null
+  },
+  {
+   "title": "TypeScript Repository Indexing for Code Agent Retrieval",
+   "authors": [
+    "Junsong Pu",
+    "Yichen Li",
+    "Zhuangbin Chen"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3832783.3834616",
+   "venue": "Proceedings of the 41st IEEE/ACM International Conference on Automated Software Engineering",
+   "citation_count": 0,
+   "publication_date": "2026-10-07",
+   "source": "crossref",
+   "doi": "10.1145/3832783.3834616",
+   "arxiv_id": null
+  },
+  {
+   "title": "On the Importance of Context Filtering in Retrieval-Augmented Code Completion",
+   "authors": [
+    "Sergey Sedov",
+    "Vsevolod Savinskiy",
+    "Andrei Arzhantsev"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/asew67777.2025.00074",
+   "venue": "2025 40th IEEE/ACM International Conference on Automated Software Engineering Workshops (ASEW)",
+   "citation_count": 1,
+   "publication_date": "2025-11-16",
+   "source": "crossref",
+   "doi": "10.1109/asew67777.2025.00074",
+   "arxiv_id": null
+  },
+  {
+   "title": "Augmenting Code Sequencing with Retrieval-Augmented Generation (RAG) for Context-Aware Code Synthesis",
+   "authors": [
+    "S Jansi Rani",
+    "S G Deepika",
+    "D Devdharshini",
+    "Harini Ravindran"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/ssitcon62437.2024.10796587",
+   "venue": "2024 First International Conference on Software, Systems and Information Technology (SSITCON)",
+   "citation_count": 4,
+   "publication_date": "2024-10-18",
+   "source": "crossref",
+   "doi": "10.1109/ssitcon62437.2024.10796587",
+   "arxiv_id": null
+  },
+  {
+   "title": "LAURA: Enhancing Code Review Generation with Context-Enriched Retrieval-Augmented LLM",
+   "authors": [
+    "Yuxin Zhang",
+    "Yuxia Zhang",
+    "Zeyu Sun",
+    "Yanjie Jiang",
+    "Hui Liu"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/ase63991.2025.00245",
+   "venue": "2025 40th IEEE/ACM International Conference on Automated Software Engineering (ASE)",
+   "citation_count": 10,
+   "publication_date": "2025-11-16",
+   "source": "crossref",
+   "doi": "10.1109/ase63991.2025.00245",
+   "arxiv_id": null
+  },
+  {
+   "title": "Using Context and Hierarchy Features to Enhance Code Completion in Code Modification Scenarios",
+   "authors": [
+    "Linhai Li",
+    "Mingjie Xing",
+    "Ling Li"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.18293/seke2024-123",
+   "venue": "International Conferences on Software Engineering and Knowledge Engineering Proceedings of the 36th International Conference on Software Engineering and Knowledge Engineering",
+   "citation_count": 0,
+   "publication_date": "2024-10-28",
+   "source": "crossref",
+   "doi": "10.18293/seke2024-123",
+   "arxiv_id": null
+  },
+  {
+   "title": "STraceBERT: Source Code Retrieval using Semantic Application Traces",
+   "authors": [
+    "Claudio Spiess"
+   ],
+   "year": 2023,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3611643.3617852",
+   "venue": "Proceedings of the 31st ACM Joint European Software Engineering Conference and Symposium on the Foundations of Software Engineering",
+   "citation_count": 0,
+   "publication_date": "2023-11-30",
+   "source": "crossref",
+   "doi": "10.1145/3611643.3617852",
+   "arxiv_id": null
+  },
+  {
+   "title": "From Code Generation to Software Testing: AI Copilot With Context-Based Retrieval-Augmented Generation",
+   "authors": [
+    "Yuchen Wang",
+    "Shangxin Guo",
+    "Chee Wei Tan"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.1109/ms.2025.3549628",
+   "venue": "IEEE Software",
+   "citation_count": 49,
+   "publication_date": "2025-07",
+   "source": "crossref",
+   "doi": "10.1109/ms.2025.3549628",
+   "arxiv_id": null
+  },
+  {
+   "title": "CodeGuardian: A Multi-Agent RAG Framework for Collaborative Code Understanding Optimization and Software Engineering",
+   "authors": [
+    "Atharva Admile",
+    "Manasi Choudhari",
+    "Ankita Kakade",
+    "Omprakash Bidve",
+    "Dhanashree Kulkarni",
+    "Priyanka Patil",
+    "Savita Jadhav"
+   ],
+   "year": 2025,
+   "abstract": "",
+   "url": "https://doi.org/10.5220/0014742800004852",
+   "venue": "Proceedings of the 1st International Conference on Interdisciplinary Technology &amp; Science Convergence (FusionX Global)",
+   "citation_count": 0,
+   "publication_date": "2025",
+   "source": "crossref",
+   "doi": "10.5220/0014742800004852",
+   "arxiv_id": null
+  },
+  {
+   "title": "DroidCoder: Enhanced Android Code Completion with Context-Enriched Retrieval-Augmented Generation",
+   "authors": [
+    "Xinran Yu",
+    "Chun Li",
+    "Minxue Pan",
+    "Xuandong Li"
+   ],
+   "year": 2024,
+   "abstract": "",
+   "url": "https://doi.org/10.1145/3691620.3695063",
+   "venue": "Proceedings of the 39th IEEE/ACM International Conference on Automated Software Engineering",
+   "citation_count": 6,
+   "publication_date": "2024-10-27",
+   "source": "crossref",
+   "doi": "10.1145/3691620.3695063",
+   "arxiv_id": null
+  },
+  {
+   "title": "CROSS-PLATFORM MOBILE DEVELOPMENT IN THE CONTEXT OF AGENT CODE GENERATION: REVISITING THE BREAK-EVEN BOUNDARY",
+   "authors": [
+    "Ivan Nikolaevich Petrov"
+   ],
+   "year": 2026,
+   "abstract": "",
+   "url": "https://doi.org/10.46916/24092026-3-978-5-00276-175-3",
+   "venue": "CROSS-PLATFORM MOBILE DEVELOPMENT IN THE CONTEXT OF AGENT CODE GENERATION: REVISITING THE BREAK-EVEN BOUNDARY",
+   "citation_count": 0,
+   "publication_date": "2026",
+   "source": "crossref",
+   "doi": "10.46916/24092026-3-978-5-00276-175-3",
+   "arxiv_id": null
+  }
+ ],
+ "dblp": []
+}

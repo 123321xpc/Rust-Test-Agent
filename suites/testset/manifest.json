@@ -1,7 +1,7 @@
 {
   "version": 1,
   "source_image_count": 113,
-  "selection": "25 small patches (at most 15 changed lines) and 25 medium patches (16-150 changed lines); all six large patches removed; ten small tasks chosen from already-cached candidate images and three additional small task images built through the configured proxy; selected Cargo toolchains are Rust 1.40 or newer",
+  "selection": "25 small patches (at most 15 changed lines), 20 medium patches (16-150 changed lines), and 5 large patches (>150 changed lines); ten small tasks chosen from already-cached candidate images and three additional small task images built through the configured proxy; selected Cargo toolchains are Rust 1.40 or newer",
   "validation_instance_ids": [
     "ast-grep__ast-grep-1707",
     "axodotdev__cargo-dist-555",
@@ -35,6 +35,15 @@
       "size": "medium"
     },
     {
+      "instance_id": "async-graphql__async-graphql-10",
+      "repo": "async-graphql/async-graphql",
+      "base_commit": "ba64ecc31d8c94b29b481a4c6a6573e397a1a132",
+      "image": "rustbench/async-graphql__async-graphql:pr-10-rust-1.42.0-ba64ecc31d8c-96e98072ab",
+      "rust_toolchain": "1.42.0",
+      "patch_changed_lines": 167,
+      "size": "large"
+    },
+    {
       "instance_id": "async-graphql__async-graphql-1048",
       "repo": "async-graphql/async-graphql",
       "base_commit": "b2acefdf602e91d451ba01730c8a38a8f9d30abc",
@@ -42,15 +51,6 @@
       "rust_toolchain": "1.63.0",
       "patch_changed_lines": 4,
       "size": "small"
-    },
-    {
-      "instance_id": "async-graphql__async-graphql-1099",
-      "repo": "async-graphql/async-graphql",
-      "base_commit": "49b6fa4f9f3a679a318fb489fe2d017c38b09237",
-      "image": "rustbench/async-graphql__async-graphql:pr-1099-rust-1.64.0-49b6fa4f9f3a-8c5bb4c6af",
-      "rust_toolchain": "1.64.0",
-      "patch_changed_lines": 26,
-      "size": "medium"
     },
     {
       "instance_id": "async-graphql__async-graphql-1228",
@@ -107,15 +107,6 @@
       "size": "medium"
     },
     {
-      "instance_id": "aya-rs__aya-774",
-      "repo": "aya-rs/aya",
-      "base_commit": "792f467d40dc4c6c543c62dda7a608863fc364dc",
-      "image": "rustbench/aya-rs__aya:pr-774-rust-1.72.0-792f467d40dc-88820f318b",
-      "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 20,
-      "size": "medium"
-    },
-    {
       "instance_id": "aya-rs__aya-897",
       "repo": "aya-rs/aya",
       "base_commit": "b6a84b658ae00f23d0f1721c30d11f2e57f99eab",
@@ -143,6 +134,24 @@
       "size": "small"
     },
     {
+      "instance_id": "bevyengine__bevy-15546",
+      "repo": "bevyengine/bevy",
+      "base_commit": "429987ebf811da7fa30adc57dca5d83ed9c7e871",
+      "image": "rustbench/bevyengine__bevy:pr-15546-rust-1.81.0-429987ebf811-fa6ea9cadf",
+      "rust_toolchain": "1.81.0",
+      "patch_changed_lines": 299,
+      "size": "large"
+    },
+    {
+      "instance_id": "biomejs__biome-2404",
+      "repo": "biomejs/biome",
+      "base_commit": "60671ec3a4c59421583d5d1ec8cfe30d45b27cd7",
+      "image": "rustbench/biomejs__biome:pr-2404-rust-1.77.2-60671ec3a4c5-33e5a570ec",
+      "rust_toolchain": "1.77.2",
+      "patch_changed_lines": 317,
+      "size": "large"
+    },
+    {
       "instance_id": "boa-dev__boa-4047",
       "repo": "boa-dev/boa",
       "base_commit": "c609fbcd2dfef918add06f4c19818f01ef0c50b7",
@@ -152,13 +161,13 @@
       "size": "medium"
     },
     {
-      "instance_id": "cargo-generate__cargo-generate-474",
+      "instance_id": "cargo-generate__cargo-generate-372",
       "repo": "cargo-generate/cargo-generate",
-      "base_commit": "86bd44b49a0b9acf0fa09bdbdd49db7fcc88abf8",
-      "image": "rustbench/cargo-generate__cargo-generate:pr-474-rust-1.56.0-86bd44b49a0b-8bf1a68cc2",
-      "rust_toolchain": "1.56.0",
-      "patch_changed_lines": 19,
-      "size": "medium"
+      "base_commit": "4daf0d95d5238250edbcb4a596b1c85ae25faec7",
+      "image": "rustbench/cargo-generate__cargo-generate:pr-372-rust-1.53.0-4daf0d95d523-836f161c14",
+      "rust_toolchain": "1.53.0",
+      "patch_changed_lines": 178,
+      "size": "large"
     },
     {
       "instance_id": "cargo-generate__cargo-generate-511",
@@ -177,15 +186,6 @@
       "rust_toolchain": "1.81.0",
       "patch_changed_lines": 2,
       "size": "small"
-    },
-    {
-      "instance_id": "chronotope__chrono-378",
-      "repo": "chronotope/chrono",
-      "base_commit": "b9cd0ce8039a03db54de9049b574aedcad2269c1",
-      "image": "rustbench/chronotope__chrono:pr-378-rust-1.40.0-b9cd0ce8039a-39d9dff17e",
-      "rust_toolchain": "1.40.0",
-      "patch_changed_lines": 138,
-      "size": "medium"
     },
     {
       "instance_id": "chronotope__chrono-445",
@@ -269,6 +269,15 @@
       "size": "medium"
     },
     {
+      "instance_id": "killercup__cargo-edit-732",
+      "repo": "killercup/cargo-edit",
+      "base_commit": "07c27ad3314463f97abdfd6690035aadf129d122",
+      "image": "rustbench/killercup__cargo-edit:pr-732-rust-1.62.0-07c27ad33144-4c6820f7d2",
+      "rust_toolchain": "1.62.0",
+      "patch_changed_lines": 231,
+      "size": "large"
+    },
+    {
       "instance_id": "mozilla__cbindgen-494",
       "repo": "mozilla/cbindgen",
       "base_commit": "17d7aad7d07dce8aa665aedbc75c39953afe1600",
@@ -311,15 +320,6 @@
       "image": "rustbench/rust-fuzz__cargo-fuzz:pr-388-rust-1.82.0-a608970259c3-ec6bdf3d81",
       "rust_toolchain": "1.82.0",
       "patch_changed_lines": 33,
-      "size": "medium"
-    },
-    {
-      "instance_id": "rust-lang__cc-rs-1181",
-      "repo": "rust-lang/cc-rs",
-      "base_commit": "eb3390615747fde57f7098797b2acb1aec80f539",
-      "image": "rustbench/rust-lang__cc-rs:pr-1181-rust-1.80.1-eb3390615747-26f4c6ec4e",
-      "rust_toolchain": "1.80.1",
-      "patch_changed_lines": 39,
       "size": "medium"
     },
     {

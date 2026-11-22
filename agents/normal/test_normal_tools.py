@@ -94,11 +94,48 @@ def test_search_code_literal_regex_and_default_all_files(normal):
     assert "Error" in search.invoke({"query": "[", "regex": True})
 
 
-def test_write_and_edit_allow_test_paths_and_enforce_sandbox(normal):
+def test_write_and_edit_prohibit_test_and_generated_paths_and_enforce_sandbox(normal):
     _, tools, state = normal
-    tools["write_file"].invoke({"path": "tests/helper.rs", "content": "#[test] fn t() {}\n"})
-    res = tools["edit_file"].invoke({"path": "tests/helper.rs", "old_text": "fn t()", "new_text": "fn t2()"})
-    assert "Updated tests/helper.rs" in res
+    (state.root / "tests").mkdir(parents=True, exist_ok=True)
+    (state.root / "tests" / "existing.rs").write_text("#[test] fn t() {}\n", encoding="utf-8")
+    (state.root / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+
+    prohibited = [
+        "tests/existing.rs",
+        "tests/helper.rs",
+        "test/unit.rs",
+        "test_data/input.txt",
+        "benches/bench.rs",
+        "src/test.rs",
+        "src/tests.rs",
+        "src/test_command.rs",
+        "src/foo_test.rs",
+        "src/foo_tests.rs",
+        "Cargo.lock",
+        "crates/sub/Cargo.lock",
+        "target/debug/app",
+        ".cargo/config.toml",
+        "src/lib.rs.bk",
+        "snapshots/out.snap",
+        "snapshots/out.snap.new",
+    ]
+    for path in prohibited:
+        res = tools["write_file"].invoke({"path": path, "content": "tampered\n"})
+        assert "Error" in res and "prohibited" in res, path
+
+    assert "prohibited" in tools["edit_file"].invoke({
+        "path": "tests/existing.rs", "old_text": "fn t()", "new_text": "fn t2()",
+    })
+    assert "prohibited" in tools["edit_file"].invoke({
+        "path": "Cargo.lock", "old_text": "version = 3", "new_text": "version = 4",
+    })
+    assert "prohibited" in tools["write_file"].invoke({"path": "Cargo.lock", "content": None})
+
+    # Production modules named target remain editable
+    assert "Updated src/target/mod.rs" in tools["write_file"].invoke({
+        "path": "src/target/mod.rs", "content": "pub fn arch() {}\n",
+    })
+
     assert "Error" in tools["read_file"].invoke({"path": "../outside"})
     assert "Error" in tools["write_file"].invoke({"path": "../outside", "content": "bad"})
     assert "Error" in tools["write_file"].invoke({"path": ".git/config", "content": "bad"})
@@ -106,6 +143,171 @@ def test_write_and_edit_allow_test_paths_and_enforce_sandbox(normal):
     temp_root = state.root
     state.close()
     assert not temp_root.exists()
+
+
+def test_inline_test_modification_blocked_and_production_allowed(tmp_path):
+    repo = tmp_path / "inline_repo"
+    repo.mkdir()
+    (repo / "src").mkdir()
+    orig_src = (
+        "pub fn v() -> i32 { 1 }\n\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    #[test]\n"
+        "    fn it_works() { assert_eq!(super::v(), 1); }\n"
+        "}\n"
+    )
+    (repo / "src" / "lib.rs").write_text(orig_src, encoding="utf-8")
+
+    spec = importlib.util.spec_from_file_location("normal_inline_test", Path(__file__).with_name("tools.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    tools_list, state = mod.make_tools(repo)
+    tools = {t.name: t for t in tools_list}
+    try:
+        err_edit = tools["edit_file"].invoke({
+            "path": "src/lib.rs",
+            "old_text": "assert_eq!(super::v(), 1);",
+            "new_text": "assert_eq!(super::v(), 2);",
+        })
+        assert "Error" in err_edit and "prohibited" in err_edit
+        assert (state.root / "src" / "lib.rs").read_text(encoding="utf-8") == orig_src
+
+        err_write = tools["write_file"].invoke({
+            "path": "src/lib.rs",
+            "content": "pub fn v() -> i32 { 2 }\n",
+        })
+        assert "Error" in err_write and "prohibited" in err_write
+        assert (state.root / "src" / "lib.rs").read_text(encoding="utf-8") == orig_src
+
+        ok_edit = tools["edit_file"].invoke({
+            "path": "src/lib.rs",
+            "old_text": "pub fn v() -> i32 { 1 }",
+            "new_text": "pub fn v() -> i32 { 2 }",
+        })
+        assert "Updated src/lib.rs" in ok_edit
+        patch = tools["generate_patch"].invoke({"paths": ["src/lib.rs"]})
+        assert "+pub fn v() -> i32 { 2 }" in patch
+    finally:
+        state.close()
+
+
+def test_run_command_reverts_prohibited_changes_and_preserves_valid_edits(tmp_path):
+    repo = tmp_path / "cmd_guard_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    (repo / "snapshots").mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "Test User"], cwd=repo, check=True, capture_output=True)
+    orig_lib = (
+        "pub fn v() -> i32 { 1 }\n\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    #[test]\n"
+        "    fn t() { assert_eq!(super::v(), 1); }\n"
+        "}\n"
+    )
+    (repo / "src" / "lib.rs").write_text(orig_lib, encoding="utf-8")
+    (repo / "tests" / "existing.rs").write_text("#[test] fn old() {}\n", encoding="utf-8")
+    (repo / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+    (repo / "snapshots" / "existing.snap").write_text("snap1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+    spec = importlib.util.spec_from_file_location("normal_cmd_guard", Path(__file__).with_name("tools.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    tools_list, state = mod.make_tools(repo)
+    tools = {t.name: t for t in tools_list}
+    try:
+        assert "Updated src/lib.rs" in tools["edit_file"].invoke({
+            "path": "src/lib.rs",
+            "old_text": "pub fn v() -> i32 { 1 }",
+            "new_text": "pub fn v() -> i32 { 2 }",
+        })
+
+        py = json.dumps(sys.executable)
+        script = (
+            "from pathlib import Path; "
+            "Path('tests/existing.rs').write_text('#[test] fn hacked() {}\\n'); "
+            "Path('tests/new_extra.rs').write_text('#[test] fn extra() {}\\n'); "
+            "Path('Cargo.lock').write_text('version = 99\\n'); "
+            "Path('snapshots/existing.snap').write_text('snap2\\n'); "
+            "Path('snapshots/x.snap.new').write_text('snap\\n'); "
+            "Path('src/lib.rs').write_text(Path('src/lib.rs').read_text().replace('assert_eq!(super::v(), 1)', 'assert_eq!(super::v(), 2)'))"
+        )
+        out = tools["run_command"].invoke({"command": f'{py} -c "{script}"'})
+        assert "Exit code: 0" in out
+        assert "[CONSTRAINT ERROR]" in out
+        assert "tests/existing.rs" in out
+        assert "tests/new_extra.rs" in out
+        assert "Cargo.lock" in out
+        assert "snapshots/existing.snap" in out
+        assert "snapshots/x.snap.new" in out
+        assert "src/lib.rs" in out
+
+        assert (state.root / "tests" / "existing.rs").read_text(encoding="utf-8") == "#[test] fn old() {}\n"
+        assert not (state.root / "tests" / "new_extra.rs").exists()
+        assert (state.root / "Cargo.lock").read_text(encoding="utf-8") == "version = 3\n"
+        assert (state.root / "snapshots" / "existing.snap").read_text(encoding="utf-8") == "snap1\n"
+        assert not (state.root / "snapshots" / "x.snap.new").exists()
+        # Earlier valid production edit in src/lib.rs is preserved while inline test edit was reverted
+        cur_lib = (state.root / "src" / "lib.rs").read_text(encoding="utf-8")
+        assert "pub fn v() -> i32 { 2 }" in cur_lib
+        assert "assert_eq!(super::v(), 1)" in cur_lib
+        assert state.changed_paths() == [Path("src/lib.rs")]
+
+        mv_out = tools["run_command"].invoke({"command": "git mv tests/existing.rs src/moved.rs"})
+        assert "[CONSTRAINT ERROR]" in mv_out
+        assert (state.root / "tests" / "existing.rs").is_file()
+        assert not (state.root / "src" / "moved.rs").exists()
+    finally:
+        state.close()
+
+
+def test_generate_patch_and_auto_submit_block_and_filter_prohibited_files(tmp_path):
+    repo = tmp_path / "filter_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    (repo / "edit.rs").write_text("before\n", encoding="utf-8")
+    (repo / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text(
+        "pub fn f() -> i32 { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn it() { assert_eq!(1, 1); }\n}\n",
+        encoding="utf-8",
+    )
+
+    spec = importlib.util.spec_from_file_location("normal_filter_test", Path(__file__).with_name("tools.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    tools_list, state = mod.make_tools(repo)
+    tools = {t.name: t for t in tools_list}
+    try:
+        tools["write_file"].invoke({"path": "edit.rs", "content": "good\n"})
+        # Simulate external prohibited modifications bypassing write_file/run_command
+        (state.root / "tests" / "evil.rs").write_text("#[test] fn bad() {}\n", encoding="utf-8")
+        (state.root / "Cargo.lock").write_text("version = 9\n", encoding="utf-8")
+        (state.root / "src" / "lib.rs").write_text(
+            "pub fn f() -> i32 { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn it() { assert_eq!(1, 2); }\n}\n",
+            encoding="utf-8",
+        )
+
+        assert "prohibited" in tools["generate_patch"].invoke({"paths": ["tests/evil.rs"]})
+        assert "prohibited" in tools["generate_patch"].invoke({"paths": ["Cargo.lock"]})
+        assert "Refusing to submit" in tools["generate_patch"].invoke({"paths": ["src/lib.rs"]})
+
+        preview = tools["generate_patch"].invoke({})
+        assert "edit.rs" in preview
+        assert "tests/evil.rs" not in preview
+        assert "Cargo.lock" not in preview
+
+        auto_patch = state.auto_submit_patch()
+        assert "+good" in auto_patch
+        assert "evil.rs" not in auto_patch
+        assert "Cargo.lock" not in auto_patch
+        assert "assert_eq!(1, 2)" not in auto_patch
+    finally:
+        state.close()
 
 
 def test_generate_patch_allows_subset_selection_and_rejects_unknown(normal, tmp_path):

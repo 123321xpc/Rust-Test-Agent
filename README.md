@@ -28,14 +28,16 @@ This repository contains the official dataset, evaluation harness, agent framewo
   - [Running RustForger](#running-rustforger)
   - [Extracting Patches](#extracting-patches)
   - [Repair Records & Traces](#repair-records--traces)
-- [Baseline Agents](#-baseline-agents)
-  - [SWE-agent](#swe-agent)
-  - [Normal Baseline (LangChain ReAct)](#normal-baseline-langchain-react)
-  - [Test Baseline](#test-baseline)
-- [Jifang Development Validation Set](#jifang-development-validation-set)
+- [Agents & Baselines](#-agents--baselines)
+  - [SWE-agent (`agents/swe_agent`)](#swe-agent-agentsswe_agent)
+  - [Normal Baseline (`agents/normal`)](#normal-baseline-agentsnormal)
+  - [ACI-impr (`agents/ACI-impr`)](#aci-impr-agentsaci-impr)
+  - [Graph Multi-Agent (`agents/graph`)](#graph-multi-agent-agentsgraph)
+  - [CKG Semantic Graph (`agents/CKG`)](#ckg-semantic-graph-agentsckg)
+- [Benchmark Suites (`suites/testset` & `suites/experimentset`)](#-benchmark-suites-suitestestset--suitesexperimentset)
 - [Reproduction Suites](#-reproduction-suites)
   - [1. Trajectory Replay (`reproduce/reproduction-replay`)](#1-trajectory-replay-reproducereproduction-replay)
-  - [2. ACR & Agentless Reproduction (`reproduce/acr-agentless-reproduce`)](#2-acr--agentless-reproduction-reproduceacr-agentless-reproduce)
+  - [2. ACR & Agentless (`agents/acr_agentless`)](#2-acr--agentless-agentsacr_agentless)
 - [Study Materials & Evaluation Artifacts](#-study-materials--evaluation-artifacts)
 - [Citation](#-citation)
 
@@ -73,9 +75,7 @@ Rust-SWE-Bench/
 │   ├── normal/                  # Generic LangChain ReAct baseline
 │   ├── ACI-impr/                # Rust ACI single-agent baseline
 │   ├── graph/                   # LangGraph StateGraph multi-agent workflow
-│   ├── graph-2/                 # Graph + lightweight pure-Rust RAII tracing & in-module tests
 │   ├── CKG/                     # Graph + compiler-precise rustdoc JSON definition graph
-│   ├── test/                    # Full Rust multi-agent repair system (Graph + CKG + Tracing)
 │   ├── rustforger/              # ICSE'26 RustForger dynamic tracing agent & `rustforger-tracer`
 │   ├── swe_agent/               # SWE-agent adapted for Rust projects
 │   └── acr_agentless/           # AutoCodeRover & Agentless prompt-driven workflows
@@ -216,7 +216,7 @@ RustForger is designed to address the specific challenges of resolving Rust repo
    - Automatically generates `.rs.bak` snapshots and reverts all changes during cleanup, preventing source corruption.
 4. **Intelligent Error Recovery:**
    - Uses Levenshtein distance matching to suggest candidate function names if target symbols are misspelled.
-5. **Agent API (`RustForger/src/agent_api.py`):**
+5. **Agent API (`agents/rustforger/src/agent_api.py`):**
    - `api_execute_bash`: Executes arbitrary terminal commands in the container.
    - `api_str_replace` & `api_new_file`: Accurate file reading and editing tools.
    - `api_trace`: Invokes `trace_cli run-flow` to inspect runtime values and execution paths.
@@ -228,7 +228,7 @@ RustForger is designed to address the specific challenges of resolving Rust repo
 Before running RustForger, compile the `trace_cli` binary:
 
 ```bash
-cd RustForger/rustforger-tracer
+cd agents/rustforger/rustforger-tracer
 cargo build --release
 
 # Place the binary in bin/ for the container runner
@@ -247,18 +247,18 @@ conda activate rustforger
 pip install langchain langchain-openai openai langchain_community loguru docker python-dotenv
 
 # 3. Execute RustForger via the Docker handler
-cd RustForger
+cd agents/rustforger
 python src/docker_handler.py
 ```
 
-*Tip: You can customize target instances in `RustForger/src/docker_handler.py` by modifying `load_instances()`.*
+*Tip: You can customize target instances in `agents/rustforger/src/docker_handler.py` by modifying `load_instances()`.*
 
 ### Extracting Patches
 
 After runs finish, convert the per-instance JSON logs into a unified prediction JSONL file:
 
 ```bash
-# Run from RustForger/
+# Run from agents/rustforger/
 python src/patch_extracter.py ./log ./log/rustforger_predictions.jsonl
 ```
 
@@ -266,73 +266,113 @@ The resulting `rustforger_predictions.jsonl` can be evaluated directly with the 
 
 ### Repair Records & Traces
 
-- **RustForger:** Logs are saved in `RustForger/log/rustforger_log_<instance_id>.json` and `RustForger/log/runs/<run_id>/trace.jsonl`.
-- **normal / test baselines:** Traces are saved in `traces/<run_id>.jsonl` beside the prediction file, or in `--trace-dir`.
-- **SWE-agent:** Trajectories are stored in `trajectories/<user>/<run-name>/attempts/<instance_id>/`.
+- **RustForger:** Logs are saved in `agents/rustforger/log/rustforger_log_<instance_id>.json` and `agents/rustforger/log/runs/<run_id>/trace.jsonl`.
+- **normal / ACI-impr / graph / CKG:** Traces are saved in `traces/<run-id>.jsonl` beside the prediction file, or in `--trace-dir`.
+- **SWE-agent:** Trajectories are stored in `agents/swe_agent/trajectories/<user>/<run-name>/attempts/<instance_id>/`.
 
 ---
 
-## 🤖 Baseline Agents
+## 🤖 Agents & Baselines
 
-The baselines use the global `.env` configuration.
+All developed and reproduced agent systems live under `agents/` as equal peers and read configuration from the root `.env` unless overridden in the shell.
 
-### SWE-agent
+### SWE-agent (`agents/swe_agent`)
 
-We adapted [SWE-agent](https://github.com/princeton-nlp/SWE-agent) to interface with the Rust evaluation environment:
+Adapted [SWE-agent](https://github.com/princeton-nlp/SWE-agent) for Rust projects:
 
 ```bash
-cd baselines/SWE-agent
+cd agents/swe_agent
 conda env create -f environment.yml
 conda activate swe-agent
 
 # Run single instance or batch evaluation
-python3 run.py    --model_name configured    --cache_task_images True    --pre_build_all_images False    --remove_image False    --pr_file data/rust_bench_500.jsonl    --config_file config/default.yaml    --skip_existing True    --print_config False    --max_workers_build_image 4
+python3 run.py \
+  --model_name configured \
+  --cache_task_images True \
+  --pre_build_all_images False \
+  --remove_image False \
+  --pr_file ../../data/rustbench-all.jsonl \
+  --config_file config/default.yaml \
+  --skip_existing True \
+  --print_config False \
+  --max_workers_build_image 4
 ```
 
-### Normal Baseline (LangChain ReAct)
+### Normal Baseline (`agents/normal`)
 
-A Rust-specialized LangChain ReAct agent equipped with cargo commands, compiler diagnostic classification, and Red-Green paired reproduction verification.
+A generic LangChain ReAct agent (`agents/normal/agent.py`):
 
 ```bash
-# Install dependencies
-pip install -r baselines/normal/requirements.txt
+pip install -r agents/normal/requirements.txt
 
-# Run repair on an instance
-python baselines/normal/agent.py     --repo /path/to/target_checkout     --instance-id owner__repo-123     --issue-file /path/to/issue.txt     --dataset /path/to/tasks.jsonl     --output patch/normal.jsonl
+python agents/normal/agent.py \
+  --repo /path/to/target_checkout \
+  --instance-id owner__repo-123 \
+  --issue-file /path/to/issue.txt \
+  --dataset data/rustbench-all.jsonl \
+  --output patch/normal.jsonl
 ```
-*See [baselines/normal/README.md](baselines/normal/README.md) for full options and tool documentation.*
 
-### Test Baseline
+*See [agents/normal/README.md](agents/normal/README.md) for full options and tool documentation.*
 
-An extended variant of the normal baseline used for ongoing experimental optimizations and ablation studies.
-*See [baselines/test/README.md](baselines/test/README.md) for details.*
+### ACI-impr (`agents/ACI-impr`)
+
+Single-agent Rust ACI baseline adding `read_lines`, `search_code`, `cargo_workspace`, `cargo_check`, `cargo_test`, `rust_symbols`, `rust_error_explain`, `checkpoint`, write-time syntax guardrails, and Red–Green paired verification:
+
+```bash
+pip install -r agents/ACI-impr/requirements.txt
+python agents/ACI-impr/agent.py --repo /path/to/target_checkout --instance-id owner__repo-123 --issue-file /path/to/issue.txt --dataset data/rustbench-all.jsonl --output patch/ACI-impr.jsonl
+```
+
+*See [agents/ACI-impr/README.md](agents/ACI-impr/README.md) for details.*
+
+### Graph Multi-Agent (`agents/graph`)
+
+LangGraph `StateGraph` + `Command` four-role workflow (`Navigator`, `Architect`, `Fixer`, `Verifier`) backed by the token-aware Rust Code Knowledge Graph (`rust_ckg.py`), cross-file & wildcard-`match` impact analysis (`rust_impact.py`), `cross_file_cascade` diagnostics (`rust_diagnostics.py`), atomic cross-file `edit_file(edits=[...])`, dependency-aware `repair_units`, Red-phase test locking, and `verifier_probe`:
+
+```bash
+pip install -r agents/graph/requirements.txt
+python agents/graph/agent.py --repo /path/to/target_checkout --instance-id owner__repo-123 --issue-file /path/to/issue.txt --dataset data/rustbench-all.jsonl --output patch/graph.jsonl
+```
+
+*See [agents/graph/README.md](agents/graph/README.md) for architecture and workflow details.*
+
+### CKG Semantic Graph (`agents/CKG`)
+
+Extends `agents/graph` with `rust_semantics.py` compiler-backed `rustdoc` JSON definition/impl graphs, `cargo check`/`rustc` call binding resolution, and MIR def-use `dataflow_slice` in `inspect_rust_neighborhood`:
+
+```bash
+pip install -r agents/CKG/requirements.txt
+python agents/CKG/agent.py --repo /path/to/target_checkout --instance-id owner__repo-123 --issue-file /path/to/issue.txt --dataset data/rustbench-all.jsonl --output patch/CKG.jsonl
+```
+
+*See [agents/CKG/README.md](agents/CKG/README.md) for compiler-semantic details.*
 
 ---
 
-## Jifang Development Validation Set
+## 📦 Benchmark Suites (`suites/testset` & `suites/experimentset`)
 
-The fixed [10-task validation set](validation/manifest.json) supports repeated agent development on the Jifang server. It was selected from the 110 locally cached task images with three large, four medium, and three small reference patches. Patch size is the number of added plus deleted lines: small ≤15, medium 16–150, and large >150. These thresholds are operational choices based on scales used in the paper, not a formal difficulty classification. Selection uses a fixed seed, favors distinct repositories, and excludes tasks with evaluation reports found at selection time; the latter does not prove the remaining tasks were never run.
+Two frozen suites share the orchestrator in [suites/common/runner.py](suites/common/runner.py) and offline Cargo dependency caching in [suites/common/cache_cargo.py](suites/common/cache_cargo.py):
 
-Run the following commands **on Jifang**. The entry point depends on the existing `~/xpc` layout, rootful Docker, the task images, `~/xpc/.env`, and the Windows proxy and SSH reverse tunnel on port `11321`. Check that the Windows proxy is listening and the tunnel is reachable before evaluation.
+- **`suites/testset/` (`suites/testset/manifest.json`)**: 50 balanced tasks (25 small <= 15 changed lines, 20 medium 16–150 changed lines, 5 large > 150 changed lines; Rust 1.40+). See [suites/testset/README.md](suites/testset/README.md).
+- **`suites/experimentset/` (`suites/experimentset/manifest.json`)**: 100 tasks (40 small, 55 medium, 5 large > 150 lines, encompassing all 50 `testset` tasks). See [suites/experimentset/README.md](suites/experimentset/README.md).
+
+Run the following commands **on Jifang** (from `~/xpc`, where Docker images, `~/xpc/cargo-cache/`, and `~/xpc/.env` are configured):
 
 ```bash
-# Inspect the fixed tasks or check prerequisites without calling a model
-~/xpc/validation/validate --agent all --list
-~/xpc/validation/validate --agent all --dry-run
+# Inspect tasks or verify Docker/env prerequisites without calling a model
+~/xpc/suites/testset/testbench --agent all --list
+~/xpc/suites/testset/testbench --agent all --dry-run
 
-# Generate patches and evaluate all registered agents
-~/xpc/validation/validate --agent normal
-~/xpc/validation/validate --background --agent all
+# Generate patches and evaluate an agent (background by default)
+~/xpc/suites/testset/testbench --agent CKG
+~/xpc/suites/experimentset/experimentbench --agent all --max-workers 2 --timeout 1800
 
-# Restrict a run to one task; --instance may be repeated
-~/xpc/validation/validate --agent test --instance chronotope__chrono-991
+# Restrict a foreground run to one instance
+~/xpc/suites/testset/testbench --foreground --agent graph --instance BurntSushi__ripgrep-2209
 ```
 
-`--agent` accepts `swe-agent`, `RustForger`, `normal`, `ACI-impr`, `test`, `stage`, `graph`, or `all`. Runs default to background execution with direct network access; pass `--foreground` to run interactively, or `--network proxy` to route through the local SSH proxy tunnel. Use `--max-workers` and `--timeout` to control evaluation concurrency and the per-task test timeout. Runs call the configured model and can incur API costs.
-
-Results are written under `~/xpc/validation/runs/<run_id>/`, including predictions, agent logs, source and image metadata, and `summary.json`. The summary distinguishes resolved, unresolved, no-patch, agent-error, and evaluation-error outcomes. Per-instance harness reports and test output are under `~/xpc/Rust-bench/logs/run_evaluation/`. Updates made in the Windows workspace must first be synchronized to the corresponding server-side agent directories; this runner does not synchronize source code automatically.
-
-See [validation/README.md](validation/README.md) for all commands, exact selection rules, and result paths. Because this set is repeatedly used to guide development, reserve a separate test set for final independent evaluation.
+`--agent` accepts `swe-agent`, `RustForger`, `normal`, `ACI-impr`, `graph`, `CKG`, or `all`. Runs default to background execution with direct network access (`--foreground` for interactive output, `--network proxy` for SSH reverse proxy tunnel). Results are written under `suites/<suite>/runs/<run_id>/` (predictions, logs, metadata, and `summary.json`) and evaluated via `Rust-bench/logs/run_evaluation/`. Remember to synchronize local workspace edits to `~/xpc/agents/` on Jifang before running.
 
 ---
 
@@ -354,22 +394,28 @@ pip install -r requirements.txt
 bash replay.sh
 
 # Or invoke directly with custom commands:
-python -m replay.run     --instance-id ast-grep__ast-grep-1707     --instance-method SWE-agent     --instance-model claude     --instance-traj-path data/SWE-agent/claude/ast-grep__ast-grep-1707.traj     --save-dir result     --command "cargo test"
+python -m replay.run \
+  --instance-id ast-grep__ast-grep-1707 \
+  --instance-method SWE-agent \
+  --instance-model claude \
+  --instance-traj-path data/SWE-agent/claude/ast-grep__ast-grep-1707.traj \
+  --save-dir result \
+  --command "cargo test"
 ```
 *Outputs are saved under `<save-dir>/<method>/<model>/<instance-id>/`.*
 
-### 2. ACR & Agentless Reproduction (`reproduce/acr-agentless-reproduce`)
+### 2. ACR & Agentless (`agents/acr_agentless`)
 
 Reproduces AutoCodeRover and Agentless workflows on Rust-SWE-bench instances:
 
 ```bash
-cd reproduce/acr-agentless-reproduce
+cd agents/acr_agentless
 
 # Run reproduction for a specific instance
-python src/rta_main.py     --model gpt-4o-2024-08-06     --instance clap-rs__clap-2587
+python src/rta_main.py --model gpt-4o-2024-08-06 --instance clap-rs__clap-2587
 ```
 
-Outputs and conversation histories are recorded under `reproduce/acr-agentless-reproduce/log/`.
+Outputs and conversation histories are recorded under `agents/acr_agentless/log/`.
 
 ---
 

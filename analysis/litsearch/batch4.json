@@ -1,0 +1,5 @@
+{
+ "callgraph_fl": {"queries": ["call graph based bug localization suspiciousness cross-file", "defect propagation impact analysis change localization large repository", "bug localization precision recall top-k ranking LLM agent repository"], "start_year": 2018, "end_year": 2026, "max_papers": 12, "sources": ["open_alex","crossref","arxiv"]},
+ "rust_repo_repair": {"queries": ["repository-level Rust issue resolution agent benchmark evaluation", "Rust crate workspace multi-crate dependency repair automated", "Rust ownership borrow error automated repair agent toolchain feedback"], "start_year": 2023, "end_year": 2026, "max_papers": 12, "sources": ["open_alex","crossref","arxiv"]},
+ "multiagent_loc": {"queries": ["multi-agent LLM code localization verification hallucination repository", "self-refine self-critique fault localization agent accuracy", "agentic RAG repository code search agentic retrieval deep search"], "start_year": 2024, "end_year": 2026, "max_papers": 12, "sources": ["open_alex","crossref","arxiv"]}
+}

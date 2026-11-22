@@ -1,0 +1,5 @@
+{
+ "rust_specific": {"queries": ["Rust program repair automated bug fixing language-specific agent", "Rust compiler error diagnosis LLM automated debugging toolchain", "Rust trait lifetime borrow checker automated program repair"], "start_year": 2022, "end_year": 2026, "max_papers": 12},
+ "graph_localization": {"queries": ["code knowledge graph repository structure LLM agent localization", "call graph retrieval augmented generation repository code context", "subgraph retrieval code context selection agent software engineering"], "start_year": 2023, "end_year": 2026, "max_papers": 12},
+ "context_pack": {"queries": ["context engineering repository-level code agent context window selection", "file-level issue localization file retrieval ranking agent", "impact analysis dependency change propagation program repair"], "start_year": 2023, "end_year": 2026, "max_papers": 12}
+}
