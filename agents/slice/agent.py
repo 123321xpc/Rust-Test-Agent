@@ -320,7 +320,7 @@ def _compress_history_messages(messages, keep_recent_steps=6, test_cutoff_steps=
     return compressed
 
 
-def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_calls=70, rust_version=None, require_reproduction=False, instance_id=None):
+def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_calls=150, rust_version=None, require_reproduction=False, instance_id=None):
     configure_repair_git()
     kwargs = {}
     if instance_id is not None:
@@ -411,7 +411,7 @@ def main():
     parser.add_argument("--output", required=True, help="Prediction JSONL file (appends one record)")
     parser.add_argument("--api", type=str.lower, choices=tuple(API_PROFILE_PREFIXES), help="API interface from .env to use (default: yj)")
     parser.add_argument("--model", help="Override the default model for the selected API interface")
-    parser.add_argument("--api-limit", type=int, default=None, help="Override API_LIMIT from .env (default: 70)")
+    parser.add_argument("--api-limit", type=int, default=None, help="Override API_LIMIT from .env (default: 150)")
     parser.add_argument("--max-api-calls", type=int, default=None, help="Optional lower per-task limit for model HTTP calls, including retries")
     parser.add_argument("--trace-dir", help="Directory for per-run JSONL traces (default: traces beside output)")
     repro_group = parser.add_mutually_exclusive_group()
@@ -438,7 +438,7 @@ def main():
     else:
         raw_limit = os.getenv("API_LIMIT")
         try:
-            api_limit = 70 if raw_limit is None else int(raw_limit)
+            api_limit = 150 if raw_limit is None else int(raw_limit)
             if api_limit < 1:
                 raise ValueError
         except ValueError:

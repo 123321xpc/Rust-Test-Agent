@@ -82,6 +82,7 @@ Rust-SWE-Bench/
 │
 ├── suites/                      # Frozen benchmark suites & shared execution orchestrator
 │   ├── common/                  # Shared runner (`runner.py`) & Cargo offline cache (`cache_cargo.py`)
+│   ├── moderntestset/           # 5-task modern test set (`manifest.json`, `moderntestbench`)
 │   ├── testset/                 # 50-task balanced test set (`manifest.json`, `testbench`)
 │   └── experimentset/           # 100-task experiment set (`manifest.json`, `experimentbench`)
 │
@@ -111,14 +112,14 @@ BASE_URL=https://api.openai.com/v1
 API_KEY=your_api_key_here
 MODEL=claude-3-7-sonnet-20250219
 GITHUB_TOKEN=your_github_token_here
-API_LIMIT=70
+API_LIMIT=150
 ```
 
 - **`BASE_URL`**: OpenAI-compatible API endpoint URL (supports official OpenAI, Anthropic via proxy, Azure, Ollama, etc.).
 - **`API_KEY`**: Your model API key.
 - **`MODEL`**: Target model identifier (e.g., `claude-3-7-sonnet-20250219`, `gpt-4o-2024-05-13`, `o4-mini`).
 - **`GITHUB_TOKEN`**: Personal access token used for cloning repositories and fetching metadata.
-- **`API_LIMIT`**: Positive integer setting the maximum model HTTP requests allowed per repair attempt (defaults to `70`).
+- **`API_LIMIT`**: Positive integer setting the maximum model HTTP requests allowed per repair attempt (defaults to `150`).
 
 *Note: Environment variables exported in your current shell take precedence over `.env`.*
 
@@ -350,10 +351,11 @@ python agents/CKG/agent.py --repo /path/to/target_checkout --instance-id owner__
 
 ---
 
-## 📦 Benchmark Suites (`suites/testset` & `suites/experimentset`)
+## 📦 Benchmark Suites (`suites/moderntestset`, `suites/testset` & `suites/experimentset`)
 
-Two frozen suites share the orchestrator in [suites/common/runner.py](suites/common/runner.py) and offline Cargo dependency caching in [suites/common/cache_cargo.py](suites/common/cache_cargo.py):
+Three frozen suites share the orchestrator in [suites/common/runner.py](suites/common/runner.py) and offline Cargo dependency caching in [suites/common/cache_cargo.py](suites/common/cache_cargo.py):
 
+- **`suites/moderntestset/` (`suites/moderntestset/manifest.json`)**: 5 tasks from distinct repositories (1 small <= 15 changed lines, 2 medium 16–150 changed lines, 2 large > 150 changed lines; Rust 1.50+). See [suites/moderntestset/README.md](suites/moderntestset/README.md).
 - **`suites/testset/` (`suites/testset/manifest.json`)**: 50 balanced tasks (25 small <= 15 changed lines, 20 medium 16–150 changed lines, 5 large > 150 changed lines; Rust 1.40+). See [suites/testset/README.md](suites/testset/README.md).
 - **`suites/experimentset/` (`suites/experimentset/manifest.json`)**: 100 tasks (40 small, 55 medium, 5 large > 150 lines, encompassing all 50 `testset` tasks). See [suites/experimentset/README.md](suites/experimentset/README.md).
 
@@ -361,10 +363,12 @@ Run the following commands **on Jifang** (from `~/xpc`, where Docker images, `~/
 
 ```bash
 # Inspect tasks or verify Docker/env prerequisites without calling a model
+~/xpc/suites/moderntestset/moderntestbench --agent all --list
 ~/xpc/suites/testset/testbench --agent all --list
 ~/xpc/suites/testset/testbench --agent all --dry-run
 
 # Generate patches and evaluate an agent (background by default)
+~/xpc/suites/moderntestset/moderntestbench --agent CKG
 ~/xpc/suites/testset/testbench --agent CKG
 ~/xpc/suites/experimentset/experimentbench --agent all --max-workers 2 --timeout 1800
 

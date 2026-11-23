@@ -269,7 +269,7 @@ instances.
 
 The CLI supports API call limits and a trace directory; run `--help` for details.
 Set `API_LIMIT` to a positive integer in the root `.env` to limit model HTTP
-requests per repair, including retries; it defaults to 70 when unset. The optional
+requests per repair, including retries; it defaults to 150 when unset. The optional
 `--max-api-calls` can set a lower limit but cannot exceed `API_LIMIT`. Transient
 HTTP and transport failures are counted separately from stage progress; the
 global request limit still includes every retry. When

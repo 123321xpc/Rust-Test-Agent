@@ -32,11 +32,11 @@ PYTHON = HOST_ROOT / "envs/rustbench/bin/python"
 SWE_PYTHON = HOST_ROOT / "miniconda3/envs/swe-agent/bin/python"
 HARNESS = ROOT / "Rust-bench"
 SWE = AGENTS_DIR / "swe_agent"
-AGENTS = ("swe-agent", "RustForger", "normal", "ACI-impr", "graph", "CKG", "slice")
+AGENTS = ("swe-agent", "RustForger", "normal", "ACI-impr", "graph", "CKG", "slice", "locate")
 API_PROFILE_PREFIXES = {"yj": "YJ", "ollama1": "OLLAMA_1", "ollama2": "OLLAMA_2"}
 API_PROFILES = tuple(API_PROFILE_PREFIXES)
 DEFAULT_API = "yj"
-DEFAULT_API_LIMIT = 70
+DEFAULT_API_LIMIT = 150
 API_SERVER_ERROR_EXIT_CODE = 75
 PROXY = os.environ.get("RUSTBENCH_PROXY", "http://127.0.0.1:11321")
 PROXY_NAMES = tuple(name for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY")
@@ -155,7 +155,7 @@ def preflight(tasks, rows, agents, env):
         missing += [str(p) for p in (AGENTS_DIR / 'rustforger/src/rustforger_main_tracing.py',
                     AGENTS_DIR / 'rustforger/rustforger-tracer/bin/trace_cli') if not p.exists()]
     missing += [str(AGENTS_DIR / a / 'agent.py') for a in agents
-                if a in ('normal', 'ACI-impr', 'graph', 'CKG', 'slice') and not (AGENTS_DIR / a / 'agent.py').exists()]
+                if a in ('normal', 'ACI-impr', 'graph', 'CKG', 'slice', 'locate') and not (AGENTS_DIR / a / 'agent.py').exists()]
     if missing:
         raise RuntimeError('Required paths missing: ' + ', '.join(missing))
     if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'validation15'):
@@ -228,7 +228,7 @@ def run_logged(args, log_path, cwd, env):
 def run_baseline(agent, task, row, folder, env):
     (folder / 'issue.txt').write_text(row['problem_statement'], encoding='utf-8')
     args = docker_base(task, env)
-    if agent in ('ACI-impr', 'graph', 'CKG', 'slice'):
+    if agent in ('ACI-impr', 'graph', 'CKG', 'slice', 'locate'):
         from swebench.harness.test_spec import evaluation_toolchain_override
         override = evaluation_toolchain_override(row)
         if override:
@@ -338,7 +338,8 @@ def compute_agent_source_hashes(agents):
                'normal': AGENTS_DIR / 'normal', 'ACI-impr': AGENTS_DIR / 'ACI-impr',
                'graph': AGENTS_DIR / 'graph',
                'CKG': AGENTS_DIR / 'CKG',
-               'slice': AGENTS_DIR / 'slice'}
+               'slice': AGENTS_DIR / 'slice',
+               'locate': AGENTS_DIR / 'locate'}
     shared_paths = list((AGENTS_DIR / 'shared').rglob('*.py'))
     hashes = {}
     for agent in agents:

@@ -4423,8 +4423,8 @@ def _init_orchestration_ctx(
         role_callback_cls=role_callback_cls,
         blackboard=blackboard,
         qa_repair_loop_enabled=qa_repair_loop_enabled,
-        max_escalations=min(3, max(2, (max_api_calls or 70) // 25)),
-        max_qa_rounds=min(2, max(1, (max_api_calls or 70) // 35)),
+        max_escalations=min(3, max(2, (max_api_calls or 150) // 25)),
+        max_qa_rounds=min(2, max(1, (max_api_calls or 150) // 35)),
         escalations_used=0,
         qa_rounds=0,
         qa_escalation_sigs=set(),
@@ -5296,7 +5296,7 @@ def run_graph_agent(
     state: Any,
     client: Any,
     trace: Any = None,
-    max_api_calls: int | None = 70,
+    max_api_calls: int | None = 150,
     compress_fn: Any,
     create_agent_fn: Any,
     chat_model_factory: Any,
@@ -5887,7 +5887,7 @@ def run_graph_agent(
         "transition_history": [],
     }
     try:
-        final_state = compiled.invoke(initial_state, config={"recursion_limit": max(64, (max_api_calls or 70) * 2)})
+        final_state = compiled.invoke(initial_state, config={"recursion_limit": max(64, (max_api_calls or 150) * 2)})
         return str((final_state or {}).get("final_patch") or "")
     except Exception as exc:
         if getattr(exc, "is_api_server_error", False):

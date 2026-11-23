@@ -59,7 +59,7 @@ def test_cli_appends_prediction(agent_module, monkeypatch, tmp_path):
     }
     assert run.call_args.args == (tmp_path.resolve(), "issue text", "example-model", "example-key", None)
     assert isinstance(run.call_args.kwargs["trace"], agent_module.TraceRecorder)
-    assert run.call_args.kwargs["max_api_calls"] == 70
+    assert run.call_args.kwargs["max_api_calls"] == 150
     assert run.call_args.kwargs["rust_version"] == "1.72.0"
 
 
