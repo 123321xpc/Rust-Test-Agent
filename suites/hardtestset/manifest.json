@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "source_testset_task_count": 50,
+  "selection": "9 tasks from distinct repositories with Rust >= 1.50 and offline-verified Cargo cache: 6 medium patches (16-150 changed lines) and 3 large patches (>150 changed lines)",
+  "tasks": [
+    {
+      "instance_id": "BurntSushi__ripgrep-2209",
+      "repo": "BurntSushi/ripgrep",
+      "base_commit": "4dc6c73c5a9203c5a8a89ce2161feca542329812",
+      "image": "rustbench/burntsushi__ripgrep:pr-2209-rust-1.61.0-4dc6c73c5a92-61d47a7f60",
+      "rust_toolchain": "1.61.0",
+      "patch_changed_lines": 70,
+      "size": "medium"
+    },
+    {
+      "instance_id": "async-graphql__async-graphql-1524",
+      "repo": "async-graphql/async-graphql",
+      "base_commit": "9d1befde1444a3d6a9dfdc62750ba271159c7173",
+      "image": "rustbench/async-graphql__async-graphql:pr-1524-rust-1.78.0-9d1befde1444-c6fad59be7",
+      "rust_toolchain": "1.78.0",
+      "patch_changed_lines": 139,
+      "size": "medium"
+    },
+    {
+      "instance_id": "bevyengine__bevy-15546",
+      "repo": "bevyengine/bevy",
+      "base_commit": "429987ebf811da7fa30adc57dca5d83ed9c7e871",
+      "image": "rustbench/bevyengine__bevy:pr-15546-rust-1.81.0-429987ebf811-fa6ea9cadf",
+      "rust_toolchain": "1.81.0",
+      "patch_changed_lines": 299,
+      "size": "large"
+    },
+    {
+      "instance_id": "biomejs__biome-2404",
+      "repo": "biomejs/biome",
+      "base_commit": "60671ec3a4c59421583d5d1ec8cfe30d45b27cd7",
+      "image": "rustbench/biomejs__biome:pr-2404-rust-1.77.2-60671ec3a4c5-33e5a570ec",
+      "rust_toolchain": "1.77.2",
+      "patch_changed_lines": 317,
+      "size": "large"
+    },
+    {
+      "instance_id": "boa-dev__boa-4047",
+      "repo": "boa-dev/boa",
+      "base_commit": "c609fbcd2dfef918add06f4c19818f01ef0c50b7",
+      "image": "rustbench/boa-dev__boa:pr-4047-rust-1.83.0-c609fbcd2dfe-9baa20ff5c",
+      "rust_toolchain": "1.83.0",
+      "patch_changed_lines": 136,
+      "size": "medium"
+    },
+    {
+      "instance_id": "cargo-generate__cargo-generate-372",
+      "repo": "cargo-generate/cargo-generate",
+      "base_commit": "4daf0d95d5238250edbcb4a596b1c85ae25faec7",
+      "image": "rustbench/cargo-generate__cargo-generate:pr-372-rust-1.53.0-4daf0d95d523-836f161c14",
+      "rust_toolchain": "1.53.0",
+      "patch_changed_lines": 178,
+      "size": "large"
+    },
+    {
+      "instance_id": "dtolnay__async-trait-227",
+      "repo": "dtolnay/async-trait",
+      "base_commit": "6050c94ca7be287be1657fcefd299165e39c7ef2",
+      "image": "rustbench/dtolnay__async-trait:pr-227-rust-1.66.0-6050c94ca7be-908898d634",
+      "rust_toolchain": "1.66.0",
+      "patch_changed_lines": 21,
+      "size": "medium"
+    },
+    {
+      "instance_id": "tokio-rs__tokio-5343",
+      "repo": "tokio-rs/tokio",
+      "base_commit": "f9dbfa82513c346940a6255336ed8a3e0f89b5f0",
+      "image": "rustbench/tokio-rs__tokio:pr-5343-rust-1.66.0-f9dbfa82513c-bff20d4cd7",
+      "rust_toolchain": "1.66.0",
+      "patch_changed_lines": 95,
+      "size": "medium"
+    },
+    {
+      "instance_id": "tracel-ai__burn-815",
+      "repo": "tracel-ai/burn",
+      "base_commit": "d7e9e750992229ed6a47101341f4630705fd564c",
+      "image": "rustbench/tracel-ai__burn:pr-815-rust-1.72.0-d7e9e7509922-0ddbb10453",
+      "rust_toolchain": "1.72.0",
+      "patch_changed_lines": 62,
+      "size": "medium"
+    }
+  ],
+  "dataset_sha256": "d547f76bdbffaa61e77f5b560a157bc5c1800b86cf1d9fd9e2a99ae91fb5ccfc",
+  "testset_manifest_sha256": "c5404941cacee4b8e0e7a405ab832dab84ed484745e0291d067417e5d0ba20f8"
+}

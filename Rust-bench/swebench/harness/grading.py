@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import Any
 
@@ -20,15 +21,87 @@ from swebench.harness.test_spec import TestSpec
 from swebench.harness.log_parsers import MAP_REPO_TO_PARSER, parse_log_cargo
 
 
+_DOCTEST_KEY_RE = re.compile(
+    r"^(?P<path>.+?\.rs)\s+-\s+(?:(?P<item>.+?)\s+)?\(line\s+(?P<line>\d+)\)(?P<tail>.*)$"
+)
+_LIFETIME_GENERIC_RE = re.compile(r"^'[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _normalize_doctest_item(item: str) -> str:
+    text = " ".join((item or "").split())
+    if "<" not in text:
+        return text
+
+    def _clean(match: re.Match[str]) -> str:
+        parts = [
+            p.strip()
+            for p in match.group(1).split(",")
+            if p.strip() and not _LIFETIME_GENERIC_RE.match(p.strip())
+        ]
+        return f"<{','.join(parts)}>" if parts else ""
+
+    prev = None
+    while prev != text:
+        prev = text
+        text = re.sub(r"<([^<>]*)>", _clean, text)
+    return re.sub(r"\s*,\s*", ",", text)
+
+
+def _resolve_test_status(case: str, sm: dict[str, str]) -> str | None:
+    if case in sm:
+        return sm[case]
+    if "(line " not in case:
+        return None
+    case_m = _DOCTEST_KEY_RE.match(case.strip())
+    if not case_m:
+        return None
+    case_path = case_m.group("path").replace("\\", "/").lstrip("./")
+    case_item_raw = " ".join((case_m.group("item") or "").split())
+    case_item_norm = _normalize_doctest_item(case_item_raw)
+    case_line = case_m.group("line")
+    case_tail = " ".join((case_m.group("tail") or "").split())
+
+    matches: list[tuple[tuple[bool, bool], str]] = []
+    for k, st in sm.items():
+        if "(line " not in k:
+            continue
+        km = _DOCTEST_KEY_RE.match(k.strip())
+        if not km or km.group("line") != case_line:
+            continue
+        if " ".join((km.group("tail") or "").split()) != case_tail:
+            continue
+        k_path = km.group("path").replace("\\", "/").lstrip("./")
+        exact_path = k_path == case_path
+        if not exact_path and not (
+            k_path.endswith("/" + case_path) or case_path.endswith("/" + k_path)
+        ):
+            continue
+        k_item_raw = " ".join((km.group("item") or "").split())
+        exact_item = k_item_raw == case_item_raw
+        if not exact_item and _normalize_doctest_item(k_item_raw) != case_item_norm:
+            continue
+        matches.append(((exact_path, exact_item), st))
+    if not matches:
+        return None
+    best_tier = max(tier for tier, _st in matches)
+    statuses = [st for tier, st in matches if tier == best_tier]
+    if any(st in (TestStatus.FAILED.value, TestStatus.ERROR.value) for st in statuses):
+        return TestStatus.FAILED.value
+    if any(st == TestStatus.PASSED.value for st in statuses) and all(
+        st in (TestStatus.PASSED.value, TestStatus.SKIPPED.value) for st in statuses
+    ):
+        return TestStatus.PASSED.value
+    return statuses[0]
+
+
 # MARK: Utility functions
 def test_passed(case: str, sm: dict[str, str]) -> bool:
-    return case in sm and sm[case] == TestStatus.PASSED.value
+    return _resolve_test_status(case, sm) == TestStatus.PASSED.value
 
 
 def test_failed(case: str, sm: dict[str, str]) -> bool:
-    return case not in sm or any(
-        sm[case] == status for status in [TestStatus.FAILED.value, TestStatus.ERROR.value]
-    )
+    status = _resolve_test_status(case, sm)
+    return status is None or status in (TestStatus.FAILED.value, TestStatus.ERROR.value)
 
 
 # MARK: Evaluation report functions

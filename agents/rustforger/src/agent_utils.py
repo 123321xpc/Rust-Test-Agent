@@ -1,5 +1,6 @@
 import re
 import json
+from pathlib import Path
 from loguru import logger
 import os
 
@@ -75,7 +76,6 @@ def _resolve_bug_report_path() -> str:
 
 
 def get_instance_info(instance_id: str):
-    from pathlib import Path  # local import keeps module minimal
     instance_workspace_path = '/workspace/' + re.sub(r'-\d+$', '', instance_id) + "__0.1"
     data_file_path = _resolve_bug_report_path()
     with open(data_file_path, 'r', encoding='utf-8') as f:

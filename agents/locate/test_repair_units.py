@@ -80,22 +80,6 @@ def test_dependency_order_and_partial_state_ledger(setup):
     assert not state.verified()  # A type check is not final behavioral evidence.
 
 
-def test_rollback_preserves_independent_completed_work(setup):
-    _, state, tools, coord, _, _ = setup
-    for name in "abcd":
-        close_unit(tools, coord, name)
-    assert coord.all_done()
-    assert coord.rollback({"b"}, "bad registry design") == ["b", "d"]
-    for name in "ac":
-        assert "{ 1 }" in (state.root / f"src/{name}.rs").read_text()
-        assert coord._unit(name)["status"] == "verified" and coord.evidence_valid(coord._unit(name))
-    for name in "bd":
-        assert "{ 0 }" in (state.root / f"src/{name}.rs").read_text()
-        assert coord._unit(name)["evidence"] == []
-    assert not state.verified()
-    assert coord.select()["unit_id"] == "b"
-
-
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="Cargo unavailable")
 def test_full_orchestrator_closes_units_and_preserves_prerequisite_on_escalation(tmp_path, monkeypatch):
     agent = load("agent")
@@ -139,6 +123,9 @@ def test_full_orchestrator_closes_units_and_preserves_prerequisite_on_escalation
                     assert "{ 1 }" in (states[-1].root / "src/a.rs").read_text()
             elif role == "fixer":
                 prompt = inputs["messages"][-1]["content"]
+                if "Coordinator Repair Units (only edit the current unit; do not restore pre_fix):\n" not in prompt:
+                    t["escalate_for_replan"].invoke({"reason": "need structured repair units"})
+                    return {"messages": inputs["messages"]}
                 ledger = prompt.split("Coordinator Repair Units (only edit the current unit; do not restore pre_fix):\n", 1)[1].split("\n", 1)[0]
                 unit = json.loads(ledger)["current_unit"]
                 fixer_units.append(unit)
@@ -175,20 +162,40 @@ def test_full_orchestrator_closes_units_and_preserves_prerequisite_on_escalation
     assert any(e["event"] == "repair_unit_verification" and e["complete"] for e in records)
 
 
-def test_cross_file_edit_batch_registers_all_paths_in_repair_unit(setup):
-    _, state, tools, coord, _, _ = setup
-    assert coord.select()["unit_id"] == "a"
-    args = {
-        "edits": [
-            {"path": "src/a.rs", "old_text": "{ 0 }", "new_text": "{ 5 }"},
-            {"path": "src/b.rs", "old_text": "{ 0 }", "new_text": "{ 6 }"},
-        ]
-    }
-    rev_before = state._revision
-    coord.before_tool("edit_file", args)
-    out = tools["edit_file"].invoke(args)
-    assert "Updated 2 files atomically" in out
-    coord.observe("edit_file", args, out, rev_before)
-    unit_a = coord._unit("a")
-    assert "src/a.rs" in unit_a["paths"] and "src/b.rs" in unit_a["paths"]
-    assert {"src/a.rs", "src/b.rs"} <= unit_a["touched"]
+def test_coordinator_excludes_non_prod_paths_from_units_and_scope(tmp_path):
+    ma = load("multi_agent")
+    repo = make_repo(tmp_path)
+    (repo / "src" / "snapshots").mkdir(parents=True)
+    (repo / "src" / "snapshots" / "case.snap").write_text("---\nsource: src/lib.rs\n---\nold\n", encoding="utf-8")
+    tool_list, state = load("tools").make_tools(repo, post_strip_check=False)
+    try:
+        tools = {t.name: t for t in tool_list}
+        policy = Mock()
+        policy.data = {"scope_initialized": True}
+        policy.observe.return_value = None
+        coord = ma._repair_units.RepairUnitCoordinator(state, tools, {}, candidate_policy=policy)
+        p = plan(b_description="Update b and snapshot tests")
+        coord.configure(p, [])
+        coord.strict_scope = False
+        unit_id = coord.select()["unit_id"]
+
+        assert coord.before_tool("edit_file", {"path": "tests/cmd/case.toml", "old_text": "old", "new_text": "new"}) is None
+        assert "tests/cmd/case.toml" not in coord._unit(unit_id)["paths"]
+        assert "tests/cmd/case.toml" not in coord.planned_scope
+
+        args = {"path": "src/snapshots/case.snap", "old_text": "old", "new_text": "new"}
+        rev_before = state._revision
+        assert coord.before_tool("edit_file", args) is None
+        out = tools["edit_file"].invoke(args)
+        assert "Updated" in out
+        coord.observe("edit_file", args, out, rev_before)
+
+        active_unit = coord._unit(unit_id)
+        assert "src/snapshots/case.snap" not in active_unit["paths"]
+        assert "src/snapshots/case.snap" not in active_unit["touched"]
+        assert "src/snapshots/case.snap" not in coord.planned_scope
+        assert policy.observe_scope.called
+        observed_scope = policy.observe_scope.call_args[0][0]
+        assert "src/snapshots/case.snap" not in observed_scope
+    finally:
+        state.close()

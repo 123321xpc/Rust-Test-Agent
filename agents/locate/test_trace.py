@@ -44,16 +44,16 @@ def test_callbacks_record_model_and_tool_trajectory_and_redact(tmp_path):
     assert 'secret-key' not in path.read_text(encoding='utf-8')
 
 
-def test_5xx_retries_every_two_minutes_and_recovers(tmp_path, monkeypatch):
+def test_5xx_retries_every_30s_and_recovers(tmp_path, monkeypatch):
     path = tmp_path / 'retry_5xx.jsonl'
     recorder = TraceRecorder(path)
     client = TraceHTTPClient(recorder)
     sleeps = []
     monkeypatch.setattr('time.sleep', sleeps.append)
     responses = iter([
-        httpx.Response(502, json={'error': 'bad gateway'}),
-        httpx.Response(503, json={'error': 'unavailable'}),
-        httpx.Response(504, json={'error': 'gateway timeout'}),
+        httpx.Response(520, json={'error': 'unknown'}),
+        httpx.Response(522, json={'error': 'timeout'}),
+        httpx.Response(525, json={'error': 'ssl'}),
         httpx.Response(200, json={'choices': [{'message': {'content': 'recovered'}}]}),
     ])
     client._transport = httpx.MockTransport(lambda request: next(responses))
@@ -64,7 +64,7 @@ def test_5xx_retries_every_two_minutes_and_recovers(tmp_path, monkeypatch):
         assert res.json()['choices'][0]['message']['content'] == 'recovered'
     finally:
         client.close()
-    assert sleeps == [120.0, 120.0, 120.0]
+    assert sleeps == [30.0, 30.0, 30.0]
     events = entries(path)
     assert [e['event'] for e in events].count('api_request') == 4
-    assert [e['status'] for e in events if e['event'] == 'api_retry'] == [502, 503, 504]
+    assert [e['status'] for e in events if e['event'] == 'api_retry'] == [520, 522, 525]

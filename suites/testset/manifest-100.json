@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "source_image_count": 110,
+  "source_image_count": 107,
   "selection": "All cached task images except the frozen validation set",
   "validation_instance_ids": [
     "ast-grep__ast-grep-1707",
@@ -112,15 +112,6 @@
       "image": "rustbench/async-graphql__async-graphql:pr-1524-rust-1.78.0-9d1befde1444-c6fad59be7",
       "rust_toolchain": "1.78.0",
       "patch_changed_lines": 139,
-      "size": "medium"
-    },
-    {
-      "instance_id": "axodotdev__cargo-dist-1655",
-      "repo": "axodotdev/cargo-dist",
-      "base_commit": "aa437ee6ed8b01bf28cfcac1d2fa1a7fe95979a6",
-      "image": "rustbench/axodotdev__cargo-dist:pr-1655-rust-1.83.0-aa437ee6ed8b-dc92ebf533",
-      "rust_toolchain": "1.83.0",
-      "patch_changed_lines": 16,
       "size": "medium"
     },
     {
@@ -520,15 +511,6 @@
       "size": "small"
     },
     {
-      "instance_id": "killercup__cargo-edit-732",
-      "repo": "killercup/cargo-edit",
-      "base_commit": "07c27ad3314463f97abdfd6690035aadf129d122",
-      "image": "rustbench/killercup__cargo-edit:pr-732-rust-1.62.0-07c27ad33144-4c6820f7d2",
-      "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 231,
-      "size": "large"
-    },
-    {
       "instance_id": "mozilla__cbindgen-332",
       "repo": "mozilla/cbindgen",
       "base_commit": "46aed0802ae6b3e766dfb3f36680221c29f9d2fc",
@@ -679,15 +661,6 @@
       "image": "rustbench/rust-lang__chalk:pr-755-rust-1.62.0-f470f2f49320-d71ea884d5",
       "rust_toolchain": "1.62.0",
       "patch_changed_lines": 18,
-      "size": "medium"
-    },
-    {
-      "instance_id": "serde-rs__serde-2709",
-      "repo": "serde-rs/serde",
-      "base_commit": "5b24f88e73caa9c607527b5b4696fc34263cd238",
-      "image": "rustbench/serde-rs__serde:pr-2709-rust-1.77.2-5b24f88e73ca-d0ba433861",
-      "rust_toolchain": "1.77.2",
-      "patch_changed_lines": 90,
       "size": "medium"
     },
     {
@@ -916,6 +889,6 @@
       "size": "medium"
     }
   ],
-  "dataset_sha256": "5f9ec4b6640cec840214bb2ef35d0bfc9b4c87d4c5598bc99557c5eae5d2a65e",
+  "dataset_sha256": "d547f76bdbffaa61e77f5b560a157bc5c1800b86cf1d9fd9e2a99ae91fb5ccfc",
   "validation_manifest_sha256": "f2840070bfa44d9212dab7ab5e915508fd07f41125cff2a76ec3d8d74d9f0127"
 }

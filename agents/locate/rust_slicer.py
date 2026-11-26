@@ -510,13 +510,13 @@ def _collect_slice_focus(
     return focus_lines_by_file, focus_syms
 
 
-def _resolve_ckg_item_span(node: dict[str, Any], parsed: Any) -> tuple[int, int] | None:
-    """Resolve the enclosing full function/item [line, end_line] from CKG for a chain node."""
+def _resolve_ckg_item_meta(node: dict[str, Any], parsed: Any) -> tuple[int, int, str] | None:
+    """Resolve the enclosing full function/item (line, end_line, kind) from CKG for a chain node."""
     if parsed is None:
         return None
     sym = str(node.get("symbol") or "").split("::")[-1].strip().removeprefix("r#")
     target_line = int(node.get("line_start") or node.get("line") or 0)
-    best: tuple[tuple[int, int], int, int] | None = None
+    best: tuple[tuple[int, int], int, int, str] | None = None
     for it in getattr(parsed, "items", ()) or ():
         kind = it.get("kind")
         if kind not in ("fn", "impl", "trait") or it.get("is_test"):
@@ -538,8 +538,14 @@ def _resolve_ckg_item_span(node: dict[str, Any], parsed: Any) -> tuple[int, int]
             continue
         cand_key = (tier, it_end - it_start)
         if best is None or cand_key < best[0]:
-            best = (cand_key, it_start, it_end)
-    return (best[1], best[2]) if best is not None else None
+            best = (cand_key, it_start, it_end, str(kind))
+    return (best[1], best[2], best[3]) if best is not None else None
+
+
+def _resolve_ckg_item_span(node: dict[str, Any], parsed: Any) -> tuple[int, int] | None:
+    """Resolve the enclosing full function/item [line, end_line] from CKG for a chain node."""
+    meta = _resolve_ckg_item_meta(node, parsed)
+    return (meta[0], meta[1]) if meta is not None else None
 
 
 def build_sliced_snippet_context(
@@ -550,16 +556,22 @@ def build_sliced_snippet_context(
     ckg: Any = None,
     max_chars: int = 7500,
     max_display_lines: int = 56,
+    verbatim_root_max_lines: int = 120,
+    max_verbatim_roots: int = 2,
 ) -> tuple[str, dict[str, Any]]:
     """Build compact Repair-Feasible Slices over full CKG function spans while keeping exact line numbers."""
     root = Path(root).resolve()
     blocks: list[str] = []
     seen_ranges: set[tuple[str, int, int]] = set()
+    seen_spans: set[tuple[str, int, int]] = set()
     total_chars = 0
+    verbatim_roots_used = 0
     focus_lines_by_file, focus_syms = _collect_slice_focus(chains, blackboard)
     stats = {
         "nodes": 0,
         "sliced_nodes": 0,
+        "verbatim_roots": 0,
+        "verbatim_ranges": [],
         "total_lines": 0,
         "kept_lines": 0,
         "omitted_lines": 0,
@@ -604,20 +616,41 @@ def build_sliced_snippet_context(
         if not fpath.is_file() or not fpath.is_relative_to(root):
             continue
 
+        nrole = str(node.get("role") or "").strip().lower()
         parsed = ckg.get_parsed_file(fpath) if ckg is not None else None
         raw_start = int(node.get("line_start") or node.get("line") or 1)
         raw_end = int(node.get("line_end") or node.get("end_line") or node.get("line") or raw_start)
-        full_span = _resolve_ckg_item_span(node, parsed)
-        if full_span is not None:
-            l_start = max(1, full_span[0] - 1)
-            l_end = min(full_span[1] + 1, full_span[0] + 500)
+        meta = _resolve_ckg_item_meta(node, parsed)
+        if meta is not None:
+            span_key = (rel, meta[0], meta[1])
+            if span_key in seen_spans:
+                continue
+        else:
+            span_key = None
+        is_root_fn = (
+            meta is not None
+            and meta[2] == "fn"
+            and nrole in ("root_candidate", "modify")
+            and (meta[1] - meta[0] + 1) <= verbatim_root_max_lines
+            and verbatim_roots_used < max_verbatim_roots
+        )
+        if is_root_fn:
+            l_start, l_end = meta[0], meta[1]
+            node_max_display = verbatim_root_max_lines
+        elif meta is not None:
+            l_start = max(1, meta[0] - 1)
+            l_end = min(meta[1] + 1, meta[0] + 500)
+            node_max_display = max_display_lines
         else:
             l_start = max(1, raw_start - 4)
             l_end = min(max(raw_end + 4, l_start + 30), l_start + 450)
+            node_max_display = max_display_lines
         key = (rel, l_start, l_end)
         if key in seen_ranges:
             continue
         seen_ranges.add(key)
+        if span_key is not None:
+            seen_spans.add(span_key)
 
         try:
             lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -649,20 +682,42 @@ def build_sliced_snippet_context(
             l_end,
             focus_lines=node_focus_lines,
             focus_symbols=node_syms,
-            max_display_lines=max_display_lines,
+            max_display_lines=node_max_display,
         )
-        slice_tag = " [SLICED]" if sliced["sliced"] else ""
+        slice_tag = " [SLICED]" if sliced["sliced"] else " [VERBATIM]"
         block = f"--- {rel}:{sliced['start_line']}-{sliced['end_line']} ({node.get('symbol', '')}){slice_tag} ---\n{sliced['text']}"
+        if is_root_fn and not sliced["sliced"] and total_chars + len(block) > max_chars:
+            # Degrade oversized verbatim root function cleanly to skeleton slice instead of char-chopping.
+            sliced = slice_rust_item(
+                lines,
+                l_start,
+                l_end,
+                focus_lines=node_focus_lines,
+                focus_symbols=node_syms,
+                max_display_lines=max_display_lines,
+            )
+            slice_tag = " [SLICED]" if sliced["sliced"] else " [VERBATIM]"
+            block = f"--- {rel}:{sliced['start_line']}-{sliced['end_line']} ({node.get('symbol', '')}){slice_tag} ---\n{sliced['text']}"
+            is_root_fn = False
+
+        char_truncated = False
         if total_chars + len(block) > max_chars:
             if not blocks and max_chars > 200:
                 trimmed = block[: max_chars - 16].rsplit("\n", 1)[0] + "\n... [truncated]"
                 blocks.append(trimmed)
                 total_chars += len(trimmed)
+                char_truncated = True
             else:
                 continue
         else:
             blocks.append(block)
             total_chars += len(block)
+
+        if not sliced["sliced"] and not char_truncated:
+            stats["verbatim_ranges"].append((rel, sliced["start_line"], sliced["end_line"]))
+            if is_root_fn:
+                verbatim_roots_used += 1
+                stats["verbatim_roots"] = verbatim_roots_used
 
         stats["nodes"] += 1
         if sliced["sliced"]:

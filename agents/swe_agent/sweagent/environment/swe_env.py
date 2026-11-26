@@ -510,15 +510,15 @@ class SWEEnv(gym.Env):
             "export ROOT=$(pwd -P)",
         ]
         if effective_task_image:
-            # Protect /testbed/.cargo (local LTS registry): backup, exclude, clean with -e .cargo, restore if needed
+            # Protect /testbed/.cargo config without copying gigabytes of offline registry data
             clean_cmds.extend([
-                "if [ -d /testbed/.cargo ] && [ ! -d /root/.cargo_testbed_backup ]; then cp -a /testbed/.cargo /root/.cargo_testbed_backup; fi",
+                'if [ -d /testbed/.cargo ] && [ ! -d /root/.cargo_testbed_backup ]; then mkdir -p /root/.cargo_testbed_backup && for f in config config.toml; do if [ -e "/testbed/.cargo/$f" ]; then cp -a "/testbed/.cargo/$f" /root/.cargo_testbed_backup/; fi; done; fi',
                 'mkdir -p "$ROOT/.git/info" && for p in "target/" "Cargo.lock" "**/*.rs.bk" ".cargo/"; do grep -Fxq "$p" "$ROOT/.git/info/exclude" 2>/dev/null || printf "%s\\n" "$p" >> "$ROOT/.git/info/exclude"; done',
                 "git status",
                 "git restore .",
                 f"git reset --hard {self.base_commit}",
                 "git clean -fdq -e .cargo -e .cargo/**",
-                "if [ ! -d /testbed/.cargo ] && [ -d /root/.cargo_testbed_backup ]; then cp -a /root/.cargo_testbed_backup /testbed/.cargo; fi",
+                "if [ -d /root/.cargo_testbed_backup ]; then mkdir -p /testbed/.cargo && cp -a /root/.cargo_testbed_backup/. /testbed/.cargo/; fi",
             ])
         else:
             clean_cmds.extend([
@@ -534,6 +534,7 @@ class SWEEnv(gym.Env):
                 error_msg="Failed to clean repository",
                 except_error_msgs=['fatal', 'not a git command'],
                 timeout_duration=LONG_TIMEOUT,
+                no_output_timeout_duration=LONG_TIMEOUT,
             )
 
         # pre-install dependencies for swe-agent ACI tools if not prebuilt

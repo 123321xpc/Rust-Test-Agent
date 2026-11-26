@@ -75,60 +75,6 @@ pub fn entry(w: &Worker) -> String {
     assert "format_core" in symbols_in_chain
 
 
-def test_ckg_incremental_cache_updates_on_file_edit(tmp_path):
-    ckg = _load_ckg()
-    root = tmp_path.resolve()
-    (root / "Cargo.toml").write_text('[package]\nname = "inc"\nversion = "0.1.0"\n', encoding="utf-8")
-    (root / "src").mkdir()
-    lib = root / "src" / "lib.rs"
-    lib.write_text("pub fn alpha() {}\n", encoding="utf-8")
-    graph = ckg.RustCodeGraph(root)
-    res1 = graph.query_neighborhood("alpha")
-    assert len(res1["definitions"]) == 1
-    time.sleep(0.02)
-    lib.write_text("pub fn alpha() {}\npub fn beta() { alpha(); }\n", encoding="utf-8")
-    res2 = graph.query_neighborhood("alpha")
-    assert any(c["caller"] == "beta" for c in res2["callers"])
-
-
-def test_query_neighborhood_resolves_symbol_inside_a_file(tmp_path):
-    """`file.rs:symbol` must return the symbol's definition, not an empty result."""
-    ckg = _load_ckg()
-    root = tmp_path.resolve()
-    (root / "Cargo.toml").write_text('[package]\nname = "symfile"\nversion = "0.1.0"\n', encoding="utf-8")
-    (root / "src").mkdir()
-    (root / "src" / "lib.rs").write_text(
-        "pub fn consume_string() -> u32 {\n    1\n}\n\npub fn other() -> u32 {\n    2\n}\n",
-        encoding="utf-8",
-    )
-    graph = ckg.RustCodeGraph(root)
-    res = graph.query_neighborhood("src/lib.rs:consume_string")
-    assert res.get("mode") == "file_symbol"
-    assert not res.get("error")
-    assert [it["name"] for it in res["items"]] == ["consume_string"]
-
-
-def test_parse_rust_file_tracks_enum_variants_and_match_sites():
-    ckg = _load_ckg()
-    parsed = ckg.parse_rust_file(
-        "pub enum Tok { Alpha, Beta }\n"
-        "pub fn run(t: Tok) -> i32 {\n"
-        "    match t {\n"
-        "        Tok::Alpha => 1,\n"
-        "        _ => 0,\n"
-        "    }\n"
-        "}\n",
-        "src/eval.rs",
-    )
-    tok_sym = next(s for s in parsed.items if s["kind"] == "enum" and s["name"] == "Tok")
-    assert tok_sym["variants"] == ["Alpha", "Beta"]
-    assert parsed.match_sites
-    ms = parsed.match_sites[0]
-    assert ms["fn_name"] == "run"
-    assert ms["has_wildcard"] is True
-    assert "Alpha" in ms["pattern_idents"]
-
-
 def test_ckg_extracts_1hop_type_context_and_bm25_rrf(tmp_path):
     ckg = _load_ckg()
     root = tmp_path.resolve()

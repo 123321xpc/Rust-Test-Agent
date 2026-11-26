@@ -2,6 +2,7 @@ import importlib.util
 """Run Cargo and classify structured rustc diagnostics for the test agent."""
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -725,7 +726,9 @@ def build_cross_file_cascade(kept_diagnostics, all_diagnostics=None, root=None, 
     return cascades
 
 
-def make_cargo_check_tool(root, resolve_path, env=None, on_result=None, ckg=None, mask_cache=None):
+def make_cargo_check_tool(
+    root, resolve_path, env=None, on_result=None, ckg=None, mask_cache=None, is_untouched_test_only=None,
+):
     """Build a Cargo check tool for the agent's isolated working copy."""
     @tool
     def cargo_check(manifest_path: str = "Cargo.toml", package: str = "",
@@ -748,7 +751,13 @@ def make_cargo_check_tool(root, resolve_path, env=None, on_result=None, ckg=None
                 command.append(f"--package={package}")
             if features:
                 command.append("--features=" + ",".join(features))
-            if all_features:
+            implicit_all_features = (
+                not features
+                and not all_features
+                and not no_default_features
+                and os.getenv("RUSTBENCH_ALL_FEATURES", "1").lower() not in {"0", "false", "off"}
+            )
+            if all_features or implicit_all_features:
                 command.append("--all-features")
             if no_default_features:
                 command.append("--no-default-features")
@@ -758,15 +767,27 @@ def make_cargo_check_tool(root, resolve_path, env=None, on_result=None, ckg=None
                 command.append("--tests")
             if all_targets:
                 command.append("--all-targets")
-            result = subprocess.run(command, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env=env)
-            diagnostics = []
-            for line in result.stdout.splitlines():
-                try:
-                    item = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if item.get("reason") == "compiler-message" and isinstance(item.get("message"), dict):
-                    diagnostics.append(_simplify(item["message"]))
+
+            def _run_and_parse(cmd):
+                res = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env=env)
+                diags = []
+                for line in res.stdout.splitlines():
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if item.get("reason") == "compiler-message" and isinstance(item.get("message"), dict):
+                        diags.append(_simplify(item["message"]))
+                return res, diags
+
+            result, diagnostics = _run_and_parse(command)
+            if implicit_all_features and result.returncode != 0 and any(
+                d.get("level") == "error" and d.get("code") == "E0554"
+                for d in diagnostics
+            ):
+                fallback_cmd = [c for c in command if c != "--all-features"]
+                result, diagnostics = _run_and_parse(fallback_cmd)
+                command = fallback_cmd
             kept, omitted = compact_diagnostics(diagnostics)
             attach_snippets_and_lookup(kept, root, manifest_dir=manifest.parent, ckg=ckg, mask_cache=mask_cache)
             cascades = build_cross_file_cascade(kept, all_diagnostics=diagnostics, root=root, manifest_dir=manifest.parent)
@@ -779,14 +800,34 @@ def make_cargo_check_tool(root, resolve_path, env=None, on_result=None, ckg=None
             else:
                 cargo_output = result.stderr[-8000:]
 
+            prod_ok = False
+            if (
+                result.returncode != 0
+                and (tests or all_targets)
+                and kept
+                and callable(is_untouched_test_only)
+                and is_untouched_test_only(diagnostics)
+            ):
+                prod_cmd = [c for c in command if c not in ("--tests", "--all-targets")]
+                prod_res = subprocess.run(prod_cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env=env)
+                prod_ok = prod_res.returncode == 0
+
             payload = {"exit_code": result.returncode, "diagnostics": kept,
                        "cargo_output": cargo_output}
+            if prod_ok:
+                payload["production_compile_ok"] = True
+                payload["untouched_test_only_errors"] = True
+                payload["untouched_test_guidance"] = (
+                    "Production targets compiled cleanly (exit_code=0); remaining errors occur only inside untouched "
+                    "#[cfg(test)]/test blocks that benchmark test_patch updates. Do NOT roll back valid production "
+                    "trait/struct changes or edit pre-existing tests; verify via cargo_check(tests=False) and a standalone tests/test_regression_*.rs."
+                )
             if cascades:
                 payload["cross_file_cascade"] = cascades
             if omitted:
                 payload["diagnostics_omitted"] = omitted
             if on_result:
-                strategy_warning = on_result(result.returncode, kept)
+                strategy_warning = on_result(0 if prod_ok else result.returncode, [] if prod_ok else kept)
                 if strategy_warning:
                     payload["strategy_warning"] = strategy_warning
             return json.dumps(payload, ensure_ascii=False)

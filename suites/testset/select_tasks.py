@@ -13,7 +13,7 @@ TEST_TASK_COUNT = 50
 SMALL_TASK_COUNT = 25
 MEDIUM_TASK_COUNT = 20
 LARGE_TASK_COUNT = 5
-EXPECTED_SOURCE_IMAGE_COUNT = 113
+EXPECTED_SOURCE_IMAGE_COUNT = 110
 MIN_TOOLCHAIN_VERSION = (1, 40)
 SELECTION = ('25 small patches (at most 15 changed lines), 20 medium patches '
              '(16-150 changed lines), and 5 large patches (>150 changed lines); '
@@ -27,8 +27,8 @@ SELECTED_INSTANCE_IDS = (
     'async-graphql__async-graphql-1048',
     'async-graphql__async-graphql-1228',
     'async-graphql__async-graphql-1491',
+    'async-graphql__async-graphql-1524',
     'axodotdev__cargo-dist-1024',
-    'axodotdev__cargo-dist-1655',
     'aya-rs__aya-431',
     'aya-rs__aya-656',
     'aya-rs__aya-897',
@@ -36,9 +36,11 @@ SELECTED_INSTANCE_IDS = (
     'bevyengine__bevy-15398',
     'bevyengine__bevy-15546',
     'biomejs__biome-2404',
+    'biomejs__biome-384',
     'boa-dev__boa-4047',
     'cargo-generate__cargo-generate-372',
     'cargo-generate__cargo-generate-511',
+    'cargo-generate__cargo-generate-691',
     'chronotope__chrono-1621',
     'chronotope__chrono-445',
     'chronotope__chrono-508',
@@ -49,7 +51,6 @@ SELECTED_INSTANCE_IDS = (
     'dtolnay__async-trait-227',
     'dtolnay__async-trait-90',
     'imsnif__bandwhich-118',
-    'killercup__cargo-edit-732',
     'mozilla__cbindgen-494',
     'mozilla__cbindgen-501',
     'nushell__nushell-12901',
@@ -60,7 +61,6 @@ SELECTED_INSTANCE_IDS = (
     'rust-lang__cc-rs-914',
     'rust-lang__cc-rs-991',
     'rust-lang__chalk-755',
-    'serde-rs__serde-2709',
     'starkware-libs__cairo-4909',
     'tokio-rs__bytes-361',
     'tokio-rs__bytes-376',

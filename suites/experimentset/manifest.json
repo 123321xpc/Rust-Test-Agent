@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "source_image_count": 109,
-  "selection": "100 tasks: 40 small patches (<=15 lines), 55 medium patches (16-150 lines), and 5 large patches (>150 lines); encompasses all 50 testset tasks, excludes validation small tasks, and selects 5 diverse cached large tasks",
+  "source_image_count": 107,
+  "selection": "98 tasks: 40 small patches (<=15 lines), 53 medium patches (16-150 lines), and 5 large patches (>150 lines); encompasses all 50 testset tasks, excludes validation small tasks and 3 removed tasks, and selects 5 diverse cached large tasks",
   "tasks": [
     {
       "instance_id": "BurntSushi__ripgrep-2209",
@@ -148,15 +148,6 @@
       "size": "small"
     },
     {
-      "instance_id": "axodotdev__cargo-dist-1655",
-      "repo": "axodotdev/cargo-dist",
-      "base_commit": "aa437ee6ed8b01bf28cfcac1d2fa1a7fe95979a6",
-      "image": "rustbench/axodotdev__cargo-dist:pr-1655-rust-1.83.0-aa437ee6ed8b-dc92ebf533",
-      "rust_toolchain": "1.83.0",
-      "patch_changed_lines": 16,
-      "size": "medium"
-    },
-    {
       "instance_id": "axodotdev__cargo-dist-275",
       "repo": "axodotdev/cargo-dist",
       "base_commit": "b9856c45e81d5996d691af60e96bc5f9bfe3d990",
@@ -272,6 +263,15 @@
       "rust_toolchain": "1.77.2",
       "patch_changed_lines": 31,
       "size": "medium"
+    },
+    {
+      "instance_id": "biomejs__biome-384",
+      "repo": "biomejs/biome",
+      "base_commit": "1aa21df1e6c537b022c130e8d44351d4c244d331",
+      "image": "rustbench/biomejs__biome:pr-384-rust-1.72.0-1aa21df1e6c5-16bf4a99b0",
+      "rust_toolchain": "1.72.0",
+      "patch_changed_lines": 277,
+      "size": "large"
     },
     {
       "instance_id": "boa-dev__boa-4047",
@@ -553,15 +553,6 @@
       "size": "medium"
     },
     {
-      "instance_id": "killercup__cargo-edit-732",
-      "repo": "killercup/cargo-edit",
-      "base_commit": "07c27ad3314463f97abdfd6690035aadf129d122",
-      "image": "rustbench/killercup__cargo-edit:pr-732-rust-1.62.0-07c27ad33144-4c6820f7d2",
-      "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 231,
-      "size": "large"
-    },
-    {
       "instance_id": "mozilla__cbindgen-454",
       "repo": "mozilla/cbindgen",
       "base_commit": "ff8e5d591dc8bf91a7309c54f0deb67899eeea87",
@@ -703,15 +694,6 @@
       "image": "rustbench/rust-lang__chalk:pr-755-rust-1.62.0-f470f2f49320-d71ea884d5",
       "rust_toolchain": "1.62.0",
       "patch_changed_lines": 18,
-      "size": "medium"
-    },
-    {
-      "instance_id": "serde-rs__serde-2709",
-      "repo": "serde-rs/serde",
-      "base_commit": "5b24f88e73caa9c607527b5b4696fc34263cd238",
-      "image": "rustbench/serde-rs__serde:pr-2709-rust-1.77.2-5b24f88e73ca-d0ba433861",
-      "rust_toolchain": "1.77.2",
-      "patch_changed_lines": 90,
       "size": "medium"
     },
     {
@@ -904,7 +886,7 @@
       "size": "small"
     }
   ],
-  "dataset_sha256": "5f9ec4b6640cec840214bb2ef35d0bfc9b4c87d4c5598bc99557c5eae5d2a65e",
-  "testset_manifest_sha256": "2cd38eb0a2c72d2602b97639e5e40164ca8b21b10283ddcc9f93cd9346fa5679",
+  "dataset_sha256": "d547f76bdbffaa61e77f5b560a157bc5c1800b86cf1d9fd9e2a99ae91fb5ccfc",
+  "testset_manifest_sha256": "c5404941cacee4b8e0e7a405ab832dab84ed484745e0291d067417e5d0ba20f8",
   "validation_manifest_sha256": "93f9360dd6731a8f32e05b21f643c33f1c88f82786026bf316f388604fb83fc0"
 }

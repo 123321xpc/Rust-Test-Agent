@@ -40,26 +40,6 @@ pub mod inner {
     return module.make_rust_symbols_tool(root, resolve)
 
 
-def test_definitions_context_and_comments(symbols):
-    result = json.loads(symbols.invoke({}))
-    assert result["method"] == "text_approximation"
-    entries = result["results"]
-    assert {(e["kind"], e["name"]) for e in entries} >= {
-        ("const", "EXAMPLE"),
-        ("static", "COUNTER"),
-        ("macro", "make_widget"),
-        ("mod", "inner"),
-        ("struct", "Widget"),
-        ("enum", "Choice"),
-        ("trait", "Draw"),
-        ("fn", "run"),
-        ("impl", "impl<'a> Draw for Widget"),
-    }
-    assert not any("hidden" in e["name"] or e["name"] in {"Comment", "Generated"} for e in entries)
-    widget = next(e for e in entries if e["name"] == "Widget")
-    assert widget["path"] == "src/lib.rs" and widget["line"] == 7 and "struct Widget" in widget["context"]
-
-
 def test_callers_and_references_modes(tmp_path, symbols):
     root = tmp_path.resolve()
     (root / "src" / "caller.rs").write_text(

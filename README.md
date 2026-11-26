@@ -83,6 +83,7 @@ Rust-SWE-Bench/
 ├── suites/                      # Frozen benchmark suites & shared execution orchestrator
 │   ├── common/                  # Shared runner (`runner.py`) & Cargo offline cache (`cache_cargo.py`)
 │   ├── moderntestset/           # 5-task modern test set (`manifest.json`, `moderntestbench`)
+│   ├── hardtestset/             # 10-task hard test set (`manifest.json`, `hardtestbench`)
 │   ├── testset/                 # 50-task balanced test set (`manifest.json`, `testbench`)
 │   └── experimentset/           # 100-task experiment set (`manifest.json`, `experimentbench`)
 │
@@ -351,11 +352,12 @@ python agents/CKG/agent.py --repo /path/to/target_checkout --instance-id owner__
 
 ---
 
-## 📦 Benchmark Suites (`suites/moderntestset`, `suites/testset` & `suites/experimentset`)
+## 📦 Benchmark Suites (`suites/moderntestset`, `suites/hardtestset`, `suites/testset` & `suites/experimentset`)
 
-Three frozen suites share the orchestrator in [suites/common/runner.py](suites/common/runner.py) and offline Cargo dependency caching in [suites/common/cache_cargo.py](suites/common/cache_cargo.py):
+Four frozen suites share the orchestrator in [suites/common/runner.py](suites/common/runner.py) and offline Cargo dependency caching in [suites/common/cache_cargo.py](suites/common/cache_cargo.py):
 
 - **`suites/moderntestset/` (`suites/moderntestset/manifest.json`)**: 5 tasks from distinct repositories (1 small <= 15 changed lines, 2 medium 16–150 changed lines, 2 large > 150 changed lines; Rust 1.50+). See [suites/moderntestset/README.md](suites/moderntestset/README.md).
+- **`suites/hardtestset/` (`suites/hardtestset/manifest.json`)**: 10 tasks from distinct repositories (6 medium 16–150 changed lines, 4 large > 150 changed lines; Rust 1.50+). See [suites/hardtestset/README.md](suites/hardtestset/README.md).
 - **`suites/testset/` (`suites/testset/manifest.json`)**: 50 balanced tasks (25 small <= 15 changed lines, 20 medium 16–150 changed lines, 5 large > 150 changed lines; Rust 1.40+). See [suites/testset/README.md](suites/testset/README.md).
 - **`suites/experimentset/` (`suites/experimentset/manifest.json`)**: 100 tasks (40 small, 55 medium, 5 large > 150 lines, encompassing all 50 `testset` tasks). See [suites/experimentset/README.md](suites/experimentset/README.md).
 
@@ -364,11 +366,13 @@ Run the following commands **on Jifang** (from `~/xpc`, where Docker images, `~/
 ```bash
 # Inspect tasks or verify Docker/env prerequisites without calling a model
 ~/xpc/suites/moderntestset/moderntestbench --agent all --list
+~/xpc/suites/hardtestset/hardtestbench --agent all --list
 ~/xpc/suites/testset/testbench --agent all --list
 ~/xpc/suites/testset/testbench --agent all --dry-run
 
 # Generate patches and evaluate an agent (background by default)
 ~/xpc/suites/moderntestset/moderntestbench --agent CKG
+~/xpc/suites/hardtestset/hardtestbench --agent CKG
 ~/xpc/suites/testset/testbench --agent CKG
 ~/xpc/suites/experimentset/experimentbench --agent all --max-workers 2 --timeout 1800
 

@@ -19,6 +19,7 @@ from sweagent.environment.utils import (
     parse_gh_issue_url,
     parse_gh_repo_url,
     remove_triple_backticks,
+    specify_languages,
 )
 
 _TOKEN = {"token": os.environ.get("GITHUB_TOKEN", "")}
@@ -232,3 +233,38 @@ def test_cargo_cache_config_shared_per_repo(tmp_path, monkeypatch):
     assert env_vars == {"CARGO_TARGET_DIR": "/cargo_cache/target"}
     assert volumes == {expected_host: {"bind": "/cargo_cache/target", "mode": "rw"}}
     assert cli_args == ["-v", f"{expected_host}:/cargo_cache/target:rw"]
+
+
+def test_specify_languages_boundary_matching():
+    assert (
+        specify_languages(
+            "/home/xupeicai/xpc/suites/hardtestset/runs/r1/swe-agent/cargo-generate__cargo-generate-372/task.jsonl"
+        )
+        == "rust"
+    )
+    assert (
+        specify_languages(
+            "/home/xupeicai/xpc/suites/hardtestset/runs/r1/swe-agent/dtolnay__async-trait-227/task.jsonl"
+        )
+        == "rust"
+    )
+    assert (
+        specify_languages(
+            "/home/xupeicai/xpc/suites/hardtestset/runs/r1/swe-agent/biomejs__biome-2404/task.jsonl"
+        )
+        == "rust"
+    )
+    assert (
+        specify_languages(
+            "/home/xupeicai/xpc/suites/hardtestset/runs/r1/swe-agent/async-graphql__async-graphql-1524/task.jsonl"
+        )
+        == "rust"
+    )
+    assert specify_languages(r"C:\Users\dev\task.jsonl") == "rust"
+    assert specify_languages("data/go_verified.jsonl") == "go"
+    assert specify_languages("data/go.jsonl") == "go"
+    assert specify_languages("/home/xupeicai/xpc/Rust-bench/data/go_verified.jsonl") == "go"
+    assert specify_languages("data/c++_verified.jsonl") == "cpp"
+    assert specify_languages("data/c-test.jsonl") == "c"
+    assert specify_languages("data/js_verified.jsonl") == "javascript"
+    assert specify_languages("data/rust_test.jsonl") == "rust"

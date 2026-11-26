@@ -5,6 +5,7 @@ local to a unit and its declared prerequisites, never a replacement for final QA
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -33,10 +34,12 @@ class UnitBoundary(Exception):
 def _is_non_prod_or_lock_path(rel_path: str) -> bool:
     norm = str(rel_path or "").replace("\\", "/").lstrip("./")
     return (
-        norm.startswith(("tests/", "benches/", "examples/"))
+        norm.startswith(("tests/", "benches/", "examples/", "snapshots/"))
         or "/tests/" in norm
         or "/benches/" in norm
         or "/examples/" in norm
+        or "/snapshots/" in norm
+        or norm.endswith((".snap", ".snap.new"))
         or Path(norm).name == "Cargo.lock"
     )
 
@@ -238,7 +241,6 @@ class RepairUnitCoordinator:
         if key == self.plan_key and not switch_paths:
             return
         old = {u["unit_id"]: u for u in self.units}
-        replan_baseline = self.state._capture_snapshot() if self.units else None
         keep = {s["unit_id"] for s in specs if s["unit_id"] in old
                 and old[s["unit_id"]]["spec"] == s
                 and old[s["unit_id"]]["status"] in {"verified", "completed_unverified"}
@@ -250,6 +252,43 @@ class RepairUnitCoordinator:
             if reduced == keep:
                 break
             keep = reduced
+        if old and any(s.get("strict_scope") for s in specs):
+            kept_or_planned = {p for s in specs for p in s["paths"]}
+            for uid in keep:
+                kept_or_planned.update(old[uid].get("completed_changes") or ())
+            prior_paths = {
+                p for u in old.values()
+                for p in (set(u["paths"]) | set(u.get("touched") or ()) | set(u.get("completed_changes") or ()))
+                if not _is_non_prod_or_lock_path(p)
+            }
+            unplanned_paths = sorted(
+                p for p in prior_paths - kept_or_planned
+                if Path(p) in self.state.originals and Path(p) not in self.state.regression_tests
+            )
+            forbidden_revert_paths: set[str] = set()
+            for entry in (plan or {}).get("forbidden_edits") or ():
+                for m in re.finditer(r"[A-Za-z0-9_./-]+\.(?:rs|toml)\b", str(entry)):
+                    tok = m.group(0).replace("\\", "/").lstrip("./")
+                    for up in unplanned_paths:
+                        if up == tok or up.endswith("/" + tok):
+                            forbidden_revert_paths.add(up)
+            explicit_revert_targets = switch_paths | forbidden_revert_paths
+            revert_paths = [p for p in unplanned_paths if p in explicit_revert_targets]
+            preserved_unplanned = [p for p in unplanned_paths if p not in explicit_revert_targets]
+            if revert_paths:
+                self.state.restore_partial_snapshot(
+                    {
+                        "files": {},
+                        "regression_tests": set(self.state.regression_tests),
+                        "in_module_regressions": dict(self.state.in_module_regressions),
+                    },
+                    revert_paths,
+                )
+            if preserved_unplanned:
+                self.blackboard["preserved_unplanned_paths"] = preserved_unplanned
+            else:
+                self.blackboard.pop("preserved_unplanned_paths", None)
+        replan_baseline = self.state._capture_snapshot() if old else None
         self.units = [old[s["unit_id"]] if s["unit_id"] in keep else
                       dict(s, spec=s, status="pending", completed_changes=[], evidence=[], blocker="", baseline=replan_baseline, touched=set())
                       for s in specs]
@@ -325,21 +364,24 @@ class RepairUnitCoordinator:
         for path in self._mutation_paths(kwargs) or [""]:
             relative = Path(path)
             source_test = has_target_src or ("src" in relative.parts and relative.suffix == ".rs")
+            non_prod = _is_non_prod_or_lock_path(path)
             temporary = ((name == "write_regression_test" and not source_test)
                          or (relative in self.state.regression_tests and relative not in self.state.in_module_regressions))
             if not self.active:
                 owners = {u["unit_id"] for u in self.units if path in u["paths"] or path in u["completed_changes"]}
-                if not owners and (temporary or not self.units[-1]["strict_scope"]):
+                if not owners and not non_prod and (temporary or not self.units[-1]["strict_scope"]):
                     owners = {self.units[-1]["unit_id"]}
                 if owners:
                     self.invalidate(owners, "QA/refinement changed unit inputs; recheck dependent units")
                     self.select()
             unit = self._unit(self.active) if self.active else None
-            if unit and path and not temporary and path not in unit["paths"]:
+            if unit and path and not temporary and not non_prod and path not in unit["paths"]:
                 unit["paths"] = sorted(set(unit["paths"]) | {path})
                 self.planned_scope.add(path)
-                stale = {other["unit_id"] for other in self.units
-                         if other is not unit and path in other["paths"]}
+                stale = {
+                    other["unit_id"] for other in self.units
+                    if other is not unit and path in (set(other["paths"]) | set(other.get("completed_changes") or ()) | set(other.get("touched") or ()))
+                }
                 for uid in self._dependents(stale):
                     other = self._unit(uid)
                     if other is not unit:
@@ -360,17 +402,76 @@ class RepairUnitCoordinator:
             self.unchecked_edits += 1
             if self.active:
                 for path in self._mutation_paths(arguments):
-                    self._unit(self.active)["touched"].add(path)
+                    if not _is_non_prod_or_lock_path(path):
+                        self._unit(self.active)["touched"].add(path)
                 self._unit(self.active)["completed_changes"] = [p.as_posix() for p in self.delta_paths(self._unit(self.active))]
                 self.publish("repair_unit_edit")
             if self.candidate_policy:
                 self.candidate_policy.observe_scope(self.planned_scope | {
                     p.as_posix() for p in self.state.changed_paths()
-                    if p not in self.state.regression_tests or p in self.state.in_module_regressions})
+                    if (
+                        (p not in self.state.regression_tests or p in self.state.in_module_regressions)
+                        and not _is_non_prod_or_lock_path(p.as_posix())
+                    )})
         if name in ("cargo_check", "cargo_test"):
             self.check_cache[(name, json.dumps(arguments, sort_keys=True))] = (self.state._revision, out)
             self.steps = self.unchecked_edits = 0
+            try:
+                parsed = json.loads(out) if isinstance(out, str) else {}
+            except ValueError:
+                parsed = {}
+            if isinstance(parsed, dict) and parsed.get("exit_code", 0) != 0 and not parsed.get("production_compile_ok"):
+                self._record_unit_lifetime_errors(self._unit(self.active) if self.active else None, out)
         return evidence_id
+
+    _LIFETIME_CODE_RE = re.compile(r"\b(E0491|E0195|E0106|E0495|E0621|E0312|E0759|E0803)\b")
+
+    def _untouched_impl_mismatch_files(self, unit: dict | None, text: str) -> list[str]:
+        """Return untouched impl file paths when trait edits fail solely on unadapted `impl` signatures."""
+        if not text:
+            return []
+        try:
+            parsed = json.loads(text) if isinstance(text, str) else None
+        except ValueError:
+            return []
+        if not isinstance(parsed, dict):
+            return []
+        diags = [d for d in (parsed.get("diagnostics") or ()) if isinstance(d, dict) and d.get("level") == "error"]
+        if not diags:
+            return []
+        edited = {p.as_posix() for p in self.delta_paths(unit)} if unit else set()
+        mismatch_files: set[str] = set()
+        lifetime_span_files: set[str] = set()
+        for err in diags:
+            msg = str(err.get("message") or "")
+            code = str(err.get("code") or "").strip()
+            spans = [sp for sp in (err.get("spans") or ()) if isinstance(sp, dict) and sp.get("file_name")]
+            primary = [sp for sp in spans if sp.get("is_primary")] or spans[:1]
+            files = [str(sp["file_name"]).replace("\\", "/").lstrip("./") for sp in primary if sp.get("file_name")]
+            if "doesn't match" in msg and "trait" in msg:
+                mismatch_files.update(f for f in files if f and f not in edited)
+            if self._LIFETIME_CODE_RE.search(code):
+                lifetime_span_files.update(files)
+        if mismatch_files:
+            return sorted(mismatch_files)
+        return []
+
+    def _record_unit_lifetime_errors(self, unit: dict | None, text: str) -> None:
+        if not text or not hasattr(self.state, "record_lifetime_error"):
+            return
+        if self._untouched_impl_mismatch_files(unit, text):
+            return
+        codes = set(self._LIFETIME_CODE_RE.findall(text))
+        if not codes:
+            return
+        targets = set()
+        if unit:
+            targets.update(p.as_posix() for p in self.delta_paths(unit))
+            if unit.get("strict_scope") and len(unit.get("paths") or ()) <= 4:
+                targets.update(unit.get("paths") or ())
+        if targets:
+            for code in sorted(codes):
+                self.state.record_lifetime_error(sorted(targets), code)
 
     def delta_paths(self, unit):
         snap = unit.get("baseline")
@@ -433,7 +534,7 @@ class RepairUnitCoordinator:
                 if self.candidate_policy:
                     evidence_id = self.candidate_policy.observe(name, arguments, out)
                 result = json.loads(out)
-                ok = result.get("exit_code") == 0 and "error" not in result
+                ok = (result.get("exit_code") == 0 or bool(result.get("production_compile_ok"))) and "error" not in result
                 behavior = name == "cargo_test" and not arguments.get("no_run", False)
                 if behavior:
                     ok = ok and result.get("tests_executed", 0) > 0 and result.get("status") == "passed"
@@ -444,13 +545,26 @@ class RepairUnitCoordinator:
                              "ok": bool(ok), "kind": "behavior" if behavior else "compile",
                              "output": str(out)[-1800:]})
         ok = bool(evidence) and all(e["ok"] for e in evidence)
+        untouched_impls: list[str] = []
+        if not ok:
+            failed_outs = [str(e.get("output") or "") for e in evidence if not e.get("ok")]
+            seen_impls: set[str] = set()
+            for fo in failed_outs:
+                self._record_unit_lifetime_errors(unit, fo)
+                seen_impls.update(self._untouched_impl_mismatch_files(unit, fo))
+            untouched_impls = sorted(seen_impls)
         refuted_by = "" if ok else self.detect_refutation(unit, evidence)
+        if untouched_impls and refuted_by and self._LIFETIME_CODE_RE.fullmatch(refuted_by):
+            refuted_by = ""
         unit["evidence"] = evidence
         unit["completed_changes"] = [p.as_posix() for p in self.delta_paths(unit)]
         unit["refuted_by"] = refuted_by
         unit["blocker"] = (
             f"Unit hypothesis refuted by observed output ({refuted_by})"
-            if refuted_by else ("" if ok else "Targeted unit verification failed")
+            if refuted_by else (
+                f"Synchronize untouched companion impl(s) {untouched_impls[:4]} to match trait signature"
+                if untouched_impls else ("" if ok else "Targeted unit verification failed")
+            )
         )
         self.steps = self.unchecked_edits = 0
         if refuted_by:
@@ -489,6 +603,22 @@ class RepairUnitCoordinator:
                 if not ids and self.units:
                     ids = {self.units[-1]["unit_id"]}
         affected = self._dependents(ids) if expand else set(ids)
+        while expand:
+            shared_paths = {
+                p for u in self.units if u["unit_id"] in affected
+                for p in ([d.as_posix() for d in self.delta_paths(u)] or [])
+                if not _is_non_prod_or_lock_path(p)
+            }
+            if not shared_paths:
+                break
+            extra = {
+                u["unit_id"] for u in self.units
+                if u["unit_id"] not in affected
+                and (shared_paths & (set(u["paths"]) | set(u.get("completed_changes") or ()) | set(u.get("touched") or ())))
+            }
+            if not extra:
+                break
+            affected = self._dependents(affected | extra)
         # Units have disjoint production files. Reverse order also restores shared
         # temporary tests to the earliest affected baseline.
         for unit in reversed(self.units):
@@ -510,6 +640,18 @@ class RepairUnitCoordinator:
 
     def prompt(self):
         active = self._unit(self.active) if self.active else None
+        if len(self.units) <= 1:
+            if active and not active.get("strict_scope"):
+                return (
+                    "\n\nSingle-unit Fast Path: edit any related production file(s) needed (do not restore pre_fix), "
+                    "run cargo_check/cargo_test, and call submit_for_qa(summary)."
+                )
+            unit_work = ("\nRepair plan work:\n" + json.dumps(active["work"], ensure_ascii=False)) if active and active.get("work") else ""
+            return (
+                unit_work
+                + "\n\nSingle repair unit: edit related files as needed (do not restore pre_fix), "
+                  "run regression/existing tests, and call submit_for_qa(summary) directly."
+            )
         ledger = self.status()
         for unit in ledger["units"]:
             # Keep full evidence in traces, but do not resend successful Cargo

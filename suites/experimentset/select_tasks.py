@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Freeze the balanced 100-task experiment set."""
+"""Freeze the balanced 98-task experiment set."""
 import hashlib
 import json
 import re
@@ -10,24 +10,24 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2]
 
-EXPERIMENT_TASK_COUNT = 100
+EXPERIMENT_TASK_COUNT = 98
 SMALL_TASK_COUNT = 40
-MEDIUM_TASK_COUNT = 55
+MEDIUM_TASK_COUNT = 53
 LARGE_TASK_COUNT = 5
-EXPECTED_SOURCE_IMAGE_COUNT = 109
+EXPECTED_SOURCE_IMAGE_COUNT = 107
 
 SELECTED_LARGE_IDS = (
     'async-graphql__async-graphql-10',
     'bevyengine__bevy-15546',
     'biomejs__biome-2404',
+    'biomejs__biome-384',
     'cargo-generate__cargo-generate-372',
-    'killercup__cargo-edit-732',
 )
 
 SELECTION = (
-    '100 tasks: 40 small patches (<=15 lines), 55 medium patches (16-150 lines), '
+    '98 tasks: 40 small patches (<=15 lines), 53 medium patches (16-150 lines), '
     'and 5 large patches (>150 lines); encompasses all 50 testset tasks, excludes '
-    'validation small tasks, and selects 5 diverse cached large tasks'
+    'validation small tasks and 3 removed tasks, and selects 5 diverse cached large tasks'
 )
 
 
@@ -74,9 +74,9 @@ def select_tasks(tasks, val_ids, ts_ids):
 
     selected = sorted(sel_small + sel_med + sel_large, key=lambda t: t['instance_id'])
     if len(selected) != EXPERIMENT_TASK_COUNT or len({t['instance_id'] for t in selected}) != EXPERIMENT_TASK_COUNT:
-        raise ValueError('Must contain 100 distinct task IDs')
+        raise ValueError(f'Must contain {EXPERIMENT_TASK_COUNT} distinct task IDs')
     if len({t['image'] for t in selected}) != EXPERIMENT_TASK_COUNT:
-        raise ValueError('Must contain 100 distinct task images')
+        raise ValueError(f'Must contain {EXPERIMENT_TASK_COUNT} distinct task images')
     if not ts_ids.issubset({t['instance_id'] for t in selected}):
         raise ValueError('Must contain all 50 testset tasks')
 

@@ -249,6 +249,27 @@ def configure_cargo_cache(
     }
 
 
+def _parse_cargo_semver(version_text: str) -> tuple[int, int] | None:
+    m = re.search(r"\b(\d+)\.(\d+)(?:\.\d+)?\b", version_text or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _max_cargo_lock_version(root: Path) -> int:
+    max_ver = 0
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in (".git", "target", ".cargo", "vendor")]
+        if "Cargo.lock" not in files:
+            continue
+        try:
+            head = (Path(dirpath) / "Cargo.lock").read_text(encoding="utf-8", errors="replace")[:1024]
+        except OSError:
+            continue
+        m = re.search(r"(?m)^\s*version\s*=\s*(\d+)\s*$", head)
+        if m:
+            max_ver = max(max_ver, int(m.group(1)))
+    return max_ver
+
+
 def prepare_rust_environment(root, benchmark_version, repo_path=None, instance_id=None):
     root = Path(root)
     env = os.environ.copy()
@@ -257,6 +278,21 @@ def prepare_rust_environment(root, benchmark_version, repo_path=None, instance_i
                    if (root / name).is_file()), None)
     forced_version = env.pop("RUSTBENCH_EVAL_TOOLCHAIN_OVERRIDE", "").strip()
     selected_version = forced_version or (benchmark_version if not pinned else None)
+    compat_source = None
+    if not forced_version and not pinned and selected_version:
+        sel_ver = _parse_cargo_semver(selected_version)
+        if sel_ver is not None and sel_ver < (1, 78) and _max_cargo_lock_version(root) >= 4:
+            try:
+                ambient_cargo = subprocess.run(
+                    ["cargo", "--version"], cwd=root, env=env,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+                )
+                amb_ver = _parse_cargo_semver(ambient_cargo.stdout) if ambient_cargo.returncode == 0 else None
+                if amb_ver is not None and amb_ver >= (1, 78):
+                    selected_version = None
+                    compat_source = "ambient_lockfile_v4"
+            except (OSError, subprocess.SubprocessError):
+                pass
     if selected_version:
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", selected_version):
             raise ValueError("Invalid benchmark Rust toolchain")
@@ -264,7 +300,7 @@ def prepare_rust_environment(root, benchmark_version, repo_path=None, instance_i
             env["RUSTUP_TOOLCHAIN"] = selected_version
         else:
             (root.parent / "rust-toolchain").write_text(selected_version + "\n", encoding="utf-8")
-    elif not pinned:
+    elif not pinned and not compat_source:
         raise ValueError("A benchmark Rust toolchain is required when the repository does not pin one")
     versions = []
     for executable in ("rustc", "cargo"):
@@ -300,7 +336,7 @@ def prepare_rust_environment(root, benchmark_version, repo_path=None, instance_i
         toolchain=resolved_tc,
     )
     info = {
-        "source": "evaluation_override" if forced_version else (pinned or "benchmark"),
+        "source": compat_source or ("evaluation_override" if forced_version else (pinned or "benchmark")),
         "selected": selected_version,
         "rustc": versions[0],
         "cargo": versions[1],

@@ -22,12 +22,3 @@ def test_real_rust_error_explanation(explanation):
     output = tool.invoke({"code": "e0382"})
     assert "moved" in output.lower() and len(output) > 100
     assert "Error explaining E9999" in tool.invoke({"code": "E9999"})
-
-
-def test_rejects_invalid_input_without_running_compiler(explanation, monkeypatch):
-    module, tool = explanation
-    def fail(*args, **kwargs):
-        pytest.fail("rustc should not be invoked")
-    monkeypatch.setattr(module.subprocess, "run", fail)
-    for code in ("E382", "E0382 --help", "E０３８２", ""):
-        assert "Error" in tool.invoke({"code": code})

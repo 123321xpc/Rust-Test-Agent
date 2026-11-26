@@ -29,16 +29,16 @@ class TestSetTests(unittest.TestCase):
         original = json.loads((HERE / 'manifest-100.json').read_text(encoding='utf-8'))
         additions = json.loads((HERE / 'manifest-additions.json').read_text(encoding='utf-8'))
         candidates = original['tasks'] + additions['tasks']
-        self.assertEqual(len(original['tasks']), 100)
+        self.assertEqual(len(original['tasks']), 97)
         self.assertEqual(len(additions['tasks']), 3)
-        self.assertEqual(manifest['source_image_count'], 113)
+        self.assertEqual(manifest['source_image_count'], 110)
         self.assertEqual(manifest['tasks'], selector.select_tasks(candidates))
         self.assertTrue(all(task['size'] == 'small'
                             and selector.toolchain_version(task) >= selector.MIN_TOOLCHAIN_VERSION
                             for task in additions['tasks']))
 
     def test_selection_rejects_wrong_image_count(self):
-        with self.assertRaisesRegex(ValueError, '113 distinct canonical task image tags'):
+        with self.assertRaisesRegex(ValueError, '110 distinct canonical task image tags'):
             selector.build_manifest([], [], {'tasks': []}, {})
 
 

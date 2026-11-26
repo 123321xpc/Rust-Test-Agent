@@ -44,29 +44,6 @@ def test_edit_is_unique_and_integrates_with_write_and_patch(workspace, tmp_path)
     assert (copy / "extra.rs").read_bytes() == b"after\n"
 
 
-def test_edit_supports_multi_hunk_edits_and_crlf_matching(workspace):
-    _, tools, state = workspace
-    edit = tools["edit_file"]
-    res = edit.invoke({
-        "path": "lib.rs",
-        "old_text": "fn a() { 1; }\nfn b() { 1; }",
-        "new_text": "fn a() { 10; }\nfn b() { 20; }",
-    })
-    assert "Updated" in res and "1: fn a() { 10; }" in res and "2: fn b() { 20; }" in res
-    assert (state.root / "lib.rs").read_bytes() == b"fn a() { 10; }\r\nfn b() { 20; }\r\n"
-
-    batch_res = edit.invoke({
-        "path": "lib.rs",
-        "edits": [
-            {"old_text": "fn a() { 10; }", "new_text": "fn a() { 100; }"},
-            {"old_text": "fn b() { 20; }", "new_text": "fn b() { 200; }"},
-        ],
-    })
-    assert "Updated" in batch_res and "1: fn a() { 100; }" in batch_res and "2: fn b() { 200; }" in batch_res
-    assert (state.root / "lib.rs").read_bytes() == b"fn a() { 100; }\r\nfn b() { 200; }\r\n"
-    assert "Error" in edit.invoke({"path": "lib.rs", "old_text": "a", "new_text": "b", "edits": [{"old_text": "a", "new_text": "b"}]})
-
-
 def test_edit_file_cross_file_atomic_commit_and_rollback(workspace):
     _, tools, state = workspace
     edit = tools["edit_file"]

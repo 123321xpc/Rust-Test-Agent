@@ -203,6 +203,7 @@ def make_cargo_test_tool(
     compact_fn=None,
     enrich_diagnostics=None,
     on_test_feedback=None,
+    is_untouched_test_only=None,
 ):
     if synchronize is None:
         synchronize = lambda function: function
@@ -426,6 +427,32 @@ def make_cargo_test_tool(
             }
             if omitted_diagnostics:
                 payload["diagnostics_omitted"] = omitted_diagnostics
+            if (
+                result.returncode != 0
+                and executed == 0
+                and not no_run
+                and not doc
+                and compile_errors
+                and callable(is_untouched_test_only)
+                and is_untouched_test_only(diagnostics)
+            ):
+                raw_prod_args = command[2:-1] if test_filter else command[2:]
+                prod_cmd = ["cargo", "check"] + [
+                    arg for arg in raw_prod_args
+                    if arg not in ("--tests", "--no-fail-fast") and not arg.startswith("--test=")
+                ]
+                try:
+                    prod_res = _run_test_process(prod_cmd, cwd=root, timeout=min(timeout, 120), env=test_env)
+                except subprocess.TimeoutExpired:
+                    prod_res = None
+                if prod_res is not None and prod_res.returncode == 0:
+                    payload["production_compile_ok"] = True
+                    payload["untouched_test_only_errors"] = True
+                    payload["untouched_test_guidance"] = (
+                        "Production targets compiled cleanly (exit_code=0); remaining errors occur only inside untouched "
+                        "#[cfg(test)]/test blocks that benchmark test_patch updates. Do NOT roll back valid production "
+                        "trait/struct changes or edit pre-existing tests; verify via cargo_check(tests=False) and a standalone tests/test_regression_*.rs."
+                    )
             if result.returncode == 0 and not no_run and executed == 0:
                 payload["warning"] = (
                     "Zero tests executed (exit_code=0). Your test_filter may have matched 0 tests, "

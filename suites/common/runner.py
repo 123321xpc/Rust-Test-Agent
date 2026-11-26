@@ -88,7 +88,7 @@ def child_env(network='direct'):
         env[name] = PROXY if network == 'proxy' else ''
     env['NO_PROXY'] = env['no_proxy'] = 'localhost,127.0.0.1,::1,192.168.134.0/24'
     env['LANGCHAIN_OPENAI_TCP_KEEPALIVE'] = '0'
-    if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'validation15'):
+    if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'hardtestset', 'validation15'):
         env['RUSTBENCH_CARGO_CACHE_ROOT'] = str(HOST_ROOT / 'cargo-cache')
     return env
 
@@ -158,7 +158,7 @@ def preflight(tasks, rows, agents, env):
                 if a in ('normal', 'ACI-impr', 'graph', 'CKG', 'slice', 'locate') and not (AGENTS_DIR / a / 'agent.py').exists()]
     if missing:
         raise RuntimeError('Required paths missing: ' + ', '.join(missing))
-    if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'validation15'):
+    if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'hardtestset', 'validation15'):
         cache_manifest = HOST_ROOT / 'cargo-cache/cache-manifest.json'
         if not cache_manifest.is_file():
             raise RuntimeError('Shared Cargo cache is not initialized; run testset/cache_cargo.py first')
@@ -320,7 +320,7 @@ def evaluate(agent, tasks, folder, run_id, env, workers, timeout):
         return None
     if env.get('NETWORK_PROXY'):
         verify_proxy(env)  # Required immediately before each proxied evaluation.
-    if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'validation15'):
+    if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'hardtestset', 'validation15'):
         env.setdefault('RUSTBENCH_CARGO_CACHE_ROOT', str(HOST_ROOT / 'cargo-cache'))
     command = [str(PYTHON), '-m', 'swebench.harness.run_evaluation',
                '--dataset_name', str(folder / 'dataset.jsonl'), '--predictions_path', str(folder / 'predictions.jsonl'),

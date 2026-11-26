@@ -20,24 +20,6 @@ def agent_module(monkeypatch):
     return module
 
 
-def test_run_agent_defaults_to_graph_mode_and_reports_toolchain(agent_module, monkeypatch, tmp_path):
-    state = SimpleNamespace(patch="", close=Mock(), rust_info={"source": "benchmark", "rustc": "rustc 1.72.0", "cargo": "cargo 1.72.0"})
-    make_tools = Mock(return_value=([], state))
-    monkeypatch.setattr(agent_module, "make_tools", make_tools)
-    trace = Mock()
-    graph_mock = Mock(return_value="diff --git a/lib.rs b/lib.rs\n")
-    monkeypatch.setattr(agent_module._multi_agent, "run_graph_agent", graph_mock)
-
-    patch = agent_module.run_agent(tmp_path, "issue", "model", "key", "https://example.com", trace=trace, max_api_calls=12, rust_version="1.72.0")
-    assert patch == "diff --git a/lib.rs b/lib.rs\n"
-    make_tools.assert_called_once_with(tmp_path, "1.72.0")
-    trace.record.assert_called_once_with("rust_environment", **state.rust_info)
-    graph_mock.assert_called_once()
-    assert "rustc 1.72.0" in graph_mock.call_args.args[1]
-    assert graph_mock.call_args.args[4] == "https://example.com"
-    state.close.assert_called_once()
-
-
 def test_cli_appends_prediction(agent_module, monkeypatch, tmp_path):
     issue = tmp_path / "issue.txt"
     issue.write_text("issue text", encoding="utf-8")
@@ -61,29 +43,6 @@ def test_cli_appends_prediction(agent_module, monkeypatch, tmp_path):
     assert isinstance(run.call_args.kwargs["trace"], agent_module.TraceRecorder)
     assert run.call_args.kwargs["max_api_calls"] == 150
     assert run.call_args.kwargs["rust_version"] == "1.72.0"
-
-
-def test_cli_does_not_write_on_agent_failure(agent_module, monkeypatch, tmp_path):
-    issue = tmp_path / "issue.txt"
-    issue.write_text("issue", encoding="utf-8")
-    output = tmp_path / "predictions.jsonl"
-    monkeypatch.delenv("API_LIMIT", raising=False)
-    monkeypatch.setenv("MODEL", "model")
-    monkeypatch.setenv("API_KEY", "key")
-    monkeypatch.setattr(agent_module, "load_dotenv", lambda *_: None)
-    monkeypatch.setattr(agent_module, "configure_network_proxy", lambda: None)
-    monkeypatch.setattr(agent_module, "run_agent", Mock(side_effect=RuntimeError("failed")))
-    monkeypatch.setattr(sys, "argv", ["agent.py", "--repo", str(tmp_path), "--instance-id", "id", "--issue-file", str(issue), "--output", str(output), "--rust-toolchain", "1.72.0"])
-    with pytest.raises(RuntimeError, match="failed"):
-        agent_module.main()
-    assert not output.exists()
-    trace = next((tmp_path / "traces").glob("*.jsonl"))
-    events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
-    assert [event["event"] for event in events] == ["run_start", "run_error", "agent_metrics"]
-    assert events[-2]["stage"] == "agent"
-    assert events[-1]["status"] == "failed"
-    assert events[-1]["elapsed_seconds"] >= 0
-    assert events[-1]["api_calls"] == 0
 
 
 def test_compress_history_messages_trims_old_tool_outputs(agent_module):

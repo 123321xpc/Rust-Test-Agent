@@ -1,5 +1,0 @@
-{
- "multi_file_bench": {"queries": ["multi-file patch benchmark repository level repair evaluation file localization accuracy", "SWE-bench file-level localization analysis agent performance", "cross-file dependency defect propagation repair agent"], "start_year": 2023, "end_year": 2026, "max_papers": 12},
- "repair_ingredients": {"queries": ["repair ingredients patch ingredients program repair LLM", "neuro-symbolic static analysis program repair test failure agent", "agent failure analysis trajectory automated program repair localizer"], "start_year": 2023, "end_year": 2026, "max_papers": 12},
- "se_top_venues": {"queries": ["ICSE FSE ASE software engineering conference issue localization repair LLM agent", "automated program repair survey large language models empirical study software engineering"], "start_year": 2023, "end_year": 2026, "max_papers": 12, "sources": ["open_alex","crossref"]}
-}

@@ -42,12 +42,15 @@ def _load_file(name, path):
     return module
 
 
-make_tools = _load_file("test_tools", Path(__file__).with_name("tools.py")).make_tools
-_trace = _load_file("baseline_trace", Path(__file__).with_name("agent_trace.py"))
+_loader = _load_file("_locate_loader", Path(__file__).with_name("_loader.py"))
+load_locate_module = _loader.load_locate_module
+
+make_tools = load_locate_module("tools.py").make_tools
+_trace = load_locate_module("agent_trace.py")
 TraceHTTPClient, TraceRecorder, RoleTraceCallback = _trace.TraceHTTPClient, _trace.TraceRecorder, _trace.RoleTraceCallback
-benchmark_toolchain = _load_file("rust_environment", Path(__file__).with_name("rust_environment.py")).benchmark_toolchain
-_prompts = _load_file("agent_prompts", Path(__file__).with_name("agent_prompts.py"))
-_multi_agent = _load_file("multi_agent", Path(__file__).with_name("multi_agent.py"))
+benchmark_toolchain = load_locate_module("rust_environment.py").benchmark_toolchain
+_prompts = load_locate_module("agent_prompts.py")
+_multi_agent = load_locate_module("multi_agent.py")
 
 
 def _norm_rel_path(path_val) -> str:
@@ -356,7 +359,7 @@ def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_ca
             state.set_budget(client)
         try:
             import functools
-            compress_fn = functools.partial(_compress_history_messages, keep_recent_steps=18, test_cutoff_steps=2, block_size=2)
+            compress_fn = functools.partial(_compress_history_messages, keep_recent_steps=18, test_cutoff_steps=2, block_size=6)
             repair_runner = _multi_agent.run_graph_agent
             patch = repair_runner(
                 Path(repo),

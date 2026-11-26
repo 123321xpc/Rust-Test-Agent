@@ -780,11 +780,14 @@ def get_instances(
     
 
 def specify_languages(file_path: str | Path):
-    for lang in LANGUAGE_MAP:
-        if any(f'{x}_' in str(file_path).lower() for x in LANGUAGE_MAP[lang]) or any(f'{x}-' in str(file_path).lower() for x in LANGUAGE_MAP[lang]):
-            return lang
-    if any(k in str(file_path).lower() for k in ("rust", "cargo", "bytes", "tokio", "swebench")):
-        return "rust"
+    parts = [p for p in re.split(r"[/\\]+", str(file_path).lower()) if p]
+    for part in reversed(parts):
+        tokens = set(re.split(r"[_\-.]+", part))
+        for lang, keywords in LANGUAGE_MAP.items():
+            if any(k in tokens for k in keywords):
+                return lang
+        if any(k in tokens for k in ("rust", "cargo", "bytes", "tokio", "swebench")):
+            return "rust"
     return "rust"
 
 def get_associated_commit_urls(org: str, repo: str, issue_number: str, *, token: str = "") -> list[str]:

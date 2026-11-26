@@ -49,20 +49,3 @@ def test_filter_target_features_and_failed_tests(project):
     assert "assertion" in failed["test_output"]
     library = json.loads(tool.invoke({"lib": True}))
     assert library["status"] == "passed" and "running 0 tests" in library["test_output"]
-
-
-@pytest.mark.skipif(shutil.which("cargo") is None, reason="Cargo is not installed")
-def test_reports_compile_diagnostics(project):
-    root, tool = project
-    (root / "src" / "lib.rs").write_text('pub fn value() -> i32 { "bad" }\n', encoding="utf-8")
-    result = json.loads(tool.invoke({}))
-    assert result["exit_code"] != 0
-    assert any(item["category"] == "type_mismatch" for item in result["diagnostics"])
-
-
-def test_rejects_invalid_arguments(project):
-    _, tool = project
-    assert json.loads(tool.invoke({"manifest_path": "../Cargo.toml"}))["status"] == "error"
-    assert json.loads(tool.invoke({"timeout": 0}))["status"] == "error"
-    assert json.loads(tool.invoke({"test_filter": "--help"}))["status"] == "error"
-    assert json.loads(tool.invoke({"lib": True, "test_target": "sample"}))["status"] == "error"

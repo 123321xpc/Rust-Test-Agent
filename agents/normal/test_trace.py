@@ -234,7 +234,7 @@ def test_5xx_retries_every_two_minutes_and_recovers(tmp_path, monkeypatch):
         assert res.json()['choices'][0]['message']['content'] == 'recovered'
     finally:
         client.close()
-    assert sleeps == [120.0, 120.0, 120.0]
+    assert sleeps == [30.0, 30.0, 30.0]
     events = entries(path)
     assert [e['event'] for e in events].count('api_request') == 4
     assert [e['status'] for e in events if e['event'] == 'api_retry'] == [502, 503, 504]
@@ -263,7 +263,7 @@ def test_5xx_aborts_after_three_retries_without_sdk_double_retry(tmp_path, monke
         assert exc_info.value.status_code == 503
     finally:
         client.close()
-    assert sleeps == [120.0, 120.0, 120.0]
+    assert sleeps == [30.0, 30.0, 30.0]
     assert len(attempts) == 4
     events = entries(path)
     assert [e['event'] for e in events].count('api_request') == 4

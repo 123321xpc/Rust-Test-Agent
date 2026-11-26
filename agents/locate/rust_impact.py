@@ -16,6 +16,29 @@ from typing import Any
 _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
+_IMPACT_SYMBOL_KINDS = ("fn", "struct", "enum", "trait", "type", "const", "static", "macro")
+_DECL_PREFIX_RE = re.compile(
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:impl\b|trait\b|struct\b|enum\b|union\b|mod\b|type\b)"
+)
+
+
+def _item_to_changed_symbol(item: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "name": item.get("name", ""),
+        "kind": item.get("kind", ""),
+        "line": item.get("line", 0),
+        "vis": item.get("vis", ""),
+        "enclosing": item.get("enclosing", ""),
+    }
+    if "has_body" in item:
+        out["has_body"] = bool(item.get("has_body"))
+    if item.get("kind") == "macro":
+        out["is_macro_export"] = bool(item.get("is_macro_export"))
+    if item.get("kind") == "trait" and item.get("header_end_line"):
+        out["header_end_line"] = int(item.get("header_end_line") or item.get("line") or 0)
+    return out
+
+
 def _changed_symbols(ckg: Any, rel_path: str) -> list[dict[str, Any]]:
     """Return the non-test items defined in a changed file."""
     try:
@@ -24,27 +47,18 @@ def _changed_symbols(ckg: Any, rel_path: str) -> list[dict[str, Any]]:
         parsed = None
     if parsed is None:
         return []
-    out: list[dict[str, Any]] = []
-    for item in parsed.items:
-        if item.get("is_test"):
-            continue
-        if item.get("kind") not in ("fn", "struct", "enum", "trait", "type", "const", "static"):
-            continue
-        out.append({
-            "name": item.get("name", ""),
-            "kind": item.get("kind", ""),
-            "line": item.get("line", 0),
-            "vis": item.get("vis", ""),
-            "enclosing": item.get("enclosing", ""),
-        })
-    return out
+    return [
+        _item_to_changed_symbol(item)
+        for item in parsed.items
+        if not item.get("is_test") and item.get("kind") in _IMPACT_SYMBOL_KINDS
+    ]
 
 
 def _changed_symbols_for_lines(ckg: Any, rel_path: str, line_numbers: list[int]) -> list[dict[str, Any]]:
     """Return the non-test items in a changed file that enclose any of the changed lines.
 
-    When the changed line numbers are known, only the enclosing symbols matter; the
-    file's first N top-level items are usually unrelated to the edit.
+    When the changed line numbers are known, default trait method bodies (has_body=True)
+    must not attribute changes to the enclosing trait declaration itself.
     """
     try:
         parsed = ckg.get_parsed_file((ckg.root / rel_path).resolve())
@@ -52,22 +66,37 @@ def _changed_symbols_for_lines(ckg: Any, rel_path: str, line_numbers: list[int])
         parsed = None
     if parsed is None:
         return []
+    default_trait_fn_spans = [
+        (int(it.get("line", 0) or 0), int(it.get("end_line", it.get("line", 0)) or 0))
+        for it in parsed.items
+        if not it.get("is_test")
+        and it.get("kind") == "fn"
+        and it.get("has_body")
+        and "trait " in str(it.get("enclosing") or "")
+    ]
     out: list[dict[str, Any]] = []
     for item in parsed.items:
         if item.get("is_test"):
             continue
-        if item.get("kind") not in ("fn", "struct", "enum", "trait", "type", "const", "static"):
+        if item.get("kind") not in _IMPACT_SYMBOL_KINDS:
             continue
         start = int(item.get("line", 0) or 0)
         end = int(item.get("end_line", start) or start)
-        if any(start <= number <= end for number in line_numbers):
-            out.append({
-                "name": item.get("name", ""),
-                "kind": item.get("kind", ""),
-                "line": item.get("line", 0),
-                "vis": item.get("vis", ""),
-                "enclosing": item.get("enclosing", ""),
-            })
+        if not any(start <= number <= end for number in line_numbers):
+            continue
+        if item.get("kind") == "trait":
+            header_end = int(item.get("header_end_line") or start)
+            hits_contract = any(
+                start <= number <= header_end
+                or (
+                    start <= number <= end
+                    and not any(fs <= number <= fe for fs, fe in default_trait_fn_spans)
+                )
+                for number in line_numbers
+            )
+            if not hits_contract:
+                continue
+        out.append(_item_to_changed_symbol(item))
     return out
 
 
@@ -297,6 +326,85 @@ def _enum_match_consumers(
     return out
 
 
+def _struct_literal_consumers(
+    ckg: Any,
+    files: list[dict[str, Any]],
+    exclude_paths: set[str],
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Find cross-file struct literal / field destructuring sites for edited `pub struct` defs."""
+    target_structs: dict[str, str] = {}
+    for entry in files:
+        rel = entry.get("path", "")
+        for sym in entry.get("symbols", ()):
+            if sym.get("kind") == "struct" and str(sym.get("vis") or "").startswith("pub"):
+                sname = str(sym.get("name") or "").removeprefix("r#")
+                if sname and sname not in target_structs:
+                    target_structs[sname] = rel
+    if not target_structs:
+        return []
+    try:
+        all_files = ckg._all_parsed(exclude_tests=True)
+    except Exception:
+        return []
+
+    lit_pats = {
+        sname: (
+            re.compile(rf"\b{re.escape(sname)}\s*\{{"),
+            re.compile(rf"\b(?:impl|for|struct|enum|trait|union)\b[^;\n]*\b{re.escape(sname)}\s*\{{"),
+        )
+        for sname in target_structs
+    }
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, int, str]] = set()
+    for parsed in all_files:
+        if parsed.rel_path in exclude_paths:
+            continue
+        prod_items = [
+            it for it in getattr(parsed, "items", ())
+            if not it.get("is_test") and it.get("kind") in ("fn", "const", "static")
+        ]
+        if not prod_items:
+            continue
+        type_hits = {
+            sname for sname in target_structs
+            if any(sname in (it.get("type_refs") or ()) for it in prod_items)
+        }
+        if not type_hits:
+            continue
+        try:
+            src_lines = (ckg.root / parsed.rel_path).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for it in prod_items:
+            s_ln = max(1, int(it.get("line") or 1))
+            e_ln = min(len(src_lines), int(it.get("end_line") or s_ln))
+            for ln_no in range(s_ln, e_ln + 1):
+                clean_ln = src_lines[ln_no - 1].split("//", 1)[0]
+                if not clean_ln.strip() or _DECL_PREFIX_RE.match(clean_ln):
+                    continue
+                for sname in type_hits:
+                    lit_re, decl_re = lit_pats[sname]
+                    if lit_re.search(clean_ln) and not decl_re.search(clean_ln):
+                        key = (parsed.rel_path, ln_no, sname)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        out.append({
+                            "path": parsed.rel_path,
+                            "line": ln_no,
+                            "caller": str(it.get("name") or ""),
+                            "enclosing": str(it.get("enclosing") or ""),
+                            "call": f"{sname} {{ ... }}",
+                            "kind": "struct_literal",
+                            "producer_symbol": sname,
+                            "producer_path": target_structs[sname],
+                        })
+                        if len(out) >= limit:
+                            return out
+    return out
+
+
 def build_impact_surface(
     ckg: Any,
     changed_paths: list[str],
@@ -349,6 +457,7 @@ def build_impact_surface(
             )
             impls.append(impl)
     consumers.extend(_enum_match_consumers(ckg, files, exclude_paths=set(rels), limit=max_consumers))
+    consumers.extend(_struct_literal_consumers(ckg, files, exclude_paths=set(rels), limit=max_consumers))
     seen_c: set[tuple[str, int, str]] = set()
     unique_consumers = []
     for item in consumers:
@@ -368,7 +477,26 @@ def build_impact_surface(
             continue
         seen_i.add(key)
         unique_impls.append(item)
-    consumer_paths = sorted({c.get("path", "") for c in unique_consumers if c.get("path")})
+    type_or_trait_syms = {
+        sym.get("name", "")
+        for entry in files
+        for sym in entry.get("symbols", [])
+        if sym.get("name") and sym.get("kind") in ("trait", "struct", "enum")
+    }
+    impl_consumer_paths = {
+        i.get("path", "")
+        for i in unique_impls
+        if i.get("path")
+        and i.get("path") not in rels
+        and (
+            i.get("producer_symbol") in type_or_trait_syms
+            or i.get("trait", "").split("::")[-1] in type_or_trait_syms
+            or i.get("for_type", "").split("::")[-1].split("<")[0].strip() in type_or_trait_syms
+        )
+    }
+    consumer_paths = sorted(
+        {c.get("path", "") for c in unique_consumers if c.get("path")} | impl_consumer_paths
+    )
     return {
         "files": files,
         "consumers": unique_consumers[: max_consumers * 2],

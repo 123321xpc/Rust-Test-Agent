@@ -4,13 +4,22 @@
   "selection": "5 tasks from distinct repositories with Rust >= 1.50 and offline-verified Cargo cache: 1 small patch (<=15 changed lines), 2 medium patches (16-150 changed lines), and 2 large patches (>150 changed lines)",
   "tasks": [
     {
-      "instance_id": "BurntSushi__ripgrep-2209",
-      "repo": "BurntSushi/ripgrep",
-      "base_commit": "4dc6c73c5a9203c5a8a89ce2161feca542329812",
-      "image": "rustbench/burntsushi__ripgrep:pr-2209-rust-1.61.0-4dc6c73c5a92-61d47a7f60",
-      "rust_toolchain": "1.61.0",
-      "patch_changed_lines": 70,
+      "instance_id": "async-graphql__async-graphql-1524",
+      "repo": "async-graphql/async-graphql",
+      "base_commit": "9d1befde1444a3d6a9dfdc62750ba271159c7173",
+      "image": "rustbench/async-graphql__async-graphql:pr-1524-rust-1.78.0-9d1befde1444-c6fad59be7",
+      "rust_toolchain": "1.78.0",
+      "patch_changed_lines": 139,
       "size": "medium"
+    },
+    {
+      "instance_id": "aya-rs__aya-90",
+      "repo": "aya-rs/aya",
+      "base_commit": "3a8e4fe9b91538a0fafd8c91ae96185c1a017651",
+      "image": "rustbench/aya-rs__aya:pr-90-rust-1.56.0-3a8e4fe9b915-bf7979c289",
+      "rust_toolchain": "1.56.0",
+      "patch_changed_lines": 6,
+      "size": "small"
     },
     {
       "instance_id": "bevyengine__bevy-15546",
@@ -22,33 +31,24 @@
       "size": "large"
     },
     {
-      "instance_id": "chronotope__chrono-999",
-      "repo": "chronotope/chrono",
-      "base_commit": "1f1e2f8ff0e166ffd80ae95218a80b54fe26e003",
-      "image": "rustbench/chronotope__chrono:pr-999-rust-1.70.0-1f1e2f8ff0e1-3cd54ed24a",
-      "rust_toolchain": "1.70.0",
-      "patch_changed_lines": 2,
-      "size": "small"
-    },
-    {
-      "instance_id": "killercup__cargo-edit-732",
-      "repo": "killercup/cargo-edit",
-      "base_commit": "07c27ad3314463f97abdfd6690035aadf129d122",
-      "image": "rustbench/killercup__cargo-edit:pr-732-rust-1.62.0-07c27ad33144-4c6820f7d2",
-      "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 231,
+      "instance_id": "biomejs__biome-2404",
+      "repo": "biomejs/biome",
+      "base_commit": "60671ec3a4c59421583d5d1ec8cfe30d45b27cd7",
+      "image": "rustbench/biomejs__biome:pr-2404-rust-1.77.2-60671ec3a4c5-33e5a570ec",
+      "rust_toolchain": "1.77.2",
+      "patch_changed_lines": 317,
       "size": "large"
     },
     {
-      "instance_id": "tokio-rs__tokio-5343",
-      "repo": "tokio-rs/tokio",
-      "base_commit": "f9dbfa82513c346940a6255336ed8a3e0f89b5f0",
-      "image": "rustbench/tokio-rs__tokio:pr-5343-rust-1.66.0-f9dbfa82513c-bff20d4cd7",
-      "rust_toolchain": "1.66.0",
-      "patch_changed_lines": 95,
+      "instance_id": "boa-dev__boa-4047",
+      "repo": "boa-dev/boa",
+      "base_commit": "c609fbcd2dfef918add06f4c19818f01ef0c50b7",
+      "image": "rustbench/boa-dev__boa:pr-4047-rust-1.83.0-c609fbcd2dfe-9baa20ff5c",
+      "rust_toolchain": "1.83.0",
+      "patch_changed_lines": 136,
       "size": "medium"
     }
   ],
-  "dataset_sha256": "5f9ec4b6640cec840214bb2ef35d0bfc9b4c87d4c5598bc99557c5eae5d2a65e",
-  "testset_manifest_sha256": "25c71df0b8d5d83f6d52946d7326e7a20d585d2284e2563ae132cabf36c0ab08"
+  "dataset_sha256": "d547f76bdbffaa61e77f5b560a157bc5c1800b86cf1d9fd9e2a99ae91fb5ccfc",
+  "testset_manifest_sha256": "c5404941cacee4b8e0e7a405ab832dab84ed484745e0291d067417e5d0ba20f8"
 }

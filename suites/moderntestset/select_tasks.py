@@ -19,11 +19,11 @@ SELECTION = (
     'and 2 large patches (>150 changed lines)'
 )
 SELECTED_INSTANCE_IDS = (
-    'BurntSushi__ripgrep-2209',
+    'async-graphql__async-graphql-1524',
+    'aya-rs__aya-90',
     'bevyengine__bevy-15546',
-    'chronotope__chrono-999',
-    'killercup__cargo-edit-732',
-    'tokio-rs__tokio-5343',
+    'biomejs__biome-2404',
+    'boa-dev__boa-4047',
 )
 
 
