@@ -35,6 +35,8 @@ _inline_test_line_ranges = _tools_helpers.inline_test_line_ranges
 _touched_line_hits_inline_tests = _tools_helpers.touched_line_hits_inline_tests
 _is_env_dependency_blocker = _tools_helpers.is_env_dependency_blocker
 _find_unmodified_sibling_patterns = _tools_helpers.find_unmodified_sibling_patterns
+_syntax_hygiene = _load_locate_module("patching/syntax_hygiene.py")
+_contract_allows_untouched_inline_test_break = _syntax_hygiene._contract_allows_untouched_inline_test_break
 
 
 def _call_extract_selected(state: Any) -> list[Path]:
@@ -310,8 +312,178 @@ def _detect_same_file_sibling_patterns(state: Any, selected: list[Path]) -> list
     return hits[:6]
 
 
+def _detect_same_dir_sibling_patterns(state: Any, selected: list[Path]) -> list[dict[str, Any]]:
+    """Scan untouched sibling .rs files in the same module directory for matching removed diagnostic literals."""
+    if not selected or not hasattr(state, "originals") or not hasattr(state, "root"):
+        return []
+    root = Path(state.root).resolve()
+    selected_set = {p.as_posix() for p in selected}
+    findings: list[dict[str, Any]] = []
+    seen_hits: set[tuple[str, int, str]] = set()
+    for rel in selected:
+        rel_str = rel.as_posix()
+        if not rel_str.endswith(".rs") or _is_non_prod_path(rel_str):
+            continue
+        orig_raw = state.originals.get(rel)
+        cur_path = root / rel
+        if not orig_raw or orig_raw[0] is None or not cur_path.is_file():
+            continue
+        orig_text = orig_raw[0].decode("utf-8", errors="replace")
+        cur_text = cur_path.read_text(encoding="utf-8", errors="replace")
+        if rel in getattr(state, "in_module_regressions", {}):
+            cur_text = _tools_helpers._strip_in_module_tests(cur_text)
+        orig_lines = orig_text.splitlines()
+        cur_lines = cur_text.splitlines()
+        orig_test_ranges = _inline_test_line_ranges(orig_text)
+        removed_phrases: list[str] = []
+        added_blobs: list[str] = []
+        matcher = difflib.SequenceMatcher(None, orig_lines, cur_lines, autojunk=False)
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                continue
+            added_blobs.extend(cur_lines[j].lower() for j in range(j1, j2))
+            if tag not in ("replace", "delete"):
+                continue
+            for idx in range(i1, i2):
+                if any(s <= idx + 1 <= e for s, e in orig_test_ranges):
+                    continue
+                line = orig_lines[idx]
+                if line.lstrip().startswith("//"):
+                    continue
+                for lit in re.findall(r'"([^"\\\n]{8,90})"', line):
+                    seg = re.split(r"\s*[:\-(,]\s*", lit, maxsplit=1)[0].strip().lower()
+                    phrase = seg if len(seg) >= 8 else lit.strip().lower()
+                    if len(re.findall(r"[a-z]{2,}", phrase)) >= 2 and phrase not in removed_phrases:
+                        removed_phrases.append(phrase)
+        added_joined = "\n".join(added_blobs)
+        phrases = [ph for ph in removed_phrases if ph not in added_joined][:4]
+        if not phrases:
+            continue
+        sib_files = sorted(cur_path.parent.glob("*.rs"))[:12]
+        for sib in sib_files:
+            if sib == cur_path or not sib.is_file():
+                continue
+            try:
+                sib_rel = sib.resolve().relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if sib_rel in selected_set or _is_non_prod_path(sib_rel):
+                continue
+            try:
+                sib_text = sib.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            sib_test_ranges = _inline_test_line_ranges(sib_text)
+            for ln_no, raw_ln in enumerate(sib_text.splitlines(), 1):
+                if any(s <= ln_no <= e for s, e in sib_test_ranges):
+                    continue
+                stripped = raw_ln.strip()
+                if not stripped or stripped.startswith("//") or '"' not in stripped:
+                    continue
+                low_ln = stripped.lower()
+                for ph in phrases:
+                    if ph in low_ln:
+                        key = (sib_rel, ln_no, ph)
+                        if key not in seen_hits:
+                            seen_hits.add(key)
+                            findings.append({
+                                "edited": rel_str,
+                                "sibling": sib_rel,
+                                "line": ln_no,
+                                "pattern": ph,
+                            })
+                            if len(findings) >= 4:
+                                return findings
+    return findings
+
+
+def _find_macro_rules_spans(src_lines: list[str]) -> list[tuple[int, int, str]]:
+    """Return 1-based (start_line, end_line, name) spans for macro_rules! definitions."""
+    spans: list[tuple[int, int, str]] = []
+    i = 0
+    n = len(src_lines)
+    while i < n:
+        m = re.match(r"^\s*macro_rules!\s+([a-zA-Z_][a-zA-Z0-9_]*)\b", src_lines[i])
+        if not m:
+            i += 1
+            continue
+        name = m.group(1)
+        start_ln = i + 1
+        depth = 0
+        opened = False
+        open_ch = close_ch = ""
+        j = i
+        while j < n:
+            cleaned = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])\'|//.*', "", src_lines[j])
+            for ch in cleaned:
+                if not opened:
+                    if ch in "{([":
+                        opened = True
+                        open_ch = ch
+                        close_ch = {"{": "}", "(": ")", "[": "]"}[ch]
+                        depth = 1
+                else:
+                    if ch == open_ch:
+                        depth += 1
+                    elif ch == close_ch:
+                        depth -= 1
+                        if depth == 0:
+                            break
+            if opened and depth == 0:
+                break
+            j += 1
+        spans.append((start_ln, min(n, j + 1), name))
+        i = max(i + 1, j + 1)
+    return spans
+
+
+def _extract_chunk_edited_lines(chunk: str) -> list[int]:
+    """Return approximate 1-based target line numbers touched in a unified diff file chunk."""
+    edited: list[int] = []
+    cur_ln = 0
+    for ln in chunk.splitlines():
+        hm = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", ln)
+        if hm:
+            cur_ln = int(hm.group(1))
+            continue
+        if not cur_ln or ln.startswith(("---", "+++", "diff ", "index ")):
+            continue
+        if ln.startswith("+") or ln.startswith("-"):
+            edited.append(cur_ln)
+        if not ln.startswith("-"):
+            cur_ln += 1
+    return edited
+
+
+def _patch_touches_macro_rules(patch_text: str, state: Any) -> bool:
+    """Return True when any production Rust hunk modifies or sits inside a macro_rules! definition."""
+    if not patch_text or not hasattr(state, "root"):
+        return False
+    root = Path(state.root).resolve()
+    for chunk in re.split(r"(?m)^(?=diff --git )", patch_text):
+        m_file = re.search(r"(?m)^\+\+\+ (?:b/)?([^\t\n]+)", chunk)
+        if not m_file:
+            continue
+        path = m_file.group(1).strip()
+        if not path.endswith(".rs") or _is_non_prod_path(path):
+            continue
+        if re.search(r"(?m)^(?:@@[^\n]*\bmacro_rules!|[+-][^\n]*\bmacro_rules!)", chunk):
+            return True
+        fpath = root / path
+        if not fpath.is_file():
+            continue
+        src_txt = fpath.read_text(encoding="utf-8", errors="replace")
+        if "macro_rules!" not in src_txt:
+            continue
+        spans = _find_macro_rules_spans(src_txt.splitlines())
+        edited = _extract_chunk_edited_lines(chunk)
+        if any(s_ln <= l <= e_ln for l in edited for s_ln, e_ln, _ in spans):
+            return True
+    return False
+
+
 def _detect_untouched_paired_methods(patch_text: str, state: Any) -> list[str]:
-    """Flag modified endian/paired methods (e.g. `get_int` vs `get_int_le`) when sibling variant is untouched."""
+    """Flag modified endian/paired methods or macro arms (e.g. `get_int`/`get_int_le`, `be`/`le`) when sibling is untouched."""
     if not patch_text or not hasattr(state, "root"):
         return []
     root = Path(state.root).resolve()
@@ -335,6 +507,7 @@ def _detect_untouched_paired_methods(patch_text: str, state: Any) -> list[str]:
         )
         edited_fns = set(re.findall(r"\bfn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(", changed_blob))
         cur_ln = 0
+        edited_lns: list[int] = []
         for ln in chunk.splitlines():
             hm = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$", ln)
             if hm:
@@ -345,6 +518,7 @@ def _detect_untouched_paired_methods(patch_text: str, state: Any) -> list[str]:
             if not cur_ln or ln.startswith(("---", "+++", "diff ", "index ")):
                 continue
             if ln.startswith("+") or ln.startswith("-"):
+                edited_lns.append(cur_ln)
                 for idx in range(min(len(src_lines), cur_ln) - 1, max(-1, cur_ln - 25), -1):
                     m_fn = re.search(r"\bfn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(", src_lines[idx])
                     if m_fn:
@@ -363,6 +537,27 @@ def _detect_untouched_paired_methods(patch_text: str, state: Any) -> list[str]:
                 if partner and partner not in edited_fns and re.search(rf"(?m)\bfn\s+{re.escape(partner)}\s*\(", src_txt):
                     if not re.search(rf"\b{re.escape(partner)}\s*\(", changed_blob):
                         findings.append(f"{path}: modified `{fn_name}` while paired `{partner}` is untouched")
+        if "macro_rules!" in src_txt and edited_lns:
+            for s_ln, e_ln, mac_name in _find_macro_rules_spans(src_lines):
+                mac_edits = [l for l in edited_lns if s_ln <= l <= e_ln]
+                if not mac_edits:
+                    continue
+                mac_body = "\n".join(src_lines[s_ln - 1 : e_ln])
+                has_be = bool(re.search(r"(?:\(\s*be\s*=>|\bfrom_be_bytes\b)", mac_body))
+                has_le = bool(re.search(r"(?:\(\s*le\s*=>|\bfrom_le_bytes\b)", mac_body))
+                if not (has_be and has_le):
+                    continue
+                touched_sides: set[str] = set()
+                for lno in mac_edits:
+                    for idx in range(min(len(src_lines), lno) - 1, s_ln - 2, -1):
+                        arm_m = re.search(r"^\s*\(\s*(be|le)\s*=>|\bfrom_(be|le)_bytes\b", src_lines[idx])
+                        if arm_m:
+                            touched_sides.add(arm_m.group(1) or arm_m.group(2))
+                            break
+                if len(touched_sides) == 1:
+                    touched = next(iter(touched_sides))
+                    missing = "le" if touched == "be" else "be"
+                    findings.append(f"{path}: modified macro `{mac_name}` (`{touched}` arm) while paired `{missing}` arm is untouched")
     return findings[:4]
 
 
@@ -376,8 +571,18 @@ def _detect_diff_conflict_risks(
     risks: list[str] = []
     warnings: list[str] = []
     signals = (issue_contract or {}).get("signals") or {}
-    if len(patch_text.encode("utf-8", errors="replace")) >= 10000:
-        risks.append(f"oversized diff ({len(patch_text)} bytes >= 10KB)")
+    existing_diff_bytes = 0
+    for chunk in re.split(r"(?m)(?=^diff --git )", patch_text):
+        if not chunk:
+            continue
+        head_m = re.match(r"^diff --git a/(\S+) b/(\S+)", chunk)
+        fname = head_m.group(2) if head_m else ""
+        is_new_file = "\nnew file mode " in chunk[:400] or "\n--- /dev/null\n" in chunk[:500]
+        if is_new_file or fname.endswith((".json", ".snap", ".lock", ".md", ".mdx", ".astro")):
+            continue
+        existing_diff_bytes += len(chunk.encode("utf-8", errors="replace"))
+    if existing_diff_bytes >= 10000:
+        risks.append(f"oversized diff ({existing_diff_bytes} bytes >= 10KB)")
 
     cur_file = ""
     hunk_added = 0
@@ -933,12 +1138,24 @@ def _rejection_only_targets_untouched_inline_tests(
     items = [str(x).strip() for x in list(missing_requirements or []) + list(objections or []) if str(x).strip()]
     if not items:
         return False
+    dedicated_test_path_re = re.compile(
+        r"((?:tests|src/tests|benches|examples)/[A-Za-z0-9_./-]+\.rs|[A-Za-z0-9_./-]*(?:_test|tests)\.rs)\b",
+        re.IGNORECASE,
+    )
+    originals = getattr(state, "originals", None) or {}
+    reg_tests = getattr(state, "regression_tests", None) or set()
+    for it in items:
+        for m in dedicated_test_path_re.finditer(it):
+            rel = Path(m.group(1).replace("\\", "/").lstrip("./"))
+            if rel in originals or rel in reg_tests or rel.name.startswith(("test_regression_", "normal_regression_")):
+                return False
     inline_cue_re = re.compile(
-        r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]|\bmod\s+tests\b|inline\s+test|untouched_inline_test|test\s+fixture|\bE0063\b|\bE0560\b",
+        r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]|\bmod\s+tests\b|inline\s+test|untouched_inline_test|test\s+fixture"
+        r"|(?:tests|src/tests|benches|examples)/[A-Za-z0-9_./-]+\.rs|(?:_test|tests)\.rs(?::\d+)?\b",
         re.IGNORECASE,
     )
     init_cue_re = re.compile(
-        r"\binitializer\b|missing\s+field|struct\s+literal|\buncompilable\b|\bE0063\b|\bE0560\b",
+        r"\binitializer\b|missing\s+field|struct\s+literal|\buncompilable\b|\bE0063\b|\bE0560\b|\bE0061\b",
         re.IGNORECASE,
     )
     has_det_inline = any(
@@ -1442,6 +1659,25 @@ def _find_related_existing_tests(state: Any, patch_text: str, limit: int = 8) ->
     return hits
 
 
+def _current_revision_has_code_regression(state: Any, blackboard: dict[str, Any] | None = None) -> bool:
+    rev = getattr(state, "_revision", None)
+    cached = getattr(state, "_existing_test_smoke_cache", None)
+    if isinstance(cached, tuple) and len(cached) >= 2:
+        cache_key, items = cached[0], cached[1]
+        cache_rev = cache_key[0] if isinstance(cache_key, tuple) and cache_key else None
+        if cache_rev is None or rev is None or cache_rev == rev:
+            if any(isinstance(s, dict) and s.get("status") == "failed" and s.get("classification") == "code" for s in (items or ())):
+                return True
+    last_qa = (blackboard or {}).get("last_det_qa") or {}
+    for item in (last_qa.get("existing_test_smoke") or ()):
+        if not isinstance(item, dict) or item.get("status") != "failed":
+            continue
+        obs_rev = item.get("observed_revision")
+        if (obs_rev is None or rev is None or obs_rev == rev) and item.get("classification") == "code":
+            return True
+    return False
+
+
 def _try_degraded_patch_fallback(
     state: Any,
     trace: Any = None,
@@ -1459,6 +1695,20 @@ def _try_degraded_patch_fallback(
                     return cleaned
         except Exception:
             pass
+
+    reg_targets = set(state.get_regression_targets().keys()) if hasattr(state, "get_regression_targets") else set()
+    paired_red_green = bool(
+        reg_targets
+        and hasattr(state, "reproduced_cleanly")
+        and state.reproduced_cleanly()
+        and reg_targets <= (getattr(state, "_passed_regressions", None) or set())
+    )
+    if _current_revision_has_code_regression(state, blackboard) and not paired_red_green:
+        setattr(state, "_fallback_blocked_regression", True)
+        state.patch = ""
+        if trace:
+            trace.record("degraded_fallback_rejected", reason="confirmed_code_regression")
+        return ""
 
     from_compiling_snapshot = False
     patch_text = _relaxed_source_patch(state)
@@ -1780,10 +2030,12 @@ def run_deterministic_qa_checks(
             }
         warnings.append(f"Pending regression verification: {state.missing_verification_steps()}")
 
+    repro_exc: Exception | None = None
     if targets and not documentation_only and state.require_reproduction and not state.reproduced_cleanly():
         try:
             state.verify_pre_fix_reproduction(targets)
         except Exception as exc:
+            repro_exc = exc
             warnings.append(f"Paired reproduction check failed: {exc}")
 
     repro_notes = getattr(state, "_reproduction_notes", {}) or {}
@@ -1849,11 +2101,50 @@ def run_deterministic_qa_checks(
         return {"ok": False, "reason": "Submission gate failed: " + "; ".join(submission_gate["blocking"])}
     warnings.extend(submission_gate["warnings"])
 
+    rem_calls_gate = state.remaining_api_calls() if callable(getattr(state, "remaining_api_calls", None)) else None
+    env_blocked_repro = _is_env_dependency_blocker(unreproduced_reason) or any(
+        _is_env_dependency_blocker(str(v or "")) for v in repro_notes.values()
+    )
+    if (
+        getattr(state, "require_reproduction", False)
+        and not documentation_only
+        and not env_blocked_repro
+        and (rem_calls_gate is None or rem_calls_gate > 4)
+    ):
+        if not targets:
+            return {
+                "ok": False,
+                "reason": (
+                    "No temporary regression test was created via write_regression_test. "
+                    "Write a failing regression test reproducing the issue (or target_src='src/...' for binary/private code), "
+                    "verify it passes with cargo_test after your fix, and call submit_for_qa."
+                ),
+            }
+        if not (targets <= state._passed_regressions):
+            return {
+                "ok": False,
+                "reason": (
+                    "Temporary regression test(s) must compile and pass after the final edit: "
+                    f"{state.missing_verification_steps()}"
+                ),
+            }
+        if not unreproduced_allowed and not state.reproduced_cleanly():
+            return {
+                "ok": False,
+                "reason": (
+                    str(repro_exc)
+                    if repro_exc is not None
+                    else "Paired Red-phase reproduction was not confirmed on the unpatched original code. "
+                    "Update the temporary regression test assertions so it fails on the buggy code and passes with your fix."
+                ),
+            }
+
     comment_shifts = _detect_comment_only_doctest_shifts(patch_text, state, selected) if hygiene.get("doctest_shifts") else []
 
     missing_apis = _check_missing_contract_apis(issue_contract, patch_text, state, repair_plan=repair_plan)
     wrapper_workarounds = _detect_wrapper_workarounds(patch_text)
     sibling_pattern_matches = _detect_same_file_sibling_patterns(state, selected)
+    sibling_dir_pattern_matches = _detect_same_dir_sibling_patterns(state, selected)
     diff_conflict_risks, diff_conflict_warnings = _detect_diff_conflict_risks(patch_text, issue_contract)
     for w in diff_conflict_warnings:
         warnings.append(f"Diff hygiene: {w}")
@@ -1950,6 +2241,7 @@ def run_deterministic_qa_checks(
         "comment_doctest_shifts": comment_shifts,
         "wrapper_workarounds": wrapper_workarounds,
         "sibling_pattern_matches": sibling_pattern_matches,
+        "sibling_dir_pattern_matches": sibling_dir_pattern_matches,
         "diff_conflict_risks": diff_conflict_risks,
         "diff_conflict_warnings": diff_conflict_warnings,
         "untouched_paired_siblings": paired_sibling_files,

@@ -82,6 +82,7 @@ class DetailedResolvedStatus(Enum):
     PARTIALLY_RESOLVED = "Partially Resolved"
     WORK_IN_PROGRESS = "Work in Progress"
     NO_OP = "No-Op"
+    COMPILE_ERROR = "Compile Error"
     REGRESSION = "Regression"
     PATCH_APPLY_FAIL = "Patch Apply Fail"
     EMPTY_PATCH = "Empty Patch"

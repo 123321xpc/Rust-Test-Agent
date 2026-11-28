@@ -167,14 +167,14 @@ def _apply_task_kind_to_context(
     return norm  # type: ignore[return-value]
 
 
-def allocate_stage_budgets(max_api_calls: int | None) -> dict[str, int | None]:
+def allocate_stage_budgets(max_api_calls: int | None, *, skip_initial_navigator: bool = False) -> dict[str, int | None]:
     """Allocate per-stage caps and final QA reserve from a single global API_LIMIT."""
     if max_api_calls is None:
         return {
             "total": None,
             "navigator_cap": 20,
             "suggester_cap": 8,
-            "fixer_attempt_cap": 65,
+            "fixer_attempt_cap": 85 if skip_initial_navigator else 65,
             "verifier_cap": 8,
             "verifier_reserve": 5,
         }
@@ -193,7 +193,7 @@ def allocate_stage_budgets(max_api_calls: int | None) -> dict[str, int | None]:
             "total": max_api_calls,
             "navigator_cap": max(4, int(max_api_calls * 0.30)),
             "suggester_cap": 3,
-            "fixer_attempt_cap": max(4, int(max_api_calls * 0.45)),
+            "fixer_attempt_cap": max(6, int(max_api_calls * 0.65)) if skip_initial_navigator else max(4, int(max_api_calls * 0.45)),
             "verifier_cap": 2,
             "verifier_reserve": reserve,
         }
@@ -202,7 +202,7 @@ def allocate_stage_budgets(max_api_calls: int | None) -> dict[str, int | None]:
         "total": max_api_calls,
         "navigator_cap": max(6, min(22, int(max_api_calls * 0.11))),
         "suggester_cap": max(3, min(12, int(max_api_calls * 0.06))),
-        "fixer_attempt_cap": max(16, min(55, int(max_api_calls * 0.30))),
+        "fixer_attempt_cap": max(24, min(85, int(max_api_calls * 0.55))) if skip_initial_navigator else max(16, min(55, int(max_api_calls * 0.30))),
         "verifier_cap": max(3, min(6, reserve + 2)),
         "verifier_reserve": reserve,
     }
@@ -843,9 +843,10 @@ def route_after_navigation(blackboard: dict[str, Any], state: Any) -> tuple[str,
 
     # Rule 1: Horizontal scope audit (cross-binary / crate-wide lifetime) & paired template siblings.
     localized_scope_files = list(dict.fromkeys(list(effective_files) + list(distinct_files)))
-    scope_probe_files = localized_scope_files or [
-        str(k).split(":", 1)[0] for k in (blackboard.get("shared_read_excerpts") or {}).keys()
-    ]
+    scope_probe_files = localized_scope_files or list(dict.fromkeys(
+        list(blackboard.get("locate_files_read") or ())
+        + [str(k).split(":", 1)[0] for k in (blackboard.get("shared_read_excerpts") or {}).keys()]
+    ))
     if ckg is not None and hasattr(ckg, "detect_scope_patterns") and scope_probe_files:
         try:
             h_scope = _collect_horizontal_trait_scope(

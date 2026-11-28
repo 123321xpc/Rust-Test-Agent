@@ -88,3 +88,21 @@ def test_json_parser():
     missing_keys = '{"thought": "Missing command key"}'
     with pytest.raises(FormatError):
         parser(missing_keys, [])
+
+
+def test_agent_rejects_unclosed_multiline_edit_and_guards_with_pre_action():
+    from pathlib import Path
+    from sweagent.agent.agents import Agent, AgentArguments
+    from sweagent.agent.models import ModelArguments
+
+    args = AgentArguments(
+        model=ModelArguments("instant_empty_submit"),
+        config_file=Path(__file__).parents[1] / "config/jifang-ripgrep.yaml",
+    )
+    agent = Agent("primary", args)
+    assert agent._has_unclosed_multiline_command("edit 3772:3777\n")
+    assert not agent._has_unclosed_multiline_command("edit 1:2\nfn a() {}\nend_of_edit\n")
+    assert not agent._has_unclosed_multiline_command("grep -n edit src/lib.rs\n")
+
+    guarded = agent._guard_multiline_input("open src/lib.rs\nedit 1:2\nfn a() {}\nend_of_edit\n")
+    assert "edit 1:2 << 'end_of_edit'\nfn a() {}\nend_of_edit" in guarded

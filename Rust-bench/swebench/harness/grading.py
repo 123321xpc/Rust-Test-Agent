@@ -25,6 +25,9 @@ _DOCTEST_KEY_RE = re.compile(
     r"^(?P<path>.+?\.rs)\s+-\s+(?:(?P<item>.+?)\s+)?\(line\s+(?P<line>\d+)\)(?P<tail>.*)$"
 )
 _LIFETIME_GENERIC_RE = re.compile(r"^'[A-Za-z_][A-Za-z0-9_]*$")
+_RUST_COMPILE_ERROR_RE = re.compile(
+    r"(?m)^error: (?:could not compile|aborting due to (?:previous error|\d+ previous errors?)|build failed)\b"
+)
 
 
 def _normalize_doctest_item(item: str) -> str:
@@ -47,6 +50,16 @@ def _normalize_doctest_item(item: str) -> str:
     return re.sub(r"\s*,\s*", ",", text)
 
 
+def _resolve_doctest_statuses(statuses: list[str]) -> str:
+    if any(st in (TestStatus.FAILED.value, TestStatus.ERROR.value) for st in statuses):
+        return TestStatus.FAILED.value
+    if any(st == TestStatus.PASSED.value for st in statuses) and all(
+        st in (TestStatus.PASSED.value, TestStatus.SKIPPED.value) for st in statuses
+    ):
+        return TestStatus.PASSED.value
+    return statuses[0]
+
+
 def _resolve_test_status(case: str, sm: dict[str, str]) -> str | None:
     if case in sm:
         return sm[case]
@@ -61,14 +74,13 @@ def _resolve_test_status(case: str, sm: dict[str, str]) -> str | None:
     case_line = case_m.group("line")
     case_tail = " ".join((case_m.group("tail") or "").split())
 
-    matches: list[tuple[tuple[bool, bool], str]] = []
+    exact_matches: list[tuple[tuple[bool, bool], str]] = []
+    shifted_matches: list[tuple[tuple[bool, bool], str, str, str]] = []
     for k, st in sm.items():
         if "(line " not in k:
             continue
         km = _DOCTEST_KEY_RE.match(k.strip())
-        if not km or km.group("line") != case_line:
-            continue
-        if " ".join((km.group("tail") or "").split()) != case_tail:
+        if not km or " ".join((km.group("tail") or "").split()) != case_tail:
             continue
         k_path = km.group("path").replace("\\", "/").lstrip("./")
         exact_path = k_path == case_path
@@ -80,18 +92,27 @@ def _resolve_test_status(case: str, sm: dict[str, str]) -> str | None:
         exact_item = k_item_raw == case_item_raw
         if not exact_item and _normalize_doctest_item(k_item_raw) != case_item_norm:
             continue
-        matches.append(((exact_path, exact_item), st))
-    if not matches:
+        tier = (exact_path, exact_item)
+        k_line = km.group("line")
+        if k_line == case_line:
+            exact_matches.append((tier, st))
+        elif case_item_raw:
+            shifted_matches.append((tier, k_path, k_line, st))
+
+    if exact_matches:
+        best_tier = max(tier for tier, _st in exact_matches)
+        return _resolve_doctest_statuses([st for tier, st in exact_matches if tier == best_tier])
+
+    if not shifted_matches:
         return None
-    best_tier = max(tier for tier, _st in matches)
-    statuses = [st for tier, st in matches if tier == best_tier]
-    if any(st in (TestStatus.FAILED.value, TestStatus.ERROR.value) for st in statuses):
-        return TestStatus.FAILED.value
-    if any(st == TestStatus.PASSED.value for st in statuses) and all(
-        st in (TestStatus.PASSED.value, TestStatus.SKIPPED.value) for st in statuses
-    ):
-        return TestStatus.PASSED.value
-    return statuses[0]
+    best_tier = max(tier for tier, _k_path, _k_line, _st in shifted_matches)
+    best_shifted = [entry for entry in shifted_matches if entry[0] == best_tier]
+    lines_by_path: dict[str, set[str]] = {}
+    for _tier, k_path, k_line, _st in best_shifted:
+        lines_by_path.setdefault(k_path, set()).add(k_line)
+    if any(len(lines) > 1 for lines in lines_by_path.values()):
+        return None
+    return _resolve_doctest_statuses([st for _tier, _k_path, _k_line, st in best_shifted])
 
 
 # MARK: Utility functions
@@ -104,8 +125,42 @@ def test_failed(case: str, sm: dict[str, str]) -> bool:
     return status is None or status in (TestStatus.FAILED.value, TestStatus.ERROR.value)
 
 
+_ENV_BTF_SYSFS_TESTS = (
+    "obj::btf::btf::tests::test_read_btf_from_sys_fs",
+    "btf::btf::tests::test_read_btf_from_sys_fs",
+)
+
+
+def _apply_env_unavailable_overrides(
+    eval_sm: dict[str, str],
+    test_content: str,
+    btf_available: bool | None = None,
+) -> dict[str, str]:
+    """Downgrade known host-kernel BTF test failures to SKIPPED when host lacks /sys/kernel/btf/vmlinux."""
+    if btf_available is None:
+        btf_available = Path("/sys/kernel/btf/vmlinux").is_file()
+    if (
+        not btf_available
+        and "/sys/kernel/btf/vmlinux" in test_content
+        and ("NotFound" in test_content or "No such file" in test_content)
+    ):
+        updated = None
+        for test_name in _ENV_BTF_SYSFS_TESTS:
+            if eval_sm.get(test_name) == TestStatus.FAILED.value:
+                if updated is None:
+                    updated = dict(eval_sm)
+                updated[test_name] = TestStatus.SKIPPED.value
+        if updated is not None:
+            return updated
+    return eval_sm
+
+
 # MARK: Evaluation report functions
-def get_logs_eval(log_fp: str, test_output_fp: str) -> tuple[dict[str, str], bool]:
+def get_logs_eval(
+    log_fp: str,
+    test_output_fp: str,
+    btf_available: bool | None = None,
+) -> tuple[dict[str, str], bool]:
     """
     Retrieve evaluation results for a task instance from its corresponding log file
 
@@ -147,7 +202,17 @@ def get_logs_eval(log_fp: str, test_output_fp: str) -> tuple[dict[str, str], boo
 
         # if patch is applied sucessfully, get status map of evaluation results
         test_content = f2.read()
-        return log_parser(test_content), True
+        eval_sm = log_parser(test_content)
+        return _apply_env_unavailable_overrides(eval_sm, test_content, btf_available=btf_available), True
+
+
+def has_rust_compile_error(test_output_path: str | Path) -> bool:
+    """Return True when test output contains a line-anchored Rust compilation failure."""
+    try:
+        content = Path(test_output_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return bool(_RUST_COMPILE_ERROR_RE.search(content))
 
 
 def get_eval_tests_report(
@@ -286,14 +351,17 @@ def classify_detailed_status(
     tests_report: dict[str, dict[str, Any]],
     patch_successfully_applied: bool = True,
     patch_exists: bool = True,
+    compile_failed: bool = False,
 ) -> str:
     """
-    Categorize the outcome of an evaluation run into the 6 fine-grained classes
-    defined in SWE-bench Appendix C.5 (Table 22):
+    Categorize the outcome of an evaluation run into the fine-grained classes
+    defined in SWE-bench Appendix C.5 (Table 22), distinguishing pure compile
+    failures when no PASS_TO_PASS baseline exists:
     - Resolved: All F2P pass, All P2P pass
     - Breaking Resolved: All F2P pass, but some or all P2P fail
     - Partially Resolved: Some F2P pass, All P2P pass
     - Work in Progress: Some F2P pass, but some or all P2P fail
+    - Compile Error: No F2P pass, no P2P pass, and compilation failed
     - No-Op: No F2P pass, All P2P pass
     - Regression: No F2P pass, and some or all P2P fail
     """
@@ -327,6 +395,9 @@ def classify_detailed_status(
     else:
         p2p_rate = "None"
 
+    if f2p_rate == "None" and p2p_succ == 0 and compile_failed:
+        return DetailedResolvedStatus.COMPILE_ERROR.value
+
     matrix = {
         ("All", "All"): DetailedResolvedStatus.RESOLVED.value,
         ("All", "Partial"): DetailedResolvedStatus.BREAKING_RESOLVED.value,
@@ -347,6 +418,7 @@ def get_eval_report(
     log_path: str,
     test_output_path: str,
     include_tests_status: bool,
+    btf_available: bool | None = None,
 ) -> dict[str, Any]:
     report_map = {}
 
@@ -366,7 +438,7 @@ def get_eval_report(
         return report_map
     report_map[instance_id]["patch_exists"] = True
 
-    eval_sm, found = get_logs_eval(log_path, test_output_path)
+    eval_sm, found = get_logs_eval(log_path, test_output_path, btf_available=btf_available)
 
     if not found:
         report_map[instance_id]["detailed_status"] = DetailedResolvedStatus.PATCH_APPLY_FAIL.value
@@ -384,6 +456,7 @@ def get_eval_report(
         report,
         patch_successfully_applied=True,
         patch_exists=True,
+        compile_failed=has_rust_compile_error(test_output_path),
     )
     if detailed_status == DetailedResolvedStatus.RESOLVED.value:
         report_map[instance_id]["resolved"] = True

@@ -1385,6 +1385,12 @@ def parse_rust_file(source: str, rel_path: str) -> ParsedRustFile:
     return parsed
 
 
+_CKG_SKIP_DIRS = {
+    ".git", "target", ".cargo", "node_modules", "vendor", "website",
+    "dist", "build", ".next", ".yarn", "test262", "babel", "Typescript", "typescript",
+}
+
+
 class RustCodeGraph:
     """Incremental repository-level Rust Code Knowledge Graph (CKG)."""
 
@@ -1392,11 +1398,12 @@ class RustCodeGraph:
         self.root = Path(root).resolve()
         self._file_cache: dict[Path, tuple[int, int, ParsedRustFile]] = {}
         self._pkg_roots: list[tuple[Path, str]] | None = None
+        self._rs_files_cache: dict[tuple[bool, int | None], list[Path]] = {}
 
     def _refresh_package_roots(self):
         roots: list[tuple[Path, str]] = []
         for dirpath, dirs, files in os.walk(self.root, followlinks=False):
-            dirs[:] = sorted(d for d in dirs if d not in (".git", "target", ".cargo"))
+            dirs[:] = sorted(d for d in dirs if d not in _CKG_SKIP_DIRS and not (Path(dirpath) / d).is_symlink())
             if "Cargo.toml" in files:
                 mpath = Path(dirpath) / "Cargo.toml"
                 try:
@@ -1440,7 +1447,11 @@ class RustCodeGraph:
         return self.root
 
     def _collect_rs_files(self, exclude_tests: bool = True, max_file_bytes: int = 400_000) -> list[Path]:
-        skip_dirs = {".git", "target", ".cargo"} | ({"tests", "benches", "examples"} if exclude_tests else set())
+        cache_key = (bool(exclude_tests), max_file_bytes)
+        cached_list = self._rs_files_cache.get(cache_key)
+        if cached_list is not None:
+            return list(cached_list)
+        skip_dirs = _CKG_SKIP_DIRS | ({"tests", "benches", "examples"} if exclude_tests else set())
         out: list[Path] = []
         for dirpath, dirs, files in os.walk(self.root, followlinks=False):
             dirs[:] = sorted(d for d in dirs if d not in skip_dirs and not (Path(dirpath) / d).is_symlink())
@@ -1465,6 +1476,7 @@ class RustCodeGraph:
             return (2, rel)
 
         out.sort(key=_prio)
+        self._rs_files_cache[cache_key] = list(out)
         return out
 
     def get_parsed_file(self, fpath: Path) -> ParsedRustFile | None:

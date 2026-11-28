@@ -177,11 +177,17 @@ class PatchState:
 
         if not self._is_git:
             try:
+                def _ignore_root_artifacts(directory: str, names: list[str]) -> set[str]:
+                    ignored = {".git"} if ".git" in names else set()
+                    if Path(directory).resolve() == self._repo:
+                        ignored.update(name for name in ("target", ".cargo") if name in names)
+                    return ignored
+
                 shutil.copytree(
                     repo,
                     self.root,
                     symlinks=True,
-                    ignore=shutil.ignore_patterns(".git", "target", ".cargo"),
+                    ignore=_ignore_root_artifacts,
                 )
                 cargo_dir = self._repo / ".cargo"
                 if cargo_dir.is_dir():
@@ -211,7 +217,8 @@ class PatchState:
                     exclude_file = self.root / ".git" / "info" / "exclude"
                     exclude_file.parent.mkdir(parents=True, exist_ok=True)
                     existing_exclude = exclude_file.read_text(encoding="utf-8", errors="replace") if exclude_file.exists() else ""
-                    exclude_file.write_text(existing_exclude + "\ntarget/\n.cargo/\n", encoding="utf-8")
+                    prefix = "\n" if existing_exclude and not existing_exclude.endswith("\n") else ""
+                    exclude_file.write_text(existing_exclude + f"{prefix}/target/\n/.cargo/\n", encoding="utf-8")
                     for key, val in (
                         ("core.autocrlf", "false"),
                         ("core.quotepath", "false"),
@@ -559,7 +566,13 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             else:
                 files = []
                 for directory, dirs, names in os.walk(target, followlinks=False):
-                    dirs[:] = sorted(d for d in dirs if d not in (".git", "target") and not (Path(directory) / d).is_symlink())
+                    dir_is_root = Path(directory).resolve() == root
+                    dirs[:] = sorted(
+                        d for d in dirs
+                        if d != ".git"
+                        and not (dir_is_root and d in ("target", ".cargo"))
+                        and not (Path(directory) / d).is_symlink()
+                    )
                     files.extend(Path(directory) / name for name in sorted(names) if fnmatch.fnmatch(name, file_glob))
 
             pattern = re.compile(query if regex else re.escape(query))

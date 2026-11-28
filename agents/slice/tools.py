@@ -1194,8 +1194,14 @@ class PatchState:
 
         if not self._is_git:
             try:
+                def _ignore_root_artifacts(directory: str, names: list[str]) -> set[str]:
+                    ignored = {".git"} if ".git" in names else set()
+                    if Path(directory).resolve() == self._repo:
+                        ignored.update(name for name in ("target", ".cargo") if name in names)
+                    return ignored
+
                 shutil.copytree(repo, self.root, symlinks=True,
-                                ignore=shutil.ignore_patterns(".git", "target", ".cargo"))
+                                ignore=_ignore_root_artifacts)
                 cargo_dir = self._repo / ".cargo"
                 if cargo_dir.is_dir():
                     dest_cargo = self.root / ".cargo"

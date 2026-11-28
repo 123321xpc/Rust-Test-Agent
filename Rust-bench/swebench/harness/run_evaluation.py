@@ -37,7 +37,7 @@ from swebench.harness.docker_build import (
 from swebench.harness.grading import get_eval_report, classify_detailed_status
 from swebench.harness.constants import DetailedResolvedStatus
 from swebench.harness.test_spec import make_test_spec, TestSpec, make_nightly_test_spec, make_test_spec_wo_features, make_test_spec_nightly_wo_feature
-from swebench.harness.utils import load_swebench_dataset, str2bool, extract_minimal_patch
+from swebench.harness.utils import load_swebench_dataset, sanitize_model_patch, str2bool, extract_minimal_patch
 
 
 class EvaluationError(Exception):
@@ -114,7 +114,17 @@ def run_instance(
 
         # Copy model prediction as patch file to container
         patch_file = Path(log_dir / "patch.diff")
-        model_patch = (pred["model_patch"] or "").replace("\r\n", "\n")
+        raw_model_patch = (pred["model_patch"] or "").replace("\r\n", "\n")
+        model_patch = sanitize_model_patch(raw_model_patch)
+        if raw_model_patch.strip() and not model_patch.strip():
+            logger.info(f"{APPLY_PATCH_FAIL}: patch contains only ignored environment/config artifacts")
+            raise EvaluationError(
+                instance_id,
+                f"{APPLY_PATCH_FAIL}: patch contains only ignored environment/config artifacts",
+                logger,
+            )
+        if model_patch.rstrip() != raw_model_patch.rstrip():
+            logger.info("Stripped ignored environment/config file diffs (.cargo/config, Cargo.lock, backups) from model_patch.")
         patch_file.write_text(model_patch, encoding="utf-8", newline="\n")
         logger.info(
             f"Intermediate patch for {instance_id} written to {patch_file}, now applying to container..."
@@ -497,6 +507,7 @@ def make_run_report(
     partially_resolved_ids = set()
     work_in_progress_ids = set()
     no_op_ids = set()
+    compile_error_ids = set()
     regression_ids = set()
 
     # iterate through dataset and check if the instance has been run
@@ -546,6 +557,8 @@ def make_run_report(
                     work_in_progress_ids.add(instance_id)
                 elif d_status == DetailedResolvedStatus.NO_OP.value:
                     no_op_ids.add(instance_id)
+                elif d_status == DetailedResolvedStatus.COMPILE_ERROR.value:
+                    compile_error_ids.add(instance_id)
                 elif d_status == DetailedResolvedStatus.REGRESSION.value:
                     regression_ids.add(instance_id)
         else:
@@ -562,6 +575,7 @@ def make_run_report(
     print(f"  - Partially Resolved: {len(partially_resolved_ids)}")
     print(f"  - Work in Progress: {len(work_in_progress_ids)}")
     print(f"  - No-Op: {len(no_op_ids)}")
+    print(f"  - Compile Error: {len(compile_error_ids)}")
     print(f"  - Regression: {len(regression_ids)}")
     print(f"Instances with empty patches: {len(empty_patch_ids)}")
     print(f"Instances with errors: {len(error_ids)}")
@@ -579,6 +593,7 @@ def make_run_report(
         "partially_resolved_instances": len(partially_resolved_ids),
         "work_in_progress_instances": len(work_in_progress_ids),
         "no_op_instances": len(no_op_ids),
+        "compile_error_instances": len(compile_error_ids),
         "regression_instances": len(regression_ids),
         "empty_patch_instances": len(empty_patch_ids),
         "error_instances": len(error_ids),
@@ -593,6 +608,7 @@ def make_run_report(
         "partially_resolved_ids": list(sorted(partially_resolved_ids)),
         "work_in_progress_ids": list(sorted(work_in_progress_ids)),
         "no_op_ids": list(sorted(no_op_ids)),
+        "compile_error_ids": list(sorted(compile_error_ids)),
         "regression_ids": list(sorted(regression_ids)),
         "error_ids": list(sorted(error_ids)),
         "unstopped_containers": list(sorted(unstopped_containers)),

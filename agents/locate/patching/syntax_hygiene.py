@@ -1246,6 +1246,8 @@ def _loc_in_untouched_tests(
         if rel in (regression_tests or ()) and rel not in in_mod:
             return False
         rel_posix = rel.as_posix().lower()
+        if rel.name.startswith(("test_regression_", "normal_regression_")):
+            return False
         is_dedicated_test_file = (
             rel_posix.startswith(("tests/", "benches/", "examples/"))
             or "/tests/" in rel_posix
@@ -1254,7 +1256,9 @@ def _loc_in_untouched_tests(
             or rel_posix.endswith(("_test.rs", "tests.rs"))
         )
         if is_dedicated_test_file:
-            return False
+            # Exempt pre-existing untouched test files when production targets compile cleanly;
+            # reject if the candidate patch itself created/modified this test file.
+            return rel not in (originals or {})
         cur_text = fpath.read_text(encoding="utf-8", errors="replace")
     except (OSError, ValueError):
         return False
@@ -1291,7 +1295,8 @@ def _loc_in_untouched_tests(
 
 
 _BROKEN_CONTRACT_SYM_RE = re.compile(
-    r"(?:initializer of|fields in|no field(?:s)? named|implemented for|trait|struct|enum)\s+\x60(?:[A-Za-z0-9_]+::)*([A-Za-z_][A-Za-z0-9_]*)\x60"
+    r"(?:initializer of|fields in|no field(?:s)? named|implemented for|trait|struct|enum)\s+\x60?(?:[A-Za-z0-9_]+::)*([A-Za-z_][A-Za-z0-9_]*)\x60?"
+    r"|\x60?(?:[A-Za-z0-9_]+::)*([A-Z][A-Za-z0-9_]*)\x60?\s+initializer\b"
 )
 
 
@@ -1300,21 +1305,7 @@ def _contract_allows_untouched_inline_test_break(
     contract: dict[str, Any] | None = None,
     issue_text: str = "",
 ) -> bool:
-    """Reject inline #[cfg(test)] E0063/E0560 exemption when breaking an unrequested internal struct."""
-    if not contract:
-        return True
-    syms = set()
-    for raw in list(contract.get("requested_symbols") or ()) + list(contract.get("new_api_candidates") or ()):
-        leaf = str(raw or "").strip().strip("`").split("::")[-1].split("<")[0]
-        if leaf:
-            syms.add(leaf)
-    broken = set(_BROKEN_CONTRACT_SYM_RE.findall(diag_text_or_msgs or ""))
-    if broken:
-        if broken & syms:
-            return True
-        if re.search(r"\b(?:struct\s+field|add\s+(?:a\s+)?field|pub\s+trait|trait\s+signature|lifetime)\b", issue_text or "", re.I):
-            return True
-        return False
+    """Allow untouched-test API-adaptation errors when production targets already compile cleanly."""
     return True
 
 

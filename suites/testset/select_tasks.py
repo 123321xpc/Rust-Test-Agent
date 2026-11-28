@@ -10,13 +10,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2]
 TEST_TASK_COUNT = 50
-SMALL_TASK_COUNT = 25
+SMALL_TASK_COUNT = 24
 MEDIUM_TASK_COUNT = 20
-LARGE_TASK_COUNT = 5
+LARGE_TASK_COUNT = 6
 EXPECTED_SOURCE_IMAGE_COUNT = 110
 MIN_TOOLCHAIN_VERSION = (1, 40)
-SELECTION = ('25 small patches (at most 15 changed lines), 20 medium patches '
-             '(16-150 changed lines), and 5 large patches (>150 changed lines); '
+SELECTION = ('24 small patches (at most 15 changed lines), 20 medium patches '
+             '(16-150 changed lines), and 6 large patches (>150 changed lines); '
              'ten small tasks chosen from already-cached candidate images and three '
              'additional small task images built through the configured proxy; selected '
              'Cargo toolchains are Rust 1.40 or newer')
@@ -31,6 +31,7 @@ SELECTED_INSTANCE_IDS = (
     'axodotdev__cargo-dist-1024',
     'aya-rs__aya-431',
     'aya-rs__aya-656',
+    'aya-rs__aya-774',
     'aya-rs__aya-897',
     'aya-rs__aya-90',
     'bevyengine__bevy-15398',
@@ -38,9 +39,10 @@ SELECTED_INSTANCE_IDS = (
     'biomejs__biome-2404',
     'biomejs__biome-384',
     'boa-dev__boa-4047',
-    'cargo-generate__cargo-generate-372',
+    'cargo-generate__cargo-generate-474',
     'cargo-generate__cargo-generate-511',
     'cargo-generate__cargo-generate-691',
+    'chronotope__chrono-1294',
     'chronotope__chrono-1621',
     'chronotope__chrono-445',
     'chronotope__chrono-508',
@@ -50,12 +52,9 @@ SELECTED_INSTANCE_IDS = (
     'dtolnay__async-trait-160',
     'dtolnay__async-trait-227',
     'dtolnay__async-trait-90',
-    'imsnif__bandwhich-118',
     'mozilla__cbindgen-494',
     'mozilla__cbindgen-501',
     'nushell__nushell-12901',
-    'rust-fuzz__cargo-fuzz-231',
-    'rust-fuzz__cargo-fuzz-388',
     'rust-lang__cc-rs-1212',
     'rust-lang__cc-rs-1279',
     'rust-lang__cc-rs-914',
@@ -65,6 +64,7 @@ SELECTED_INSTANCE_IDS = (
     'tokio-rs__bytes-361',
     'tokio-rs__bytes-376',
     'tokio-rs__bytes-413',
+    'tokio-rs__bytes-543',
     'tokio-rs__bytes-560',
     'tokio-rs__bytes-721',
     'tokio-rs__bytes-732',
@@ -113,7 +113,7 @@ def select_tasks(tasks):
         'large': LARGE_TASK_COUNT,
     })
     if counts != expected_counts:
-        raise ValueError(f'Expected 25 small, 20 medium, and 5 large tasks; found {dict(counts)}')
+        raise ValueError(f'Expected {SMALL_TASK_COUNT} small, {MEDIUM_TASK_COUNT} medium, and {LARGE_TASK_COUNT} large tasks; found {dict(counts)}')
     if len({task['image'] for task in selected}) != TEST_TASK_COUNT:
         raise ValueError('Frozen selection must contain 50 distinct task images')
     return sorted(selected, key=lambda task: task['instance_id'])

@@ -1,10 +1,10 @@
-# Jifang 98任务测试集
+# Jifang 87任务测试集
 
-`suites/experimentset/manifest.json` 固定了 98 个任务：40 个小补丁（参考补丁增删行数不超过 15）、53 个中补丁（16–150 行）以及 5 个大补丁（>150 行）。
+`suites/experimentset/manifest.json` 固定了 87 个任务：37 个小补丁（参考补丁增删行数不超过 15）、43 个中补丁（16–150 行）以及 7 个大补丁（>150 行）。
 
-- **覆盖度**：完整包含 50任务测试集（`suites/testset`）中的全部 25 个小补丁、20 个中补丁和 5 个大补丁。
-- **大补丁分布**：5 个大补丁为 `async-graphql-10`、`bevy-15546`、`biome-2404`、`biome-384`、`cargo-generate-372`，均已预先建立共享 Cargo 缓存。
-- **Cargo 缓存挂载**：评测阶段默认启用共享缓存挂载模式（`RUSTBENCH_CARGO_CACHE_ROOT=~/xpc/cargo-cache`），挂载共享依赖并进行离线/frozen 编译评测。
+- **覆盖度**：完整包含 50任务测试集（`suites/testset`）中的全部 24 个小补丁、20 个中补丁和 6 个大补丁。
+- **大补丁分布**：7 个大补丁为 `async-graphql-10`、`bevy-15546`、`biome-2404`、`biome-384`、`chrono-378`、`chrono-445`、`cc-rs-1279`，均已预先建立共享 Cargo 缓存。
+- **Cargo 缓存挂载**：评测阶段默认启用共享缓存挂载模式（`RUSTBENCH_CARGO_CACHE_ROOT=~/xpc/cargo-cache`），挂载共享依赖并进行 `--offline` 离线编译评测。
 
 ```bash
 # 登录 Jifang（工作目录 ~/xpc）。以下命令不调用模型：

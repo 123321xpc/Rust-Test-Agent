@@ -8,13 +8,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2]
-HARD_TASK_COUNT = 9
+HARD_TASK_COUNT = 8
 MEDIUM_TASK_COUNT = 6
-LARGE_TASK_COUNT = 3
+LARGE_TASK_COUNT = 2
 MIN_TOOLCHAIN_VERSION = (1, 50)
 SELECTION = (
-    '9 tasks from distinct repositories with Rust >= 1.50 and offline-verified Cargo cache: '
-    '6 medium patches (16-150 changed lines) and 3 large patches (>150 changed lines)'
+    '8 tasks from distinct repositories with Rust >= 1.50 and offline-verified Cargo cache: '
+    '6 medium patches (16-150 changed lines) and 2 large patches (>150 changed lines)'
 )
 SELECTED_INSTANCE_IDS = (
     'BurntSushi__ripgrep-2209',
@@ -22,7 +22,6 @@ SELECTED_INSTANCE_IDS = (
     'bevyengine__bevy-15546',
     'biomejs__biome-2404',
     'boa-dev__boa-4047',
-    'cargo-generate__cargo-generate-372',
     'dtolnay__async-trait-227',
     'tokio-rs__tokio-5343',
     'tracel-ai__burn-815',

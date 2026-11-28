@@ -1,7 +1,7 @@
 {
   "version": 1,
   "source_image_count": 107,
-  "selection": "98 tasks: 40 small patches (<=15 lines), 53 medium patches (16-150 lines), and 5 large patches (>150 lines); encompasses all 50 testset tasks, excludes validation small tasks and 3 removed tasks, and selects 5 diverse cached large tasks",
+  "selection": "87 tasks: 37 small patches (<=15 lines), 43 medium patches (16-150 lines), and 7 large patches (>150 lines); encompasses all 50 testset tasks, excludes validation small tasks and broken/PR-drifted tasks (1 small + 9 medium), and selects 7 cached large tasks",
   "tasks": [
     {
       "instance_id": "BurntSushi__ripgrep-2209",
@@ -18,16 +18,7 @@
       "base_commit": "cfe472f63c7011ef5635ca38fea4846c871a1177",
       "image": "rustbench/ast-grep__ast-grep:pr-1558-rust-1.82.0-cfe472f63c70-f002f7c479",
       "rust_toolchain": "1.82.0",
-      "patch_changed_lines": 76,
-      "size": "medium"
-    },
-    {
-      "instance_id": "ast-grep__ast-grep-1560",
-      "repo": "ast-grep/ast-grep",
-      "base_commit": "d9014f979fd7ee34cd9f449449a32f25296c34f4",
-      "image": "rustbench/ast-grep__ast-grep:pr-1560-rust-1.82.0-d9014f979fd7-d9368993fc",
-      "rust_toolchain": "1.82.0",
-      "patch_changed_lines": 83,
+      "patch_changed_lines": 108,
       "size": "medium"
     },
     {
@@ -40,21 +31,12 @@
       "size": "medium"
     },
     {
-      "instance_id": "ast-grep__ast-grep-1707",
-      "repo": "ast-grep/ast-grep",
-      "base_commit": "1c68280bfb9fd2614cab19b4cda47d2bf6570626",
-      "image": "rustbench/ast-grep__ast-grep:pr-1707-rust-1.83.0-1c68280bfb9f-cec822fcfc",
-      "rust_toolchain": "1.83.0",
-      "patch_changed_lines": 94,
-      "size": "medium"
-    },
-    {
       "instance_id": "async-graphql__async-graphql-10",
       "repo": "async-graphql/async-graphql",
       "base_commit": "ba64ecc31d8c94b29b481a4c6a6573e397a1a132",
       "image": "rustbench/async-graphql__async-graphql:pr-10-rust-1.42.0-ba64ecc31d8c-96e98072ab",
       "rust_toolchain": "1.42.0",
-      "patch_changed_lines": 167,
+      "patch_changed_lines": 176,
       "size": "large"
     },
     {
@@ -81,7 +63,7 @@
       "base_commit": "dc140a55012ab4fd671fc4974f3aed7b0de23c7a",
       "image": "rustbench/async-graphql__async-graphql:pr-1228-rust-1.67.0-dc140a55012a-723132d6ce",
       "rust_toolchain": "1.67.0",
-      "patch_changed_lines": 8,
+      "patch_changed_lines": 10,
       "size": "small"
     },
     {
@@ -148,24 +130,6 @@
       "size": "small"
     },
     {
-      "instance_id": "axodotdev__cargo-dist-275",
-      "repo": "axodotdev/cargo-dist",
-      "base_commit": "b9856c45e81d5996d691af60e96bc5f9bfe3d990",
-      "image": "rustbench/axodotdev__cargo-dist:pr-275-rust-1.71.0-b9856c45e81d-3000f0718a",
-      "rust_toolchain": "1.71.0",
-      "patch_changed_lines": 139,
-      "size": "medium"
-    },
-    {
-      "instance_id": "axodotdev__cargo-dist-555",
-      "repo": "axodotdev/cargo-dist",
-      "base_commit": "ec189bb700f4356d39ed4da5427490772e32d745",
-      "image": "rustbench/axodotdev__cargo-dist:pr-555-rust-1.74.0-ec189bb700f4-787315f79e",
-      "rust_toolchain": "1.74.0",
-      "patch_changed_lines": 63,
-      "size": "medium"
-    },
-    {
       "instance_id": "aya-rs__aya-431",
       "repo": "aya-rs/aya",
       "base_commit": "82773f46c8cff830b36b8b4f57100952eb6ec8d2",
@@ -180,7 +144,7 @@
       "base_commit": "61608e64583f9dc599eef9b8db098f38a765b285",
       "image": "rustbench/aya-rs__aya:pr-656-rust-1.71.0-61608e64583f-16df93567d",
       "rust_toolchain": "1.71.0",
-      "patch_changed_lines": 84,
+      "patch_changed_lines": 79,
       "size": "medium"
     },
     {
@@ -243,8 +207,8 @@
       "base_commit": "ec6f13b3c9dfc3b211f4df2d49418db366ef7953",
       "image": "rustbench/biomejs__biome:pr-1441-rust-1.75.0-ec6f13b3c9df-cf511960da",
       "rust_toolchain": "1.75.0",
-      "patch_changed_lines": 6,
-      "size": "small"
+      "patch_changed_lines": 136,
+      "size": "medium"
     },
     {
       "instance_id": "biomejs__biome-2404",
@@ -252,7 +216,7 @@
       "base_commit": "60671ec3a4c59421583d5d1ec8cfe30d45b27cd7",
       "image": "rustbench/biomejs__biome:pr-2404-rust-1.77.2-60671ec3a4c5-33e5a570ec",
       "rust_toolchain": "1.77.2",
-      "patch_changed_lines": 317,
+      "patch_changed_lines": 432,
       "size": "large"
     },
     {
@@ -270,7 +234,7 @@
       "base_commit": "1aa21df1e6c537b022c130e8d44351d4c244d331",
       "image": "rustbench/biomejs__biome:pr-384-rust-1.72.0-1aa21df1e6c5-16bf4a99b0",
       "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 277,
+      "patch_changed_lines": 287,
       "size": "large"
     },
     {
@@ -279,7 +243,7 @@
       "base_commit": "c609fbcd2dfef918add06f4c19818f01ef0c50b7",
       "image": "rustbench/boa-dev__boa:pr-4047-rust-1.83.0-c609fbcd2dfe-9baa20ff5c",
       "rust_toolchain": "1.83.0",
-      "patch_changed_lines": 136,
+      "patch_changed_lines": 142,
       "size": "medium"
     },
     {
@@ -297,17 +261,8 @@
       "base_commit": "26427861bddd32bc2fdca354a76bc7b093871084",
       "image": "rustbench/cargo-generate__cargo-generate:pr-1172-rust-1.77.2-26427861bddd-689a27a46e",
       "rust_toolchain": "1.77.2",
-      "patch_changed_lines": 96,
+      "patch_changed_lines": 108,
       "size": "medium"
-    },
-    {
-      "instance_id": "cargo-generate__cargo-generate-372",
-      "repo": "cargo-generate/cargo-generate",
-      "base_commit": "4daf0d95d5238250edbcb4a596b1c85ae25faec7",
-      "image": "rustbench/cargo-generate__cargo-generate:pr-372-rust-1.53.0-4daf0d95d523-836f161c14",
-      "rust_toolchain": "1.53.0",
-      "patch_changed_lines": 178,
-      "size": "large"
     },
     {
       "instance_id": "cargo-generate__cargo-generate-474",
@@ -315,7 +270,7 @@
       "base_commit": "86bd44b49a0b9acf0fa09bdbdd49db7fcc88abf8",
       "image": "rustbench/cargo-generate__cargo-generate:pr-474-rust-1.56.0-86bd44b49a0b-8bf1a68cc2",
       "rust_toolchain": "1.56.0",
-      "patch_changed_lines": 19,
+      "patch_changed_lines": 43,
       "size": "medium"
     },
     {
@@ -324,7 +279,7 @@
       "base_commit": "dbc133f2287b4b19f65facd6e7fcbbe94c73f101",
       "image": "rustbench/cargo-generate__cargo-generate:pr-511-rust-1.57.0-dbc133f2287b-35a7f6a592",
       "rust_toolchain": "1.57.0",
-      "patch_changed_lines": 83,
+      "patch_changed_lines": 88,
       "size": "medium"
     },
     {
@@ -370,15 +325,6 @@
       "image": "rustbench/cargo-generate__cargo-generate:pr-691-rust-1.62.0-e9fcff0cdd84-ccbc308c6d",
       "rust_toolchain": "1.62.0",
       "patch_changed_lines": 82,
-      "size": "medium"
-    },
-    {
-      "instance_id": "cargo-generate__cargo-generate-785",
-      "repo": "cargo-generate/cargo-generate",
-      "base_commit": "15b2143c1c5520cdd378c762769eacf55d2853e4",
-      "image": "rustbench/cargo-generate__cargo-generate:pr-785-rust-1.65.0-15b2143c1c55-f6639c358d",
-      "rust_toolchain": "1.65.0",
-      "patch_changed_lines": 32,
       "size": "medium"
     },
     {
@@ -432,8 +378,8 @@
       "base_commit": "b9cd0ce8039a03db54de9049b574aedcad2269c1",
       "image": "rustbench/chronotope__chrono:pr-378-rust-1.40.0-b9cd0ce8039a-39d9dff17e",
       "rust_toolchain": "1.40.0",
-      "patch_changed_lines": 138,
-      "size": "medium"
+      "patch_changed_lines": 167,
+      "size": "large"
     },
     {
       "instance_id": "chronotope__chrono-445",
@@ -441,8 +387,8 @@
       "base_commit": "e90050c852a8be1f1541dabb39294816d891239b",
       "image": "rustbench/chronotope__chrono:pr-445-rust-1.47.0-e90050c852a8-fbbbc73559",
       "rust_toolchain": "1.47.0",
-      "patch_changed_lines": 5,
-      "size": "small"
+      "patch_changed_lines": 189,
+      "size": "large"
     },
     {
       "instance_id": "chronotope__chrono-508",
@@ -535,15 +481,6 @@
       "size": "small"
     },
     {
-      "instance_id": "imsnif__bandwhich-118",
-      "repo": "imsnif/bandwhich",
-      "base_commit": "e6bb39a5e992498e00bc3af47d92352865e3223d",
-      "image": "rustbench/imsnif__bandwhich:pr-118-rust-1.43.1-e6bb39a5e992-199c774ce6",
-      "rust_toolchain": "1.43.1",
-      "patch_changed_lines": 67,
-      "size": "medium"
-    },
-    {
       "instance_id": "killercup__cargo-edit-572",
       "repo": "killercup/cargo-edit",
       "base_commit": "95ec0eedfec9bd9d5cbb1cb6076d8646abd29f81",
@@ -607,42 +544,6 @@
       "size": "small"
     },
     {
-      "instance_id": "rust-fuzz__cargo-fuzz-231",
-      "repo": "rust-fuzz/cargo-fuzz",
-      "base_commit": "87c36a1deee8ca9b550fe034623a7445d7e8c770",
-      "image": "rustbench/rust-fuzz__cargo-fuzz:pr-231-rust-1.47.0-87c36a1deee8-1622126c95",
-      "rust_toolchain": "1.47.0",
-      "patch_changed_lines": 41,
-      "size": "medium"
-    },
-    {
-      "instance_id": "rust-fuzz__cargo-fuzz-264",
-      "repo": "rust-fuzz/cargo-fuzz",
-      "base_commit": "2e496ca9cfe11de7cfb3d89b2299e93359ebc72f",
-      "image": "rustbench/rust-fuzz__cargo-fuzz:pr-264-rust-1.52.0-2e496ca9cfe1-a305f51e3a",
-      "rust_toolchain": "1.52.0",
-      "patch_changed_lines": 4,
-      "size": "small"
-    },
-    {
-      "instance_id": "rust-fuzz__cargo-fuzz-388",
-      "repo": "rust-fuzz/cargo-fuzz",
-      "base_commit": "a608970259c3b0d575e70b0748c1c4cf79081031",
-      "image": "rustbench/rust-fuzz__cargo-fuzz:pr-388-rust-1.82.0-a608970259c3-ec6bdf3d81",
-      "rust_toolchain": "1.82.0",
-      "patch_changed_lines": 33,
-      "size": "medium"
-    },
-    {
-      "instance_id": "rust-lang__cc-rs-1181",
-      "repo": "rust-lang/cc-rs",
-      "base_commit": "eb3390615747fde57f7098797b2acb1aec80f539",
-      "image": "rustbench/rust-lang__cc-rs:pr-1181-rust-1.80.1-eb3390615747-26f4c6ec4e",
-      "rust_toolchain": "1.80.1",
-      "patch_changed_lines": 39,
-      "size": "medium"
-    },
-    {
       "instance_id": "rust-lang__cc-rs-1212",
       "repo": "rust-lang/cc-rs",
       "base_commit": "92a5e28c084aefc101d2f71f236614d9fcaa1f9e",
@@ -657,8 +558,8 @@
       "base_commit": "4f312e3f3b2b4623e84518582a3ff17bbae70906",
       "image": "rustbench/rust-lang__cc-rs:pr-1279-rust-1.82.0-4f312e3f3b2b-3186885cd3",
       "rust_toolchain": "1.82.0",
-      "patch_changed_lines": 44,
-      "size": "medium"
+      "patch_changed_lines": 526,
+      "size": "large"
     },
     {
       "instance_id": "rust-lang__cc-rs-914",
@@ -711,7 +612,7 @@
       "base_commit": "7e0dceb788114a0f7e201801a03c034b52c19679",
       "image": "rustbench/starkware-libs__cairo:pr-4909-rust-1.75.0-7e0dceb78811-f635e6a3e1",
       "rust_toolchain": "1.75.0",
-      "patch_changed_lines": 138,
+      "patch_changed_lines": 143,
       "size": "medium"
     },
     {
@@ -873,7 +774,7 @@
       "base_commit": "d7e9e750992229ed6a47101341f4630705fd564c",
       "image": "rustbench/tracel-ai__burn:pr-815-rust-1.72.0-d7e9e7509922-0ddbb10453",
       "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 62,
+      "patch_changed_lines": 63,
       "size": "medium"
     },
     {
@@ -886,7 +787,7 @@
       "size": "small"
     }
   ],
-  "dataset_sha256": "d547f76bdbffaa61e77f5b560a157bc5c1800b86cf1d9fd9e2a99ae91fb5ccfc",
-  "testset_manifest_sha256": "c5404941cacee4b8e0e7a405ab832dab84ed484745e0291d067417e5d0ba20f8",
+  "dataset_sha256": "7081c7ecb04aaeecd60542a0b386cf0fe6676097fa871925221021cd6fb2b2ea",
+  "testset_manifest_sha256": "f36f93be43c140e21642cb83465134bfda21dc60a3053c72d2cddd82c7d9c6a0",
   "validation_manifest_sha256": "93f9360dd6731a8f32e05b21f643c33f1c88f82786026bf316f388604fb83fc0"
 }

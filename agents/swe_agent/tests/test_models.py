@@ -117,3 +117,102 @@ def test_resolve_api_env_model_override_and_validation(monkeypatch):
 
     with pytest.raises(ValueError, match="--model must not be empty"):
         resolve_api_env(model="   ")
+
+
+def test_openai_model_raises_api_server_error_on_5xx(monkeypatch):
+    import httpx
+    from openai import InternalServerError
+    from sweagent.agent.models import APIServerError
+
+    monkeypatch.setenv("MODEL", "custom-model")
+    monkeypatch.setenv("API_KEY", "test-key")
+    monkeypatch.setenv("BASE_URL", "https://example.com/v1")
+    req = httpx.Request("POST", "https://example.com/v1/chat/completions")
+    resp = httpx.Response(503, request=req)
+    err = InternalServerError("service unavailable", response=resp, body=None)
+
+    with patch("sweagent.agent.models.OpenAI") as client_cls:
+        model = get_model(ModelArguments("configured"))
+        model._query_with_retry = MagicMock(side_effect=err)
+        with pytest.raises(APIServerError) as exc_info:
+            model.query(TEST_HISTORY)
+    assert exc_info.value.is_api_server_error is True
+    assert exc_info.value.status_code == 503
+    client_cls.assert_called_once()
+
+
+def test_main_exits_75_on_api_server_error(tmp_path, monkeypatch):
+    from pathlib import Path
+    import run as swe_run
+    from sweagent.agent.agents import AgentArguments
+    from sweagent.agent.models import APIServerError
+    from sweagent.environment.swe_env import EnvironmentArguments
+    from multi_swe_bench.harness.build_dataset import CliArgs
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MODEL", "custom-model")
+    monkeypatch.setenv("API_KEY", "test-key")
+    monkeypatch.setenv("BASE_URL", "https://example.com/v1")
+    pr_file = tmp_path / "task.jsonl"
+    pr_file.write_text("", encoding="utf-8")
+
+    args = swe_run.ScriptArguments(
+        environment=EnvironmentArguments(
+            cli_args=CliArgs(
+                workdir=tmp_path / "work",
+                repo_dir=None,
+                pr_file=pr_file,
+                need_clone=False,
+                max_workers_build_image=1,
+                max_workers_run_instance=1,
+                clear_env=False,
+                global_env=[],
+            )
+        ),
+        agent=AgentArguments(model=ModelArguments("configured"), config_file=Path(__file__).parents[1] / "config/jifang-ripgrep.yaml"),
+        actions=swe_run.ActionsArguments(),
+        print_config=False,
+    )
+    with patch("sweagent.agent.models.OpenAI"), patch("sweagent.environment.swe_env.get_instances", return_value={"a__b-1": Mock()}):
+        m = swe_run.Main(args)
+    m.env.container = Mock()
+    m.env.close = Mock()
+    m.run = MagicMock(side_effect=APIServerError(503, "503"))
+    with pytest.raises(SystemExit) as exc_info:
+        m.main()
+    assert exc_info.value.code == 75
+    m.env.close.assert_called_once()
+
+
+def test_budget_http_client_retries_5xx_every_5s_without_consuming_extra_budget(monkeypatch):
+    import httpx
+    from sweagent.agent.models import BudgetHTTPClient
+
+    monkeypatch.setenv("MODEL", "custom-model")
+    monkeypatch.setenv("API_KEY", "test-key")
+    monkeypatch.setenv("BASE_URL", "https://example.com/v1")
+    monkeypatch.setenv("API_LIMIT", "3")
+    with patch("sweagent.agent.models.OpenAI"):
+        model = get_model(ModelArguments("configured"))
+
+    sleeps = []
+    monkeypatch.setattr("sweagent.agent.models.time.sleep", sleeps.append)
+    client = BudgetHTTPClient(model)
+    responses = iter([
+        httpx.Response(502, json={"error": "bad gateway"}),
+        httpx.Response(503, json={"error": "unavailable"}),
+        httpx.Response(504, json={"error": "timeout"}),
+        httpx.Response(520, json={"error": "cf"}),
+        httpx.Response(200, json={"ok": True}),
+    ])
+    client._transport = httpx.MockTransport(lambda request: next(responses))
+    client._mounts = {}
+    try:
+        res = client.post("https://example.com/v1/chat/completions", json={})
+        assert res.status_code == 200
+        assert res.json() == {"ok": True}
+    finally:
+        client.close()
+    assert sleeps == [5.0, 5.0, 5.0, 5.0]
+    assert model.api_budget.count == 1
+    assert model.api_budget.failed_requests == 4

@@ -199,22 +199,8 @@ def _repair_single_file_diff(file_diff: str) -> str:
     return "\n".join(out)
 
 
-def extract_minimal_patch(model_patch: str) -> str:
-    if not model_patch or not model_patch.strip():
-        return ""
-
-    text = model_patch.replace("\r\n", "\n")
-
-    # Extract diff within markdown fences if present
-    md_matches = re.findall(r"```(?:diff|patch)?\s*\n(.*?)\n```", text, re.DOTALL)
-    if md_matches:
-        text = "\n".join(md_matches)
-
-    # Locate diff start, dropping conversational prefix
-    start_match = re.search(r"(?m)^(?:diff --git|--- (?:a/|/dev/null))", text)
-    if start_match:
-        text = text[start_match.start():]
-
+def _split_file_diff_blocks(text: str) -> list[str]:
+    """Split a unified diff string into per-file diff blocks."""
     lines = text.splitlines()
     diff_blocks = []
     current_block = []
@@ -232,6 +218,101 @@ def extract_minimal_patch(model_patch: str) -> str:
 
     if current_block:
         diff_blocks.append("\n".join(current_block))
+
+    return diff_blocks
+
+
+def _normalize_diff_path(path: str) -> str:
+    norm = path.strip().strip('"').replace("\\", "/")
+    if norm in ("", "/dev/null"):
+        return ""
+    if norm.startswith(("a/", "b/")):
+        norm = norm[2:]
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm
+
+
+def _is_always_ignored_artifact_path(path: str) -> bool:
+    """Return True if a diff path is always container/tool-generated noise."""
+    norm = _normalize_diff_path(path)
+    if not norm:
+        return False
+    return (
+        norm in (".cargo/config", ".cargo/config.toml")
+        or norm.endswith(("/.cargo/config", "/.cargo/config.toml", ".rs.bk", ".orig"))
+    )
+
+
+def _is_lockfile_path(path: str) -> bool:
+    norm = _normalize_diff_path(path)
+    return norm == "Cargo.lock" or norm.endswith("/Cargo.lock")
+
+
+def _is_manifest_path(path: str) -> bool:
+    norm = _normalize_diff_path(path)
+    return norm == "Cargo.toml" or norm.endswith("/Cargo.toml")
+
+
+def _extract_block_paths(block: str) -> list[str]:
+    paths = []
+    for line in block.splitlines():
+        if line.startswith("diff --git "):
+            m = re.match(r'^diff --git\s+"?a/(.+?)"?\s+"?b/(.+?)"?$', line)
+            if m:
+                paths.extend([m.group(1), m.group(2)])
+        elif line.startswith(("--- ", "+++ ")):
+            candidate = line[4:].split("\t", 1)[0].strip()
+            if candidate != "/dev/null":
+                paths.append(candidate)
+    return paths
+
+
+def sanitize_model_patch(model_patch: str) -> str:
+    """Strip environment/cargo artifact file diffs (and unrequested Cargo.lock noise) from a patch."""
+    if not model_patch or not model_patch.strip():
+        return ""
+    text = model_patch.replace("\r\n", "\n")
+    blocks_with_paths = [
+        (block, _extract_block_paths(block))
+        for block in _split_file_diff_blocks(text)
+    ]
+    kept = [
+        (block, paths)
+        for block, paths in blocks_with_paths
+        if not any(_is_always_ignored_artifact_path(p) for p in paths)
+    ]
+    touches_manifest = any(
+        _is_manifest_path(p) for _block, paths in kept for p in paths
+    )
+    if not touches_manifest:
+        kept = [
+            (block, paths)
+            for block, paths in kept
+            if not any(_is_lockfile_path(p) for p in paths)
+        ]
+    if not kept:
+        return ""
+    return "\n".join(block for block, _paths in kept).rstrip() + "\n"
+
+
+def extract_minimal_patch(model_patch: str) -> str:
+    if not model_patch or not model_patch.strip():
+        return ""
+
+    text = model_patch.replace("\r\n", "\n")
+
+    # Extract diff within markdown fences if present
+    md_matches = re.findall(r"```(?:diff|patch)?\s*\n(.*?)\n```", text, re.DOTALL)
+    if md_matches:
+        text = "\n".join(md_matches)
+
+    # Locate diff start, dropping conversational prefix
+    start_match = re.search(r"(?m)^(?:diff --git|--- (?:a/|/dev/null))", text)
+    if start_match:
+        text = text[start_match.start():]
+
+    diff_blocks = _split_file_diff_blocks(text)
 
     repaired_files = []
     for block in diff_blocks:

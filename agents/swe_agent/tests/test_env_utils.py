@@ -14,6 +14,7 @@ from sweagent.environment.utils import (
     format_trajectory_markdown,
     get_associated_commit_urls,
     get_instances,
+    image_exists,
     is_github_issue_url,
     is_github_repo_url,
     parse_gh_issue_url,
@@ -248,6 +249,22 @@ def test_specify_languages_boundary_matching():
         )
         == "rust"
     )
+
+
+def test_cargo_cache_config_mounts_shared_registry_when_root_set(tmp_path, monkeypatch):
+    cache_dir = tmp_path / "target_cache"
+    shared_root = tmp_path / "cargo_cache"
+    monkeypatch.setenv("RUSTBENCH_CARGO_CACHE_DIR", str(cache_dir))
+    monkeypatch.setenv("RUSTBENCH_CARGO_CACHE_ROOT", str(shared_root))
+    monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
+
+    env_vars, volumes, cli_args = _cargo_cache_config("rustbench/tokio-rs__bytes:pr-253-rust-1.33.0")
+    assert env_vars["CARGO_TARGET_DIR"] == "/cargo_cache/target"
+    assert env_vars["CARGO_NET_OFFLINE"] == "true"
+    assert volumes[str(shared_root / "registry/cache")] == {"bind": "/root/.cargo/registry/cache", "mode": "rw"}
+    assert volumes[str(shared_root / "registry/src")] == {"bind": "/root/.cargo/registry/src", "mode": "rw"}
+    assert volumes[str(shared_root / "git")] == {"bind": "/root/.cargo/git", "mode": "rw"}
+    assert f"{shared_root / 'registry/cache'}:/root/.cargo/registry/cache:rw" in cli_args
     assert (
         specify_languages(
             "/home/xupeicai/xpc/suites/hardtestset/runs/r1/swe-agent/biomejs__biome-2404/task.jsonl"
@@ -268,3 +285,32 @@ def test_specify_languages_boundary_matching():
     assert specify_languages("data/c-test.jsonl") == "c"
     assert specify_languages("data/js_verified.jsonl") == "javascript"
     assert specify_languages("data/rust_test.jsonl") == "rust"
+
+
+def test_image_exists_uses_direct_lookup_and_timeout(monkeypatch):
+    import docker.errors
+    import sweagent.environment.utils as env_utils
+
+    seen = {}
+
+    class DummyImages:
+        def get(self, name):
+            seen["get"] = name
+            if name == "missing":
+                raise docker.errors.ImageNotFound("missing")
+            return type("Img", (), {"attrs": {"RepoTags": [name], "Created": "now", "Os": "linux", "Architecture": "amd64"}})()
+
+        def list(self, *args, **kwargs):
+            raise AssertionError("image_exists should not scan images via list()")
+
+    class DummyClient:
+        images = DummyImages()
+
+    def fake_from_env(**kwargs):
+        seen["timeout"] = kwargs.get("timeout")
+        return DummyClient()
+
+    monkeypatch.setattr(env_utils.docker, "from_env", fake_from_env)
+    assert image_exists("rustbench/test:latest") is True
+    assert seen == {"timeout": 600, "get": "rustbench/test:latest"}
+    assert image_exists("missing") is False

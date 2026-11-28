@@ -1,7 +1,7 @@
 {
   "version": 1,
   "source_testset_task_count": 50,
-  "selection": "9 tasks from distinct repositories with Rust >= 1.50 and offline-verified Cargo cache: 6 medium patches (16-150 changed lines) and 3 large patches (>150 changed lines)",
+  "selection": "8 tasks from distinct repositories with Rust >= 1.50 and offline-verified Cargo cache: 6 medium patches (16-150 changed lines) and 2 large patches (>150 changed lines)",
   "tasks": [
     {
       "instance_id": "BurntSushi__ripgrep-2209",
@@ -36,7 +36,7 @@
       "base_commit": "60671ec3a4c59421583d5d1ec8cfe30d45b27cd7",
       "image": "rustbench/biomejs__biome:pr-2404-rust-1.77.2-60671ec3a4c5-33e5a570ec",
       "rust_toolchain": "1.77.2",
-      "patch_changed_lines": 317,
+      "patch_changed_lines": 432,
       "size": "large"
     },
     {
@@ -45,17 +45,8 @@
       "base_commit": "c609fbcd2dfef918add06f4c19818f01ef0c50b7",
       "image": "rustbench/boa-dev__boa:pr-4047-rust-1.83.0-c609fbcd2dfe-9baa20ff5c",
       "rust_toolchain": "1.83.0",
-      "patch_changed_lines": 136,
+      "patch_changed_lines": 142,
       "size": "medium"
-    },
-    {
-      "instance_id": "cargo-generate__cargo-generate-372",
-      "repo": "cargo-generate/cargo-generate",
-      "base_commit": "4daf0d95d5238250edbcb4a596b1c85ae25faec7",
-      "image": "rustbench/cargo-generate__cargo-generate:pr-372-rust-1.53.0-4daf0d95d523-836f161c14",
-      "rust_toolchain": "1.53.0",
-      "patch_changed_lines": 178,
-      "size": "large"
     },
     {
       "instance_id": "dtolnay__async-trait-227",
@@ -81,10 +72,10 @@
       "base_commit": "d7e9e750992229ed6a47101341f4630705fd564c",
       "image": "rustbench/tracel-ai__burn:pr-815-rust-1.72.0-d7e9e7509922-0ddbb10453",
       "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 62,
+      "patch_changed_lines": 63,
       "size": "medium"
     }
   ],
-  "dataset_sha256": "d547f76bdbffaa61e77f5b560a157bc5c1800b86cf1d9fd9e2a99ae91fb5ccfc",
-  "testset_manifest_sha256": "c5404941cacee4b8e0e7a405ab832dab84ed484745e0291d067417e5d0ba20f8"
+  "dataset_sha256": "7081c7ecb04aaeecd60542a0b386cf0fe6676097fa871925221021cd6fb2b2ea",
+  "testset_manifest_sha256": "f36f93be43c140e21642cb83465134bfda21dc60a3053c72d2cddd82c7d9c6a0"
 }

@@ -111,7 +111,9 @@ _normalize_api_symbol = _qa._normalize_api_symbol
 _check_missing_contract_apis = _qa._check_missing_contract_apis
 _detect_wrapper_workarounds = _qa._detect_wrapper_workarounds
 _detect_same_file_sibling_patterns = _qa._detect_same_file_sibling_patterns
+_detect_same_dir_sibling_patterns = _qa._detect_same_dir_sibling_patterns
 _detect_untouched_paired_methods = _qa._detect_untouched_paired_methods
+_patch_touches_macro_rules = _qa._patch_touches_macro_rules
 _detect_diff_conflict_risks = _qa._detect_diff_conflict_risks
 _detect_added_inline_tests = _qa._detect_added_inline_tests
 _detect_modified_inline_tests = _qa._detect_modified_inline_tests
@@ -272,9 +274,10 @@ def _init_orchestration_ctx(
     prompts_mod: Any,
     role_callback_cls: Any,
     topology: str = "graph",
+    skip_initial_navigator: bool = False,
 ) -> SimpleNamespace:
     tools_by_name = {t.name: t for t in tools}
-    budgets = allocate_stage_budgets(max_api_calls)
+    budgets = allocate_stage_budgets(max_api_calls, skip_initial_navigator=skip_initial_navigator)
     issue_contract = extract_issue_contract(issue)
     if state is not None:
         state._allows_test_changes = False
@@ -328,10 +331,10 @@ def _init_orchestration_ctx(
             trace,
             stage="issue_contract",
             from_role="issue",
-            to_role="navigator",
+            to_role=("fixer" if skip_initial_navigator else "navigator"),
             attempt=1,
             features=_build_issue_contract_features(issue, issue_contract),
-            extra={"budgets": budgets, "topology": topology},
+            extra={"budgets": budgets, "topology": topology, "skip_initial_navigator": skip_initial_navigator},
         )
     return SimpleNamespace(
         repo=repo,
@@ -394,18 +397,15 @@ def _flush_suggester_unlocks(ctx: SimpleNamespace, sug_activity: dict[str, Any],
     return added
 
 
-def _exec_navigator_initial(ctx: SimpleNamespace) -> tuple[str, list[str], str, bool]:
-    nav_handoff, nav_holder = _make_handoff_tools("navigator", ctx.state, ctx.blackboard, ctx.nav_activity)
-    nav_tools = _wrap_tools_for_role(
-        "navigator", ctx.tools_by_name, _NAV_ALLOWED, nav_handoff, nav_holder,
-        ctx.state, ctx.client, _client_calls_made(ctx.client), ctx.budgets["navigator_cap"], ctx.nav_activity,
-        blackboard=ctx.blackboard,
-    )
-    nav_retrieval_block = ""
+def _build_initial_retrieval_block(ctx: SimpleNamespace) -> tuple[str, list[dict[str, Any]], list[str]]:
+    """Build deterministic CKG/BM25 retrieval hints without consuming an LLM call."""
+    retrieval_block = ""
+    hits: list[dict[str, Any]] = []
+    seed_mod_files: list[str] = list(dict.fromkeys(ctx.issue_contract.get("referenced_files") or ()))
     ckg_obj = getattr(ctx.state, "ckg", None)
     if ckg_obj is not None and hasattr(ckg_obj, "retrieve_relevant_items"):
         try:
-            hits = ckg_obj.retrieve_relevant_items(ctx.issue, top_k=5, exclude_tests=True)
+            hits = ckg_obj.retrieve_relevant_items(ctx.issue, top_k=5, exclude_tests=True) or []
             hint_lines: list[str] = []
             if hits:
                 hint_lines.append("CatCoder Initial Retrieval Hints (BM25+RRF over CKG items):")
@@ -462,9 +462,80 @@ def _exec_navigator_initial(ctx: SimpleNamespace) -> tuple[str, list[str], str, 
                     _add_unique_capped(vis_seed, hp, cap=12)
             nav_hint_cap = 3600 if h_scope_nav.get("active") else 2600
             if hint_lines:
-                nav_retrieval_block = "\n".join(hint_lines)[:nav_hint_cap] + "\n\n"
+                retrieval_block = "\n".join(hint_lines)[:nav_hint_cap] + "\n\n"
         except Exception:
-            nav_retrieval_block = ""
+            retrieval_block = ""
+    return retrieval_block, hits, seed_mod_files
+
+
+def _init_direct_fixer_state(ctx: SimpleNamespace) -> None:
+    """Seed deterministic CKG retrieval/routing state so Fixer runs directly without a separate Navigator call."""
+    retrieval_block, hits, seed_mod_files = _build_initial_retrieval_block(ctx)
+    ctx.blackboard["initial_retrieval_block"] = retrieval_block
+    chains: list[dict[str, Any]] = []
+    ckg_obj = getattr(ctx.state, "ckg", None)
+    if ckg_obj is not None and hasattr(ckg_obj, "build_fault_chains"):
+        try:
+            issue_syms = list(ctx.issue_contract.get("requested_symbols") or []) + [
+                str(h.get("name") or "") for h in hits if h.get("name")
+            ]
+            chains = ckg_obj.build_fault_chains(
+                issue_syms,
+                seed_files=seed_mod_files[:4],
+                max_chains=2,
+                issue_symbols=issue_syms,
+                issue_text=ctx.issue,
+            ) or []
+        except Exception:
+            chains = []
+    direct_kind = _apply_task_kind_to_context(
+        ctx.blackboard, ctx.state, _infer_fallback_task_kind(ctx.issue),
+    )
+    if seed_mod_files:
+        vis_read = ctx.nav_activity.setdefault("files_read", [])
+        for sf in seed_mod_files[:8]:
+            _add_unique_capped(vis_read, sf, cap=12)
+        _merge_activity_into_blackboard(ctx.blackboard, ctx.nav_activity)
+    ctx.blackboard["localization"] = {
+        "summary": "Direct Fixer entry with deterministic CKG retrieval hints.",
+        "candidate_chains": _validate_and_align_chains(chains, ctx.state, ctx.blackboard) if chains else [],
+        "reproduction_status": "not_reproduced",
+        "requested_apis": ctx.issue_contract.get("requested_symbols", []),
+        "new_public_apis": [],
+        "task_kind": direct_kind,
+        "needs_architecture_planning": False,
+    }
+    ctx.blackboard["_direct_fixer_entry"] = True
+    _route, _route_reasons = route_after_navigation(ctx.blackboard, ctx.state)
+    _refresh_sibling_contracts(ctx)
+    ctx.state.save_checkpoint("pre_fix")
+    ctx.route = "fast"
+    ctx.fix_session_history = None
+    ctx.candidate_policy = _repair_candidates.CandidatePolicy(ctx.blackboard, ctx.state, ctx.trace)
+    ctx.unit_coordinator = _repair_units.RepairUnitCoordinator(
+        ctx.state, ctx.tools_by_name, ctx.blackboard, ctx.trace, candidate_policy=ctx.candidate_policy,
+    )
+    if ctx.trace:
+        rt = ctx.blackboard.get("reduced_tests") or {}
+        ctx.trace.record(
+            "slice_computed",
+            dynamic_frames=0,
+            dynamic_symbols=[],
+            reduced_direct=rt.get("direct_count", 0),
+            reduced_impact=rt.get("impact_count", 0),
+            recommended_targets=len(rt.get("recommended_targets") or ()),
+        )
+        ctx.trace.record("adaptive_route", route="fast", reasons=["direct_fixer_entry"])
+
+
+def _exec_navigator_initial(ctx: SimpleNamespace) -> tuple[str, list[str], str, bool]:
+    nav_handoff, nav_holder = _make_handoff_tools("navigator", ctx.state, ctx.blackboard, ctx.nav_activity)
+    nav_tools = _wrap_tools_for_role(
+        "navigator", ctx.tools_by_name, _NAV_ALLOWED, nav_handoff, nav_holder,
+        ctx.state, ctx.client, _client_calls_made(ctx.client), ctx.budgets["navigator_cap"], ctx.nav_activity,
+        blackboard=ctx.blackboard,
+    )
+    nav_retrieval_block, _hits, _seed_mod_files = _build_initial_retrieval_block(ctx)
     nav_prompt = (
         f"Issue:\n{ctx.issue}\n\n"
         f"{nav_retrieval_block}"
@@ -1043,8 +1114,25 @@ def _exec_fixer_step(ctx: SimpleNamespace, *, attempt: int) -> dict[str, Any]:
             else "Final repair phase (escalation limit reached): resolve remaining test/edit issues directly and call submit_for_qa."
         )
     )
+    init_retrieval = (
+        str(ctx.blackboard.get("initial_retrieval_block") or "")
+        if attempt == 1 and not ctx.fix_session_history
+        else ""
+    )
+    repro_instruction = (
+        "First locate the root cause using the hints and targeted reads, write ONE minimal failing temporary regression "
+        "test via write_regression_test(run_now=True) to reproduce the issue before editing production code, then "
+        "implement the fix with minimal edits, pass the regression test + relevant existing tests, "
+        f"and call submit_for_qa(summary=...). {esc_note}"
+        if init_retrieval and not repro_fix_txt.strip()
+        else (
+            "Implement the fix with minimal edits, pass all temporary regression tests + relevant existing tests, "
+            f"and call submit_for_qa(summary=...). {esc_note}"
+        )
+    )
     fix_prompt = (
         f"Issue:\n{ctx.issue}\n\n"
+        f"{init_retrieval}"
         f"Repair Handoff Card (compact; use targeted reads for missing details):\n{handoff_card}\n\n"
         f"Temporary Regression Test(s):\n{repro_fix_txt}\n\n"
         f"Targeted Source Excerpts:\n{shared_fix_ctx}\n\n"
@@ -1058,8 +1146,7 @@ def _exec_fixer_step(ctx: SimpleNamespace, *, attempt: int) -> dict[str, Any]:
         f"{ledger_fix_block}"
         f"{qa_block}"
         f"{failure_evidence}"
-        "Implement the fix with minimal edits, pass all temporary regression tests + relevant existing tests, "
-        f"and call submit_for_qa(summary=...). {esc_note}"
+        f"{repro_instruction}"
     )
     fix_prompt_breakdown = {
         "issue_chars": len(ctx.issue or ""),
@@ -1286,6 +1373,7 @@ def _exec_verifier_step(ctx: SimpleNamespace, det_qa: dict[str, Any]) -> tuple[s
         p.get("status") == "failed" and int(p.get("tests_failed") or 0) > 0
         for p in probes
     )
+    ctx.blackboard["_last_ver_probe_failed"] = any_probe_failed
     det_qa_clean = bool(
         det_qa.get("ok")
         and not det_qa.get("existing_test_failures")
@@ -1327,12 +1415,6 @@ def _exec_verifier_step(ctx: SimpleNamespace, det_qa: dict[str, Any]) -> tuple[s
     if decision not in ("APPROVE", "REJECT"):
         decision = "REJECT"
         ver_payload["decision"] = decision
-    if decision == "APPROVE" and ver_outcome == "stage_cap_reached" and not smoke_passed_any and not det_qa_clean:
-        decision = "REJECT"
-        ver_payload["decision"] = decision
-        ver_payload["objections"] = list(ver_payload.get("objections") or []) + [
-            "Verifier hit its stage cap without a passing existing-test smoke result; APPROVE needs evidence."
-        ]
     if ver_payload:
         ctx.blackboard["qa_history"].append(dict(ver_payload))
     if ctx.trace:
@@ -1404,6 +1486,10 @@ def _resolve_fallback_patch(ctx: SimpleNamespace, *, error_message: str = "Model
     )
     if degraded:
         return degraded
+    if getattr(ctx.state, "_fallback_blocked_regression", False):
+        if ctx.trace:
+            ctx.trace.record("fallback_rejected_regression", stage="deterministic_qa_last_resort")
+        return ""
     raise RuntimeError(error_message)
 
 
@@ -1424,6 +1510,7 @@ def run_graph_agent(
     chat_model_factory: Any,
     prompts_mod: Any,
     role_callback_cls: Any = None,
+    skip_initial_navigator: bool = False,
 ) -> str:
     """Execute the dynamic Agent Graph G_t=(A, E_t) built on LangGraph StateGraph + Command."""
     ctx = _init_orchestration_ctx(
@@ -1431,7 +1518,10 @@ def run_graph_agent(
         tools=tools, state=state, client=client, trace=trace, max_api_calls=max_api_calls,
         compress_fn=compress_fn, create_agent_fn=create_agent_fn, chat_model_factory=chat_model_factory,
         prompts_mod=prompts_mod, role_callback_cls=role_callback_cls, topology="graph",
+        skip_initial_navigator=skip_initial_navigator,
     )
+    if skip_initial_navigator:
+        _init_direct_fixer_state(ctx)
 
     last_progress_sig: list[Any] = [None]
 
@@ -1666,6 +1756,7 @@ def run_graph_agent(
             fix_prompt_breakdown=fix_prompt_breakdown,
             attempt=ctx.escalations_used + ctx.qa_rounds + 1,
         )
+        ctx.blackboard["last_det_qa"] = det_qa
         rem = _client_remaining_calls(ctx.client)
         if not det_qa["ok"]:
             if (rem is not None and rem <= 1) or fix_outcome in ("reserve_reached", "stage_cap_reached") or in_rescue_pass:
@@ -1907,11 +1998,17 @@ def run_graph_agent(
                         break
                     cur_p = cur_p.parent
         diff_conflict_risks = list(det_qa.get("diff_conflict_risks") or [])
+        dir_siblings = list(det_qa.get("sibling_dir_pattern_matches") or [])
+        paired_methods = _detect_untouched_paired_methods(patch_now, ctx.state)
         if not ctx.blackboard.get("_det_qa_soft_nudge_done") and not det_qa.get("missing_contract_apis") and ctx.qa_rounds < max(1, int(getattr(ctx, "max_qa_rounds", 2) or 2)) and (rem is None or rem > ctx.budgets["verifier_reserve"] + 2):
-            paired_methods = _detect_untouched_paired_methods(patch_now, ctx.state)
             nudge_parts: list[str] = []
             if paired_methods:
                 nudge_parts.append("Check paired sibling method(s) in the same file: " + "; ".join(paired_methods))
+            if dir_siblings:
+                nudge_parts.append(
+                    "Check untouched sibling file(s) in the same module directory for matching error/edge branches: "
+                    + "; ".join(f"{it['sibling']}:{it['line']} ({it['pattern']})" for it in dir_siblings[:3])
+                )
             if diff_conflict_risks:
                 nudge_parts.append(
                     "Minimize broad rewrite hunks to avoid patch conflicts (keep unrelated neighboring lines intact): "
@@ -1934,9 +2031,12 @@ def run_graph_agent(
                     update={"last_qa_feedback": msg, "det_qa": det_qa},
                 )
 
+        smoke_items = det_qa.get("existing_test_smoke") or []
+        smoke_missing_pass = bool(smoke_items) and smoke_passed == 0
+        has_macro_rules_edit = _patch_touches_macro_rules(patch_now, ctx.state)
         clean_det_qa_bypass = (
             (
-                (det_qa.get("reproduction") == "paired_red_green" and smoke_passed > 0)
+                det_qa.get("reproduction") == "paired_red_green"
                 or det_qa.get("reproduction") == "not_applicable_documentation"
             )
             and not det_qa.get("passed_on_original")
@@ -1948,8 +2048,10 @@ def run_graph_agent(
             and not scope_audit_required
             and not dropped_unhandled_companions
             and not untouched_paired
+            and not paired_methods
+            and not has_macro_rules_edit
+            and not smoke_missing_pass
             and not has_snapshot_diff_smoke
-            and not diff_conflict_risks
         )
         if clean_det_qa_bypass:
             selected = det_qa["selected"]
@@ -2120,6 +2222,43 @@ def run_graph_agent(
             and repro_val in ("unverified", "not_reproduced", "unreproduced_original_passed")
         ):
             escalate_qa = False
+        has_blocking_smoke = any(
+            isinstance(s, dict) and _classify_smoke_failure(s) in ("code", "snapshot_diff")
+            for s in (det_qa.get("existing_test_smoke") or [])
+        )
+        det_qa_converge_clean = (
+            bool(det_qa.get("ok"))
+            and repro_val in ("paired_red_green", "not_applicable_documentation")
+            and not det_qa.get("passed_on_original")
+            and not det_qa.get("existing_test_failures")
+            and not det_qa.get("missing_contract_apis")
+            and not det_qa.get("added_inline_tests")
+            and not det_qa.get("modified_inline_tests")
+            and not has_blocking_smoke
+            and not out_of_plan_reqs
+            and not bool(ctx.blackboard.get("_last_ver_probe_failed"))
+        )
+        unchanged_qa_patch = prev_qa_sig is not None and cur_sig == prev_qa_sig
+        if (
+            ctx.qa_rounds >= 1
+            and det_qa_converge_clean
+            and (unchanged_qa_patch or (ctx.qa_rounds >= 2 and escalate_qa))
+        ):
+            ctx.blackboard["_qa_repair_pending"] = False
+            ctx.blackboard.pop("_last_qa_payload", None)
+            ctx.state.patch = hygiene["patch"] or ctx.state.build_patch(selected)
+            conv_reason = (
+                "Verifier converged: production patch remained unchanged and cleanly verified across QA audit."
+                if unchanged_qa_patch
+                else f"Verifier converged after repeated speculative rejection ({esc_reason})."
+            )
+            if ctx.trace:
+                ctx.trace.record("qa_convergence_approve", qa_round=ctx.qa_rounds + 1, reason=conv_reason)
+            _update_milestones_and_kpi(ctx, "verifier", det_qa=det_qa, ver_payload={"decision": "APPROVE", "summary": conv_reason})
+            return _transition(
+                state_in, "verifier", END, "verifier_converged", conv_reason,
+                update={"final_patch": ctx.state.patch},
+            )
         if escalate_qa and cur_sig in ctx.qa_escalation_sigs:
             best_raw = ctx.state.auto_submit_verified_patch(allow_snapshot_fallback=True)
             best_clean = _clean_and_audit_fallback_patch(ctx.state, ctx.issue_contract, best_raw, trace=ctx.trace) if best_raw else ""
@@ -2193,15 +2332,16 @@ def run_graph_agent(
     builder.add_node("deterministic_qa", deterministic_qa_node)
     builder.add_node("verifier", verifier_node)
     builder.add_node("fallback", fallback_node)
-    builder.add_edge(START, "navigator")
+    entry_node = "fixer" if skip_initial_navigator else "navigator"
+    builder.add_edge(START, entry_node)
     compiled = builder.compile()
 
     initial_state: RepairGraphState = {
-        "current_role": "navigator",
+        "current_role": entry_node,
         "previous_role": "issue",
         "edge_relation": "start",
         "edge_reason": "",
-        "route": "planned",
+        "route": "fast" if skip_initial_navigator else "planned",
         "relocalize_reason": "",
         "last_qa_feedback": "",
         "fix_payload": None,

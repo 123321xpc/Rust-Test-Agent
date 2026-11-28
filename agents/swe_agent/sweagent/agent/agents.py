@@ -15,6 +15,7 @@ import time
 from sweagent.agent.commands import Command, ParseCommand
 from sweagent.agent.history_processors import HistoryProcessor
 from sweagent.agent.models import (
+    APIServerError,
     APIStats,
     ContextWindowExceededError,
     CostLimitExceededError,
@@ -397,7 +398,7 @@ class Agent:
                 if match_action.strip():
                     eof = first_match.group(3).strip()
                     if not match_action.split("\n")[0].strip().endswith(f"<< '{eof}'"):
-                        guarded_command = match_action[first_match.start() :]
+                        guarded_command = match_action
                         first_line = guarded_command.split("\n")[0]
                         guarded_command = guarded_command.replace(first_line, first_line + f" << '{eof}'", 1)
                         parsed_action.append(guarded_command)
@@ -634,6 +635,10 @@ class Agent:
                 format_fails += 1
                 output = self.retry_after_format_fail(output)
                 continue
+            if self._has_unclosed_multiline_command(action):
+                format_fails += 1
+                output = self.retry_after_format_fail(output)
+                continue
             if self.should_block_action(action):
                 blocklist_fails += 1
                 output = self.retry_after_blocklist_fail(output, action)
@@ -641,6 +646,23 @@ class Agent:
                 return thought, action, output
         self.logger.warning(f"Malformat limit reached: \n{output}")
         return "Exit due to format error", "exit_format", output
+
+    def _has_unclosed_multiline_command(self, action: str) -> bool:
+        """Return True when a multi-line command (such as `edit`) lacks its closing marker."""
+        endings = getattr(self.config, "multi_line_command_endings", {}) or {}
+        if not endings:
+            return False
+        for line in action.splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            cmd = stripped.split()[0]
+            end_name = endings.get(cmd)
+            if end_name and f"<< '{end_name}'" not in stripped and f"<<'{end_name}'" not in stripped:
+                if not self._get_first_match(action, "multi_line_no_subroutines"):
+                    return True
+            break
+        return False
 
     def forward_with_error_check(self, observation: str, state: str, lang: str) -> tuple[str, str, str]:
         """Wrapper around `self.forward_model` that handles errors and retries
@@ -655,6 +677,8 @@ class Agent:
             output = self.forward_model(observation, state, lang)
             return self.check_format_and_requery(output)
         except KeyboardInterrupt:
+            raise
+        except APIServerError:
             raise
         except RuntimeError as e:
             self.logger.warning(f"Runtime error: {e}")

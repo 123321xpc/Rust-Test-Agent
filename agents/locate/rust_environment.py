@@ -214,22 +214,38 @@ def configure_cargo_cache(
             cache_key = repo_key
         target_dir = cache_root / cache_key
 
-    target_dir.mkdir(parents=True, exist_ok=True)
-    seed_sources = []
-    explicit_seed = os.environ.get("RUSTBENCH_CARGO_SEED_DIR", "").strip()
-    if explicit_seed:
-        seed_sources.append(Path(explicit_seed))
-    if repo_path is not None:
-        seed_sources.append(Path(repo_path) / "target")
-    seeded = _seed_target_dir(target_dir, seed_sources)
+    pre_existing_target = any((target_dir / sub).is_dir() for sub in ("debug", "release"))
+    repo_target = (Path(repo_path) / "target") if repo_path is not None else None
+    use_clean_repo_target = (
+        not explicit_target
+        and not pre_existing_target
+        and Path("/run/task").is_dir()
+        and repo_target is not None
+        and repo_target.is_dir()
+        and any((repo_target / sub).is_dir() for sub in ("debug", "release"))
+        and os.access(repo_target, os.W_OK)
+    )
+    if use_clean_repo_target:
+        target_dir = repo_target
+        seeded = True
+    else:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        seed_sources = []
+        explicit_seed = os.environ.get("RUSTBENCH_CARGO_SEED_DIR", "").strip()
+        if explicit_seed:
+            seed_sources.append(Path(explicit_seed))
+        if repo_path is not None:
+            seed_sources.append(Path(repo_path) / "target")
+        seeded = _seed_target_dir(target_dir, seed_sources)
 
     env["CARGO_TARGET_DIR"] = str(target_dir)
     env.setdefault("CARGO_INCREMENTAL", "1")
 
-    # Clean stale compilation artifacts of the current crate to prevent cross-run pollution
-    crate_names = find_repo_crate_names(repo_path or Path("."))
-    if crate_names:
-        clean_crate_artifacts(target_dir, crate_names)
+    # Clean stale crate artifacts only when reusing a pre-populated target cache
+    if pre_existing_target:
+        crate_names = find_repo_crate_names(repo_path or Path("."))
+        if crate_names:
+            clean_crate_artifacts(target_dir, crate_names)
 
     sccache_bin = shutil.which("sccache")
     if not sccache_bin:

@@ -1,6 +1,6 @@
 # Jifang 50任务测试集
 
-`suites/testset/manifest.json` 固定了 50 个任务：25 个小补丁（参考补丁增删行数不超过 15）、20 个中补丁（16–150 行）和 5 个大补丁（超过 150 行）。任务难度按参考补丁 hunk 中的增删行数计算。清单从 `manifest-100.json` 中筛选并记录任务、基础提交、镜像标签、筛选说明及来源数据散列，不会随新增镜像自动变化；新增任务均采用 Rust 1.40 或更新的工具链，三个补充候选记录在 `manifest-additions.json`。
+`suites/testset/manifest.json` 固定了 50 个任务：24 个小补丁（参考补丁增删行数不超过 15）、20 个中补丁（16–150 行）和 6 个大补丁（超过 150 行）。任务难度按参考补丁 hunk 中的增删行数计算。清单从 `manifest-100.json` 中筛选并记录任务、基础提交、镜像标签、筛选说明及来源数据散列，不会随新增镜像自动变化；新增任务均采用 Rust 1.40 或更新的工具链，三个补充候选记录在 `manifest-additions.json`。
 
 Cargo crate 和 Git 依赖保存在服务器共享目录 `~/xpc/cargo-cache/`，评测容器按需挂载共享缓存；每个任务镜像自带的 crates 索引继续从镜像读取，不会复制或改写任务镜像。使用代理预取参考测试补丁所需依赖，并在无网络容器中核验：
 
@@ -8,7 +8,7 @@ Cargo crate 和 Git 依赖保存在服务器共享目录 `~/xpc/cargo-cache/`，
 ~/xpc/envs/rustbench/bin/python ~/xpc/suites/common/cache_cargo.py --workers 2
 ```
 
-运行测试时，Cargo 命令使用 `--frozen`；如果参考测试补丁使锁文件需要更新，预取时生成的版本会在补丁应用后恢复。Cargo 1.35 也支持此模式。缓存状态和逐任务日志保存在 `~/xpc/cargo-cache/cache-manifest.json` 与 `~/xpc/cargo-cache/logs/`。
+运行测试时，Cargo 命令使用 `--offline`；仅当补丁未修改对应 `Cargo.lock` 时恢复预取缓存的锁文件，否则保留补丁内的锁文件修改。Cargo 1.35 也支持此模式。缓存状态和逐任务日志保存在 `~/xpc/cargo-cache/cache-manifest.json` 与 `~/xpc/cargo-cache/logs/`。
 
 ```bash
 # 登录 Jifang（工作目录 ~/xpc）。以下两条命令不调用模型。

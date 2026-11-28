@@ -180,6 +180,32 @@ class TestSubmission(unittest.TestCase):
         self.assertIn("[TEST PROTECTION ERROR]", obs)
         self.assertIn("- tests/test_bytes.rs", obs)
 
+    def test_chained_submit_stops_and_collects_patch(self):
+        self.env.communicate.return_value = submission_output(PATCH)
+        obs, _, done, info = self.env.step("cargo fmt --check && submit\n")
+        self.assertTrue(done)
+        self.assertEqual(info["exit_status"], "submitted")
+        self.assertEqual(info["submission"], PATCH)
+        self.assertEqual(obs, PATCH)
+
+    def test_check_syntax_rejects_unclosed_heredoc(self):
+        self.env._communicate = Mock(
+            return_value="bash: warning: here-document at line 1 delimited by end-of-file (wanted `EOF')\n"
+        )
+        self.env.returncode = 0
+        _, valid = self.env._check_syntax("cat > a.rs <<'EOF'\nhello\nEOF  \n")
+        self.assertFalse(valid)
+
+    def test_close_without_container_does_not_raise(self):
+        self.env.container = None
+        self.env.container_obj = None
+        hook = Mock()
+        self.env.hooks = [hook]
+        self.env.communicate.reset_mock()
+        self.env.close()
+        self.env.communicate.assert_not_called()
+        hook.on_close.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -226,8 +226,11 @@ class TestSpec:
             restore_locks = [
                 f"if [[ -d {lock_dir} ]]; then while IFS= read -r -d '' cached_lock; do "
                 f"relative=${{cached_lock#{lock_dir}/}}; destination=\"/workspace/$relative\"; "
+                "patch_status=$(git -C /workspace status --porcelain -- \"$relative\" 2>/dev/null || true); "
+                "if [[ -z \"$patch_status\" ]]; then "
                 "mkdir -p \"$(dirname \"$destination\")\"; "
                 "cp \"$cached_lock\" \"$destination\"; "
+                "fi; "
                 f"done < <(find {lock_dir} -type f -name Cargo.lock -print0); fi",
             ]
             patch_index = next((i for i, command in enumerate(commands)
@@ -415,10 +418,48 @@ def make_test_patch_apply_command(test_patch):
         'git diff --cached --binary HEAD > "$test_patch_dir/merged.patch") || '
         '{ echo "ERROR: failed to apply test patch: cannot prepare three-way merge"; exit 1; }\n'
         '  rm -rf "$merge_dir"\n'
+        '  git_dir=$(git rev-parse --git-dir) && mkdir -p "$git_dir/info" && touch "$git_dir/info/exclude"\n'
+        '  for ig in "/.cargo/" "/target/"; do grep -qxF "$ig" "$git_dir/info/exclude" || echo "$ig" >> "$git_dir/info/exclude"; done\n'
         '  git add --all && git apply --3way --index "$test_patch_dir/merged.patch" || '
         '{ echo "ERROR: failed to apply test patch: three-way merge conflicted"; exit 1; }\n'
         'fi'
     )
+
+
+def _make_offline_test_commands(test_commands: list[str]) -> list[str]:
+    """Rewrite cargo test commands for offline cached execution without --frozen."""
+    if not os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT"):
+        return [
+            f"if [[ -f Cargo.lock ]]; then {command.replace('cargo test', 'cargo test --locked')}; "
+            f"else {command}; fi"
+            if "cargo test" in command and "--locked" not in command
+            else command
+            for command in test_commands
+        ]
+    updated = []
+    for command in test_commands:
+        if "cargo test" not in command:
+            updated.append(command)
+            continue
+        cmd = command.replace("--frozen", "--offline").replace(" --locked", "")
+        if "--offline" not in cmd:
+            cmd = cmd.replace("cargo test", "cargo test --offline", 1)
+        updated.append(cmd)
+    return updated
+
+
+def _workspace_setup_commands(repo_directory: str) -> list[str]:
+    """Initialize /workspace git identity, USER, and offline cargo config."""
+    return [
+        f"cp -r {repo_directory}/. /workspace",
+        "git config --global --add safe.directory /workspace",  # for nonroot user
+        "cd /workspace",
+        'export USER="${USER:-root}"',
+        "git config core.fileMode false",
+        'if [[ -z "$(git config --global --get user.email || true)" ]]; then git config --global user.email "${GIT_AUTHOR_EMAIL:-rustbench@example.com}"; fi',
+        'if [[ -z "$(git config --global --get user.name || true)" ]]; then git config --global user.name "${GIT_AUTHOR_NAME:-RustBench}"; fi',
+        "if [[ ! -f /workspace/.cargo/config && ! -f /workspace/.cargo/config.toml && -f /root/.cargo/config ]]; then mkdir -p /workspace/.cargo && cp /root/.cargo/config /workspace/.cargo/config; fi",
+    ]
 
 
 def make_eval_script_list(instance, specs, env_name, repo_directory, base_commit, test_patch, tests_changed,time):
@@ -429,7 +470,7 @@ def make_eval_script_list(instance, specs, env_name, repo_directory, base_commit
     # Reset test files to the state they should be in before the patch.
     reset_tests_command = [f"git reset --hard {base_commit}", "git clean -fd"]
     if instance["instance_id"] == "asterinas__asterinas-1138":
-        reset_tests_command = f"git checkout {base_commit} {' '.join(test_files)} && rm -rf /testbed/osdk/my-first-os"
+        reset_tests_command = [f"git checkout {base_commit} {' '.join(test_files)} && rm -rf /testbed/osdk/my-first-os"]
     apply_test_patch_command = make_test_patch_apply_command(test_patch)
     diff_cmd = "git diff"
     git_status_cmd = "git status"
@@ -462,33 +503,13 @@ def make_eval_script_list(instance, specs, env_name, repo_directory, base_commit
 
     if specs.get("task_rust_version"):
         test_commands.insert(0, f"export RUSTUP_TOOLCHAIN={specs['task_rust_version']}")
-    if os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT"):
-        test_commands = [
-            command if "cargo test" not in command or "--frozen" in command
-            else (command.replace("cargo test --locked", "cargo test --frozen")
-                  if "--locked" in command
-                  else command.replace("cargo test", "cargo test --frozen"))
-            for command in test_commands
-        ]
-    else:
-        test_commands = [
-            f"if [[ -f Cargo.lock ]]; then {command.replace('cargo test', 'cargo test --locked')}; "
-            f"else {command}; fi"
-            if "cargo test" in command and "--locked" not in command
-            else command
-            for command in test_commands
-        ]
+    test_commands = _make_offline_test_commands(test_commands)
 
 
     eval_commands = []
     if "eval_commands" in specs:
         eval_commands += specs["eval_commands"]
-    eval_commands += [
-        f"cp -r {repo_directory}/. /workspace",
-        f"git config --global --add safe.directory /workspace",  # for nonroot user
-        f"cd /workspace",
-        "if [[ ! -f /workspace/.cargo/config && ! -f /workspace/.cargo/config.toml && -f /root/.cargo/config ]]; then mkdir -p /workspace/.cargo && cp /root/.cargo/config /workspace/.cargo/config; fi",
-    ]
+    eval_commands += _workspace_setup_commands(repo_directory)
     if "install" in specs:
         eval_commands.append(specs["install"])
     eval_commands += [
@@ -595,7 +616,7 @@ def make_eval_script_list_wo_features(instance, specs, env_name, repo_directory,
     # Reset test files to the state they should be in before the patch.
     reset_tests_command = [f"git reset --hard {base_commit}", "git clean -fd"]
     if instance["instance_id"] == "asterinas__asterinas-1138":
-        reset_tests_command = f"git checkout {base_commit} {' '.join(test_files)} && rm -rf /testbed/osdk/my-first-os"
+        reset_tests_command = [f"git checkout {base_commit} {' '.join(test_files)} && rm -rf /testbed/osdk/my-first-os"]
     apply_test_patch_command = make_test_patch_apply_command(test_patch)
     diff_cmd = "git diff"
     git_status_cmd = "git status"
@@ -625,34 +646,13 @@ def make_eval_script_list_wo_features(instance, specs, env_name, repo_directory,
 
     if specs.get("task_rust_version"):
         test_commands.insert(0, f"export RUSTUP_TOOLCHAIN={specs['task_rust_version']}")
-    if os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT"):
-        test_commands = [
-            command if "cargo test" not in command or "--frozen" in command
-            else (command.replace("cargo test --locked", "cargo test --frozen")
-                  if "--locked" in command
-                  else command.replace("cargo test", "cargo test --frozen"))
-            for command in test_commands
-        ]
-    else:
-        test_commands = [
-            f"if [[ -f Cargo.lock ]]; then {command.replace('cargo test', 'cargo test --locked')}; "
-            f"else {command}; fi"
-            if "cargo test" in command and "--locked" not in command
-            else command
-            for command in test_commands
-        ]
+    test_commands = _make_offline_test_commands(test_commands)
 
 
     eval_commands = []
     if "eval_commands" in specs:
         eval_commands += specs["eval_commands"]
-    eval_commands += [
-        f"cp -r {repo_directory}/. /workspace",
-        f"git config --global --add safe.directory /workspace",  # for nonroot user
-        f"cd /workspace",
-        f"chmod -R 755 /workspace",  # ensure proper permissions for build scripts
-        "if [[ ! -f /workspace/.cargo/config && ! -f /workspace/.cargo/config.toml && -f /root/.cargo/config ]]; then mkdir -p /workspace/.cargo && cp /root/.cargo/config /workspace/.cargo/config; fi",
-    ]
+    eval_commands += _workspace_setup_commands(repo_directory)
     if "install" in specs:
         eval_commands.append(specs["install"])
     eval_commands += [

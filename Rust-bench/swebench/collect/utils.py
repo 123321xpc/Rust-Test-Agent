@@ -371,22 +371,121 @@ class PatchManager:
         解析补丁内容，将每个 hunk 和对应的文件路径组合成可直接应用的 patch。
 
         Returns:
-            list: 每个元素是一个包含文件路径和 hunk 内容的字典。
+            list: 每个元素是一个可直接应用的单 hunk diff 字符串。
         """
         parsed_hunks = []
         for patched_file in self.patch_set:
             for hunk in patched_file:
-                
                 if patched_file.source_file == "/dev/null":
-                    # print(hunk)
-                    hunk_text = f"diff --git {patched_file.source_file} {patched_file.target_file}\nnew file mode 100644\n--- {patched_file.source_file}\n+++ {patched_file.target_file}\n{str(hunk)}"
+                    hunk_text = (
+                        f"diff --git {patched_file.source_file} {patched_file.target_file}\n"
+                        f"new file mode 100644\n--- {patched_file.source_file}\n+++ {patched_file.target_file}\n{str(hunk)}"
+                    )
+                elif patched_file.target_file == "/dev/null":
+                    hunk_text = (
+                        f"diff --git {patched_file.source_file} {patched_file.target_file}\n"
+                        f"deleted file mode 100644\n--- {patched_file.source_file}\n+++ {patched_file.target_file}\n{str(hunk)}"
+                    )
                 else:
-                    hunk_text = f"diff --git {patched_file.source_file} {patched_file.target_file}\n--- {patched_file.source_file}\n+++ {patched_file.target_file}\n{str(hunk)}"
-
+                    hunk_text = (
+                        f"diff --git {patched_file.source_file} {patched_file.target_file}\n"
+                        f"--- {patched_file.source_file}\n+++ {patched_file.target_file}\n{str(hunk)}"
+                    )
                 parsed_hunks.append(hunk_text)
         return parsed_hunks
 
 
+def _is_test_file_path(file_path: str) -> bool:
+    """Return True if the file path represents a standalone test, bench, or snapshot file."""
+    norm = file_path.strip().replace("\\", "/").lstrip("./")
+    if norm.startswith(("a/", "b/")):
+        norm = norm[2:]
+    parts = [p.lower() for p in norm.split("/") if p]
+    if not parts:
+        return False
+    name = parts[-1]
+    if name.endswith((".snap", ".snap.new")):
+        return True
+    if any(seg in ("tests", "test", "benches", "e2e", "snapshots", "testing") for seg in parts[:-1]):
+        return True
+    return bool(
+        re.match(r"^(?:test_.*|tests|test|.*_test|.*_tests)\.(?:rs|py|ts|js|cairo)$", name)
+    )
+
+
+def _is_rust_test_hunk(file_path: str, hunk) -> bool:
+    """Return True if a hunk in a non-test Rust source file strictly touches inline tests or doctests."""
+    if not file_path.endswith(".rs"):
+        return False
+    changed = [
+        line.value for line in hunk
+        if line.is_added or line.is_removed
+    ]
+    if not changed:
+        return False
+    header = (hunk.section_header or "").lower()
+    body = "".join(changed)
+    # Never classify production public items as test hunks.
+    if re.search(r"^\s*pub(?:\([^)]+\))?\s+(?:fn|struct|enum|trait|type|mod|const|static)\b", body, re.MULTILINE):
+        if "#[cfg(test)]" not in body and "#[test]" not in body:
+            return False
+    if re.search(r"\bmod\s+tests?\b|\bfn\s+test_", header):
+        return True
+    if "#[cfg(test)]" in body or re.search(r"#\s*\[\s*(?:\w+::)*test\s*\]", body):
+        return True
+    # Pure doctest / doc-comment changes in non-test source files
+    if all(line.lstrip().startswith("///") or not line.strip() for line in changed):
+        return True
+    return False
+
+
+def split_pr_patch(patch: str) -> tuple[str, str]:
+    """Split a PR unified diff into (production_patch, test_patch) without matching substring 'test' inside production code."""
+    patch_test_parts: list[str] = []
+    patch_fix_parts: list[str] = []
+    for patched_file in PatchSet(patch):
+        file_path = patched_file.path
+        if _is_test_file_path(file_path):
+            patch_test_parts.append(str(patched_file))
+            continue
+
+        fix_hunks = []
+        test_hunks = []
+        for hunk in patched_file:
+            if _is_rust_test_hunk(file_path, hunk):
+                test_hunks.append(hunk)
+            else:
+                fix_hunks.append(hunk)
+
+        if len(test_hunks) == len(patched_file):
+            patch_test_parts.append(str(patched_file))
+        elif len(fix_hunks) == len(patched_file):
+            patch_fix_parts.append(str(patched_file))
+        else:
+            def _format_hunks(hunks):
+                if patched_file.source_file == "/dev/null":
+                    prefix = (
+                        f"diff --git {patched_file.source_file} {patched_file.target_file}\n"
+                        f"new file mode 100644\n--- {patched_file.source_file}\n+++ {patched_file.target_file}\n"
+                    )
+                elif patched_file.target_file == "/dev/null":
+                    prefix = (
+                        f"diff --git {patched_file.source_file} {patched_file.target_file}\n"
+                        f"deleted file mode 100644\n--- {patched_file.source_file}\n+++ {patched_file.target_file}\n"
+                    )
+                else:
+                    prefix = (
+                        f"diff --git {patched_file.source_file} {patched_file.target_file}\n"
+                        f"--- {patched_file.source_file}\n+++ {patched_file.target_file}\n"
+                    )
+                return prefix + "".join(str(h) for h in hunks)
+
+            if fix_hunks:
+                patch_fix_parts.append(_format_hunks(fix_hunks))
+            if test_hunks:
+                patch_test_parts.append(_format_hunks(test_hunks))
+
+    return "".join(patch_fix_parts), "".join(patch_test_parts)
 
 
 def extract_patches(pull: dict, repo: Repo, mode:str) -> tuple[str, str]:
@@ -401,45 +500,27 @@ def extract_patches(pull: dict, repo: Repo, mode:str) -> tuple[str, str]:
         patch_test_str (str): test patch
     """
     patch = requests.get(pull["diff_url"]).text
-    
+
     if patch is None:
         for i in range(3):
             patch = requests.get(pull["diff_url"]).text
             if patch is not None:
                 break
-    # print(f"debug url:{pull['url']} ")
-    # print(f"debug patch:{patch}")
     patch_test = ""
-    patch_fix  = ""
-    patchManager = PatchManager(patch)
+    patch_fix = ""
     if mode == "llm":
         for hunk in PatchSet(patch):
             patch_fix += str(hunk)
         return patch_fix, patch_test
     elif mode == "new":
-        for hunk in patchManager.hunks:
-            if any(
-                test_word in hunk for test_word in
-                ['test', 'tests', 'e2e', 'testing']
-            ):
-                patch_test += str(hunk)
-            else:
-                patch_fix += str(hunk)
-        return patch_fix, patch_test
+        return split_pr_patch(patch)
     else:
-        for hunk in PatchSet(patch):
-            if any(
-                test_word in hunk.path for test_word in
-                ['test', 'tests', 'e2e', 'testing']
-            ):
-                patch_test += str(hunk)
-                # print(f"debug patch_test:{patch_test}")
+        for patched_file in PatchSet(patch):
+            if _is_test_file_path(patched_file.path):
+                patch_test += str(patched_file)
             else:
-                patch_fix += str(hunk)
-                # print(f"debug patch_fix:{patch_fix}")
-            # patch_fix += str(hunk)
+                patch_fix += str(patched_file)
         return patch_fix, patch_test
-    # return patch_fix
 
 
 ### MARK: Repo Specific Parsing Functions ###

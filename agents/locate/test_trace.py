@@ -44,16 +44,18 @@ def test_callbacks_record_model_and_tool_trajectory_and_redact(tmp_path):
     assert 'secret-key' not in path.read_text(encoding='utf-8')
 
 
-def test_5xx_retries_every_30s_and_recovers(tmp_path, monkeypatch):
+def test_5xx_retries_every_5s_and_recovers(tmp_path, monkeypatch):
     path = tmp_path / 'retry_5xx.jsonl'
     recorder = TraceRecorder(path)
-    client = TraceHTTPClient(recorder)
+    client = TraceHTTPClient(recorder, max_calls=2)
     sleeps = []
     monkeypatch.setattr('time.sleep', sleeps.append)
     responses = iter([
         httpx.Response(520, json={'error': 'unknown'}),
         httpx.Response(522, json={'error': 'timeout'}),
         httpx.Response(525, json={'error': 'ssl'}),
+        httpx.Response(502, json={'error': 'bad gateway'}),
+        httpx.Response(503, json={'error': 'unavailable'}),
         httpx.Response(200, json={'choices': [{'message': {'content': 'recovered'}}]}),
     ])
     client._transport = httpx.MockTransport(lambda request: next(responses))
@@ -62,9 +64,62 @@ def test_5xx_retries_every_30s_and_recovers(tmp_path, monkeypatch):
         res = client.post('https://example.test/v1/chat/completions', json={'messages': []})
         assert res.status_code == 200
         assert res.json()['choices'][0]['message']['content'] == 'recovered'
+        assert client.remaining_calls == 1
     finally:
         client.close()
-    assert sleeps == [30.0, 30.0, 30.0]
+    assert sleeps == [5.0, 5.0, 5.0, 5.0, 5.0]
     events = entries(path)
-    assert [e['event'] for e in events].count('api_request') == 4
-    assert [e['status'] for e in events if e['event'] == 'api_retry'] == [520, 522, 525]
+    assert [e['event'] for e in events].count('api_request') == 6
+    assert [e['status'] for e in events if e['event'] == 'api_retry'] == [520, 522, 525, 502, 503]
+
+
+def test_transient_401_auth_unavailable_retries_and_recovers(tmp_path, monkeypatch):
+    path = tmp_path / 'retry_401.jsonl'
+    recorder = TraceRecorder(path)
+    client = TraceHTTPClient(recorder, max_calls=2)
+    sleeps = []
+    monkeypatch.setattr('time.sleep', sleeps.append)
+    responses = iter([
+        httpx.Response(401, json={'error': {'message': 'Encountered invalidated oauth token for user, failing request', 'code': 'auth_unavailable'}}),
+        httpx.Response(401, json={'error': {'message': 'Encountered invalidated oauth token for user, failing request', 'code': 'auth_unavailable'}}),
+        httpx.Response(200, json={'choices': [{'message': {'content': 'ok'}}]}),
+    ])
+    client._transport = httpx.MockTransport(lambda request: next(responses))
+    client._mounts = {}
+    try:
+        res = client.post('https://example.test/v1/chat/completions', json={'messages': []})
+        assert res.status_code == 200
+        assert client.remaining_calls == 1
+        assert client.stage_calls_made == 1
+    finally:
+        client.close()
+    assert sleeps == [5.0, 5.0]
+    events = entries(path)
+    assert [e['status'] for e in events if e['event'] == 'api_retry'] == [401, 401]
+
+
+def test_401_non_transient_and_exhausted_bound(tmp_path, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr('time.sleep', sleeps.append)
+
+    # Ordinary 401 does not retry
+    c1 = TraceHTTPClient(TraceRecorder(tmp_path / 'bad_key.jsonl'))
+    c1._transport = httpx.MockTransport(lambda request: httpx.Response(401, json={'error': {'message': 'invalid api key'}}))
+    c1._mounts = {}
+    try:
+        assert c1.post('https://example.test/v1/chat/completions', json={'messages': []}).status_code == 401
+    finally:
+        c1.close()
+    assert sleeps == []
+
+    # Transient auth_unavailable stops after auth_error_retries=3
+    c2 = TraceHTTPClient(TraceRecorder(tmp_path / 'auth_exhausted.jsonl'), auth_error_retries=3)
+    c2._transport = httpx.MockTransport(
+        lambda request: httpx.Response(401, json={'error': {'code': 'auth_unavailable', 'message': 'invalidated oauth token'}})
+    )
+    c2._mounts = {}
+    try:
+        assert c2.post('https://example.test/v1/chat/completions', json={'messages': []}).status_code == 401
+    finally:
+        c2.close()
+    assert sleeps == [5.0, 5.0, 5.0]

@@ -377,10 +377,13 @@ def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_ca
                 chat_model_factory=ChatOpenAI,
                 prompts_mod=_prompts,
                 role_callback_cls=RoleTraceCallback,
+                skip_initial_navigator=True,
             )
-            if not patch:
+            if not patch and not getattr(state, "_fallback_blocked_regression", False):
                 patch = _multi_agent._relaxed_source_patch(state)
             if not patch:
+                if getattr(state, "_fallback_blocked_regression", False):
+                    return ""
                 raise RuntimeError("Agent did not generate a non-empty patch")
             return patch
         finally:
@@ -430,8 +433,8 @@ def main():
     parser.add_argument("--max-api-calls", type=int, default=None, help="Optional lower per-task limit for model HTTP calls, including retries")
     parser.add_argument("--trace-dir", help="Directory for per-run JSONL traces (default: traces beside output)")
     repro_group = parser.add_mutually_exclusive_group()
-    repro_group.add_argument("--require-reproduction", dest="require_reproduction", action="store_true", default=False,
-                             help="Require regression test failure before fix (paired pre-fix verification) [default: disabled]")
+    repro_group.add_argument("--require-reproduction", dest="require_reproduction", action="store_true", default=True,
+                             help="Require regression test failure before fix (paired pre-fix verification) [default: enabled]")
     repro_group.add_argument("--no-require-reproduction", dest="require_reproduction", action="store_false",
                              help="Disable pre-fix reproduction check")
     rust = parser.add_mutually_exclusive_group(required=True)

@@ -280,12 +280,13 @@ submit() {
         git apply -R < "/root/test.patch"
     fi
 
+    rm -f model.patch /root/model.patch
     _revert_test_files
     git add -A
     # rm binaries files
     _rm_binaries
-    git diff --cached > model.patch
+    git diff --cached > /root/model.patch
     echo "<<SUBMISSION||"
-    cat model.patch
+    cat /root/model.patch
     echo "||SUBMISSION>>"
 }

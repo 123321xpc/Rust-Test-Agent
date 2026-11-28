@@ -109,8 +109,17 @@ def _body(data):
 
 
 API_SERVER_ERROR_EXIT_CODE = 75
-DEFAULT_SERVER_ERROR_RETRIES = 3
-DEFAULT_SERVER_ERROR_RETRY_INTERVAL = 30.0
+DEFAULT_SERVER_ERROR_RETRIES = None
+DEFAULT_SERVER_ERROR_RETRY_INTERVAL = 5.0
+DEFAULT_AUTH_ERROR_RETRIES = 3
+
+
+def _is_transient_auth_401(response):
+    """Return True when HTTP 401 indicates an upstream transient OAuth pool failure."""
+    if response.status_code != 401:
+        return False
+    text = response.content.decode("utf-8", errors="replace").lower()
+    return "auth_unavailable" in text or "invalidated oauth token" in text
 
 
 class APIServerError(RuntimeError):
@@ -136,14 +145,17 @@ class TraceHTTPClient(httpx.Client):
         *,
         server_error_retries=DEFAULT_SERVER_ERROR_RETRIES,
         server_error_retry_interval=DEFAULT_SERVER_ERROR_RETRY_INTERVAL,
+        auth_error_retries=DEFAULT_AUTH_ERROR_RETRIES,
     ):
         super().__init__(timeout=180, follow_redirects=True)
         self.recorder = recorder
         self.max_calls = max_calls
-        self.server_error_retries = max(0, int(server_error_retries))
+        self.server_error_retries = None if server_error_retries is None else max(0, int(server_error_retries))
         self.server_error_retry_interval = float(server_error_retry_interval)
+        self.auth_error_retries = max(0, int(auth_error_retries))
         self._calls = 0
         self._transient_failures = 0
+        self._retried_server_errors = 0
         self._calls_lock = threading.Lock()
 
     @property
@@ -159,16 +171,20 @@ class TraceHTTPClient(httpx.Client):
     @property
     def remaining_calls(self):
         with self._calls_lock:
-            return None if self.max_calls is None else max(0, self.max_calls - self._calls)
+            if self.max_calls is None:
+                return None
+            return max(0, self.max_calls - (self._calls - self._retried_server_errors))
 
     def send(self, request, **kwargs):
         with self._calls_lock:
-            if self.max_calls is not None and self._calls >= self.max_calls:
+            if self.max_calls is not None and (self._calls - self._retried_server_errors) >= self.max_calls:
                 if self.recorder:
                     self.recorder.record('api_limit', max_calls=self.max_calls)
                 raise RuntimeError(f'Model API call limit reached ({self.max_calls})')
         request.read()
-        for attempt in range(self.server_error_retries + 1):
+        attempt = 0
+        auth_attempt = 0
+        while True:
             with self._calls_lock:
                 self._calls += 1
             request_id = uuid.uuid4().hex
@@ -186,39 +202,53 @@ class TraceHTTPClient(httpx.Client):
                 if self.recorder:
                     self.recorder.record('api_error', request_id=request_id, error=str(exc), transient=transient)
                 raise
-            transient = response.status_code in (408, 409, 429) or response.status_code >= 500
+            transient_auth = _is_transient_auth_401(response)
+            transient = response.status_code in (408, 409, 429) or response.status_code >= 500 or transient_auth
             if transient:
                 with self._calls_lock:
                     self._transient_failures += 1
             if self.recorder:
                 self.recorder.record('api_response', request_id=request_id, status=response.status_code,
                                      body=_body(response.content), transient=transient)
-            if 500 <= response.status_code < 600 and self.server_error_retries > 0:
-                if attempt < self.server_error_retries:
+            retry_kind = None
+            retry_idx = 0
+            retry_max = None
+            if transient_auth and auth_attempt < self.auth_error_retries:
+                retry_kind, retry_idx, retry_max = "401", auth_attempt + 1, self.auth_error_retries
+                auth_attempt += 1
+            elif 500 <= response.status_code < 600 and self.server_error_retries != 0:
+                if self.server_error_retries is None or attempt < self.server_error_retries:
+                    retry_kind, retry_idx, retry_max = "5xx", attempt + 1, self.server_error_retries
+                    attempt += 1
+                else:
                     if self.recorder:
                         self.recorder.record(
-                            'api_retry',
+                            'api_server_abort',
                             request_id=request_id,
                             status=response.status_code,
-                            retry=attempt + 1,
-                            max_retries=self.server_error_retries,
-                            wait_seconds=self.server_error_retry_interval,
+                            retries=self.server_error_retries,
                         )
-                    print(
-                        f"[API 5xx] HTTP {response.status_code}; retrying in "
-                        f"{self.server_error_retry_interval:g}s ({attempt + 1}/{self.server_error_retries})...",
-                        flush=True,
-                    )
-                    time.sleep(self.server_error_retry_interval)
-                    continue
+                    raise APIServerError(response.status_code, self.server_error_retries)
+            if retry_kind is not None:
+                with self._calls_lock:
+                    self._retried_server_errors += 1
                 if self.recorder:
                     self.recorder.record(
-                        'api_server_abort',
+                        'api_retry',
                         request_id=request_id,
                         status=response.status_code,
-                        retries=self.server_error_retries,
+                        retry=retry_idx,
+                        max_retries=retry_max,
+                        wait_seconds=self.server_error_retry_interval,
                     )
-                raise APIServerError(response.status_code, self.server_error_retries)
+                limit_label = "inf" if retry_max is None else str(retry_max)
+                print(
+                    f"[API {retry_kind}] HTTP {response.status_code}; retrying in "
+                    f"{self.server_error_retry_interval:g}s ({retry_idx}/{limit_label})...",
+                    flush=True,
+                )
+                time.sleep(self.server_error_retry_interval)
+                continue
             return response
 
 

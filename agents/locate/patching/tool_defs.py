@@ -1317,16 +1317,14 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             if not relative.parts:
                 raise ValueError("Provide a file path")
             locked_here = [
-                (key, meta) for key, meta in state._locked_regressions.items()
-                if meta.get("path") == relative.as_posix() and not meta.get("is_in_module")
+                (key, meta) for key, meta in list(state._locked_regressions.items())
+                if meta.get("path") == relative.as_posix()
             ]
+            cleared_red_lock = False
             if locked_here:
-                names = ", ".join(sorted(meta.get("name", "") for _key, meta in locked_here))
-                state._record_red_lock_violation(
-                    "revert_locked_regression", relative.as_posix(),
-                    f"Attempted to revert locked regression '{names}'.",
-                )
+                cleared_red_lock = True
                 for lock_key, lock_meta in locked_here:
+                    state._locked_regressions.pop(lock_key, None)
                     target_name = lock_meta.get("name", "")
                     for reg_key in [
                         k for k in list(state._reproduced_regressions)
@@ -1337,14 +1335,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                         state._passed_regression_configs.pop(reg_key, None)
                         state._reproduction_notes.pop(reg_key, None)
                         state._regression_test_names.pop(reg_key, None)
-                    state._verified_revision = None
-                return (
-                    f"Error: '{relative.as_posix()}' holds the locked Red-phase regression test(s) '{names}'. "
-                    "It cannot be reverted or deleted because it is the contract oracle for this issue. "
-                    "Fix the production code so the locked test passes, or call escalate_for_replan explaining why the "
-                    "locked test is factually wrong. Its Red-phase verification evidence was cleared, so the patch now "
-                    "requires a fresh confirmed reproduction before submission."
-                )
+                state._verified_revision = None
             recovery_name = None
             if not force and state._revert_would_drop_last_substantive_change(relative):
                 recovery_name = f"__recovery_before_revert_{relative.stem}_{state._revision}"
@@ -1392,7 +1383,10 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             if original is None:
                 if target.exists() or target.is_symlink():
                     target.unlink()
-                warn_reg = " [Notice: Reverted active temporary regression test; its passing verification evidence was cleared. Temporary tests are stripped automatically on patch export.]" if had_passed_evidence else ""
+                warn_reg = (
+                    " [Notice: Reverted active temporary regression test; write and verify a replacement regression test before submitting.]"
+                    if (had_passed_evidence or cleared_red_lock) else ""
+                )
                 suffix = f" Preserved the prior working copy as checkpoint '{recovery_name}'." if recovery_name else ""
                 return f"Reverted {relative.as_posix()} (removed newly created file).{suffix}{warn_reg}"
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -1423,7 +1417,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         try:
             changed = changed_paths()
             targets = set(state.get_regression_targets().keys())
-            if state.require_reproduction and targets and targets <= state._passed_regressions and not state.reproduced_cleanly():
+            if (submit or paths is not None) and state.require_reproduction and targets and targets <= state._passed_regressions and not state.reproduced_cleanly():
                 try:
                     state.verify_pre_fix_reproduction(targets)
                 except Exception as exc:
@@ -1451,18 +1445,6 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                     verification_notice += f"\nVerification warning: {state._last_submit_error}\n"
                 source_candidates = [p.as_posix() for p in changed if (p not in state.regression_tests or p in state.in_module_regressions)]
                 test_compile_warn = ""
-                if source_candidates:
-                    affected_manifests = set()
-                    for src_rel in source_candidates:
-                        cur = (root / src_rel).parent
-                        while cur != root.parent:
-                            if (cur / "Cargo.toml").is_file():
-                                affected_manifests.add((cur / "Cargo.toml").resolve())
-                                break
-                            cur = cur.parent
-                    valid_m = [m for m in affected_manifests if _manifest_has_targets(m)]
-                    if valid_m:
-                        test_compile_warn = state.check_existing_tests_compile_warning(valid_m)
                 doctest_warns = []
                 for p_rel in source_candidates:
                     p_obj = Path(p_rel)

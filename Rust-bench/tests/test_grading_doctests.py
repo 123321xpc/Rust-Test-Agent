@@ -25,11 +25,21 @@ def test_doctest_workspace_prefix_and_rustdoc_formatting_match():
     assert report[FAIL_TO_PASS]["failure"] == []
     assert grading.classify_detailed_status(report) == DetailedResolvedStatus.RESOLVED.value
 
-    # Line-number shifts and non-matching paths must remain strict failures
+    # Named doctests stay resilient to line shifts when unique in the file,
+    # whereas unnamed doctests and wrong paths must remain strict failures.
     shifted = "src/bpf.rs - bpf::Bpf::program_mut (line 505) - compile"
+    shifted_unnamed = "src/lib.rs - (line 34) - compile"
     wrong_path = "src/mybpf.rs - bpf::Bpf::program_mut (line 502) - compile"
-    assert grading.test_failed(shifted, sm) and not grading.test_passed(shifted, sm)
+    assert grading.test_passed(shifted, sm) and not grading.test_failed(shifted, sm)
+    assert grading.test_failed(shifted_unnamed, sm) and not grading.test_passed(shifted_unnamed, sm)
     assert grading.test_failed(wrong_path, sm) and not grading.test_passed(wrong_path, sm)
+
+    # Ambiguous multi-line named doctests in the same file remain strict failures
+    multi_line_sm = {
+        "src/lib.rs - Foo::new (line 10) - compile": "PASSED",
+        "src/lib.rs - Foo::new (line 20) - compile": "PASSED",
+    }
+    assert grading.test_failed("src/lib.rs - Foo::new (line 15) - compile", multi_line_sm)
 
     # Ambiguous workspace members: a failure in another member fails the suffix match
     ambig_sm = {

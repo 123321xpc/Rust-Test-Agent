@@ -4,7 +4,9 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from langchain_core.tools import tool
@@ -113,33 +115,24 @@ def make_rust_tools(root, resolve_path, env=None):
             target = resolve_path(path)
             if not target.exists():
                 raise ValueError("Search path does not exist")
-            if target.is_file():
-                files = [target]
-            else:
-                files = []
-                skip_dirs = {".git", "target"} | ({"tests", "benches"} if exclude_tests else set())
-                for directory, dirs, names in os.walk(target, followlinks=False):
-                    dirs[:] = sorted(d for d in dirs if d not in skip_dirs and not (Path(directory) / d).is_symlink())
-                    files.extend(Path(directory) / name for name in sorted(names) if fnmatch.fnmatch(name, file_glob))
-
-            def _sort_key(p: Path):
-                try:
-                    rel = p.relative_to(root).as_posix()
-                except ValueError:
-                    rel = p.as_posix()
-                if rel.startswith("src/") or "/src/" in rel:
-                    return (0, rel)
-                if "/" not in rel:
-                    return (1, rel)
-                if rel.startswith("examples/") or "/examples/" in rel:
-                    return (2, rel)
-                return (3, rel)
-
-            files.sort(key=_sort_key)
-
+            skip_dirs = {
+                ".git", "target", ".cargo", "node_modules", "vendor",
+                "dist", "build", ".next", ".yarn", "test262", "babel", "typescript",
+            } | ({"tests", "benches"} if exclude_tests else set())
+            skip_dirs_lower = {d.lower() for d in skip_dirs}
             if not query:
+                if target.is_file():
+                    files = [target]
+                else:
+                    files = []
+                    for directory, dirs, names in os.walk(target, followlinks=False):
+                        dirs[:] = sorted(
+                            d for d in dirs
+                            if d.lower() not in skip_dirs_lower and not (Path(directory) / d).is_symlink()
+                        )
+                        files.extend(Path(directory) / name for name in sorted(names) if fnmatch.fnmatch(name, file_glob))
+                matching_names = [f.relative_to(root).as_posix() for f in sorted(files, key=lambda p: p.as_posix())]
                 if file_glob:
-                    matching_names = [f.relative_to(root).as_posix() for f in files]
                     if not matching_names:
                         return f"(no files matching '{file_glob}')"
                     out = "\n".join(matching_names[:max_results])
@@ -159,6 +152,59 @@ def make_rust_tools(root, resolve_path, env=None):
             else:
                 pattern = re.compile(query if regex else re.escape(query))
 
+            files = None
+            rg_bin = None
+            if not multiline:
+                rg_bin = shutil.which("rg")
+                if not rg_bin:
+                    sib_rg = Path(sys.executable).parent / ("rg.exe" if os.name == "nt" else "rg")
+                    if sib_rg.is_file():
+                        rg_bin = str(sib_rg)
+            if rg_bin:
+                rg_cmd = [rg_bin, "--files-with-matches", "--no-messages", "--no-ignore", "--max-filesize", "1M"]
+                for sd in sorted(skip_dirs | {"Typescript"}):
+                    rg_cmd.extend(["--glob", f"!{sd}", "--glob", f"!**/{sd}/**"])
+                if not regex:
+                    rg_cmd.append("--fixed-strings")
+                if file_glob and file_glob != "*":
+                    rg_cmd.extend(["--glob", file_glob])
+                rg_cmd.extend([query, str(target)])
+                try:
+                    rg_res = subprocess.run(
+                        rg_cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+                    )
+                    if rg_res.returncode in (0, 1):
+                        files = [Path(line.strip()) for line in rg_res.stdout.splitlines() if line.strip()]
+                except (OSError, subprocess.TimeoutExpired):
+                    files = None
+
+            if files is None:
+                if target.is_file():
+                    files = [target]
+                else:
+                    files = []
+                    for directory, dirs, names in os.walk(target, followlinks=False):
+                        dirs[:] = sorted(
+                            d for d in dirs
+                            if d.lower() not in skip_dirs_lower and not (Path(directory) / d).is_symlink()
+                        )
+                        files.extend(Path(directory) / name for name in sorted(names) if fnmatch.fnmatch(name, file_glob))
+
+            def _sort_key(p: Path):
+                try:
+                    rel = p.relative_to(root).as_posix()
+                except ValueError:
+                    rel = p.as_posix()
+                if rel.startswith("src/") or "/src/" in rel:
+                    return (0, rel)
+                if "/" not in rel:
+                    return (1, rel)
+                if rel.startswith("examples/") or "/examples/" in rel:
+                    return (2, rel)
+                return (3, rel)
+
+            files.sort(key=_sort_key)
+
             matches = []
             file_match_counts = {}
             total_matches = 0
@@ -169,6 +215,8 @@ def make_rust_tools(root, resolve_path, env=None):
                 if not resolved.is_relative_to(root) or not resolved.is_file():
                     continue
                 try:
+                    if resolved.stat().st_size > 1_048_576:
+                        continue
                     if multiline:
                         text = resolved.read_text(encoding="utf-8")
                         file_lines = text.splitlines()
@@ -184,7 +232,7 @@ def make_rust_tools(root, resolve_path, env=None):
                 if not matched_numbers:
                     continue
 
-                rel_posix = file.relative_to(root).as_posix()
+                rel_posix = resolved.relative_to(root).as_posix()
                 file_match_counts[rel_posix] = len(matched_numbers)
                 total_matches += len(matched_numbers)
 
@@ -198,6 +246,8 @@ def make_rust_tools(root, resolve_path, env=None):
                             matches.append(f"{rel_posix}:{ln}: {line_content}")
                     else:
                         matches.append(_format_context_matches(rel_posix, file_lines, matched_numbers, context_lines))
+                elif overflow and not summarize and len(file_match_counts) >= 60:
+                    break
 
             if summarize or overflow:
                 return _format_file_match_summary(

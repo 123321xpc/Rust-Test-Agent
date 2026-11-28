@@ -17,7 +17,7 @@ class TestSetTests(unittest.TestCase):
         ids = {task['instance_id'] for task in tasks}
         images = {task['image'] for task in tasks}
         self.assertEqual((len(tasks), len(ids), len(images)), (50, 50, 50))
-        self.assertEqual(Counter(task['size'] for task in tasks), {'small': 25, 'medium': 20, 'large': 5})
+        self.assertEqual(Counter(task['size'] for task in tasks), {'small': 24, 'medium': 20, 'large': 6})
         self.assertFalse(ids & set(manifest['validation_instance_ids']))
         self.assertTrue(all(selector.toolchain_version(task) >= selector.MIN_TOOLCHAIN_VERSION
                             for task in tasks))

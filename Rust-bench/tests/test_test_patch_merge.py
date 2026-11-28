@@ -57,3 +57,28 @@ def test_overlapping_changes_fail_without_dropping_either_side(tmp_path):
     merged = source.read_text(encoding="utf-8")
     assert "model patch line\n" in merged
     assert "test patch line\n" in merged
+
+
+def test_three_way_merge_skips_untracked_cargo_and_target_dirs(tmp_path):
+    repo, source, original = setup_repo(tmp_path)
+    (repo / ".cargo" / "lts").mkdir(parents=True)
+    (repo / ".cargo" / "lts" / "crate.crate").write_text("heavy", encoding="utf-8")
+    (repo / "target" / "debug").mkdir(parents=True)
+    (repo / "target" / "debug" / "bin").write_text("heavy", encoding="utf-8")
+    (repo / "src" / "target").mkdir(parents=True)
+    (repo / "src" / "target" / "mod.rs").write_text("pub fn nested() {}\n", encoding="utf-8")
+
+    theirs = original.copy()
+    theirs[8] = "test patch line\n"
+    source.write_text("".join(theirs), encoding="utf-8")
+    test_patch = git(repo, "diff", "--", "lib.rs")
+    ours = original.copy()
+    ours[6] = "model patch line\n"
+    source.write_text("".join(ours), encoding="utf-8")
+
+    result = subprocess.run(["bash", "-c", make_test_patch_apply_command(test_patch)],
+                            cwd=repo, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    staged = git(repo, "diff", "--cached", "--name-only").splitlines()
+    assert not any(p.startswith(".cargo/") or p.startswith("target/") for p in staged)
+    assert "src/target/mod.rs" in staged

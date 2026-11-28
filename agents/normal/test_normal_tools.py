@@ -455,3 +455,34 @@ def test_init_symlinks_cargo_directory_without_recursive_copy(tmp_path):
         assert state.changed_paths() == []
     finally:
         state.close()
+
+
+def test_non_git_workspace_preserves_nested_src_target_while_ignoring_root_target(tmp_path):
+    repo = tmp_path / "cc_like_repo"
+    (repo / "src" / "target").mkdir(parents=True)
+    (repo / "src" / "target" / "mod.rs").write_text("pub fn nested_needle() -> i32 { 1 }\n", encoding="utf-8")
+    (repo / "target" / "debug").mkdir(parents=True)
+    (repo / "target" / "debug" / "out").write_text("nested_needle build artifact\n", encoding="utf-8")
+
+    spec = importlib.util.spec_from_file_location("tools_nested_target", Path(__file__).with_name("tools.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+
+    tools_list, state = m.make_tools(repo)
+    tools = {t.name: t for t in tools_list}
+    try:
+        assert not (state.root / "target").exists()
+        assert (state.root / "src" / "target" / "mod.rs").is_file()
+        search_out = tools["search_code"].invoke({"query": "nested_needle"})
+        assert "src/target/mod.rs:1:" in search_out
+        assert "target/debug" not in search_out
+        edit_out = tools["edit_file"].invoke({
+            "path": "src/target/mod.rs",
+            "old_text": "-> i32 { 1 }",
+            "new_text": "-> i32 { 2 }",
+        })
+        assert "Updated src/target/mod.rs" in edit_out
+        patch = tools["generate_patch"].invoke({"paths": ["src/target/mod.rs"]})
+        assert "src/target/mod.rs" in patch and "+pub fn nested_needle() -> i32 { 2 }" in patch
+    finally:
+        state.close()

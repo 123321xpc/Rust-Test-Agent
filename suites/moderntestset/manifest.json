@@ -36,7 +36,7 @@
       "base_commit": "60671ec3a4c59421583d5d1ec8cfe30d45b27cd7",
       "image": "rustbench/biomejs__biome:pr-2404-rust-1.77.2-60671ec3a4c5-33e5a570ec",
       "rust_toolchain": "1.77.2",
-      "patch_changed_lines": 317,
+      "patch_changed_lines": 432,
       "size": "large"
     },
     {
@@ -45,10 +45,10 @@
       "base_commit": "c609fbcd2dfef918add06f4c19818f01ef0c50b7",
       "image": "rustbench/boa-dev__boa:pr-4047-rust-1.83.0-c609fbcd2dfe-9baa20ff5c",
       "rust_toolchain": "1.83.0",
-      "patch_changed_lines": 136,
+      "patch_changed_lines": 142,
       "size": "medium"
     }
   ],
-  "dataset_sha256": "d547f76bdbffaa61e77f5b560a157bc5c1800b86cf1d9fd9e2a99ae91fb5ccfc",
-  "testset_manifest_sha256": "c5404941cacee4b8e0e7a405ab832dab84ed484745e0291d067417e5d0ba20f8"
+  "dataset_sha256": "7081c7ecb04aaeecd60542a0b386cf0fe6676097fa871925221021cd6fb2b2ea",
+  "testset_manifest_sha256": "f36f93be43c140e21642cb83465134bfda21dc60a3053c72d2cddd82c7d9c6a0"
 }

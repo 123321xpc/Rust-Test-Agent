@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Freeze the balanced 98-task experiment set."""
+"""Freeze the balanced 96-task experiment set."""
 import hashlib
 import json
 import re
@@ -10,24 +10,43 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2]
 
-EXPERIMENT_TASK_COUNT = 98
-SMALL_TASK_COUNT = 40
-MEDIUM_TASK_COUNT = 53
-LARGE_TASK_COUNT = 5
+EXPERIMENT_TASK_COUNT = 87
+SMALL_TASK_COUNT = 37
+MEDIUM_TASK_COUNT = 43
+LARGE_TASK_COUNT = 7
 EXPECTED_SOURCE_IMAGE_COUNT = 107
+
+EXCLUDED_SMALL_IDS = {
+    'rust-fuzz__cargo-fuzz-264',
+}
+
+EXCLUDED_MEDIUM_IDS = {
+    'ast-grep__ast-grep-1560',
+    'ast-grep__ast-grep-1707',
+    'axodotdev__cargo-dist-275',
+    'axodotdev__cargo-dist-555',
+    'cargo-generate__cargo-generate-785',
+    'imsnif__bandwhich-118',
+    'rust-fuzz__cargo-fuzz-231',
+    'rust-fuzz__cargo-fuzz-388',
+    'rust-lang__cc-rs-1181',
+}
 
 SELECTED_LARGE_IDS = (
     'async-graphql__async-graphql-10',
     'bevyengine__bevy-15546',
     'biomejs__biome-2404',
     'biomejs__biome-384',
-    'cargo-generate__cargo-generate-372',
+    'chronotope__chrono-378',
+    'chronotope__chrono-445',
+    'rust-lang__cc-rs-1279',
 )
 
 SELECTION = (
-    '98 tasks: 40 small patches (<=15 lines), 53 medium patches (16-150 lines), '
-    'and 5 large patches (>150 lines); encompasses all 50 testset tasks, excludes '
-    'validation small tasks and 3 removed tasks, and selects 5 diverse cached large tasks'
+    '87 tasks: 37 small patches (<=15 lines), 43 medium patches (16-150 lines), '
+    'and 7 large patches (>150 lines); encompasses all 50 testset tasks, excludes '
+    'validation small tasks and broken/PR-drifted tasks (1 small + 9 medium), and '
+    'selects 7 cached large tasks'
 )
 
 
@@ -57,17 +76,20 @@ def select_tasks(tasks, val_ids, ts_ids):
     med_tasks = [t for t in tasks if t['size'] == 'medium']
     large_tasks = [t for t in tasks if t['size'] == 'large']
 
-    # 40 small: all non-validation small tasks
-    sel_small = [t for t in small_tasks if t['instance_id'] not in val_ids]
+    # 37 small: all non-validation small tasks excluding broken small tasks
+    sel_small = [
+        t for t in small_tasks
+        if t['instance_id'] not in val_ids and t['instance_id'] not in EXCLUDED_SMALL_IDS
+    ]
     if len(sel_small) != SMALL_TASK_COUNT:
         raise ValueError(f'Expected {SMALL_TASK_COUNT} small tasks, got {len(sel_small)}')
 
-    # 55 medium: all available medium tasks
-    sel_med = list(med_tasks)
+    # 43 medium: all valid medium tasks (excluding replaced PR-drifted/untestable tasks)
+    sel_med = [t for t in med_tasks if t['instance_id'] not in EXCLUDED_MEDIUM_IDS]
     if len(sel_med) != MEDIUM_TASK_COUNT:
         raise ValueError(f'Expected {MEDIUM_TASK_COUNT} medium tasks, got {len(sel_med)}')
 
-    # 5 large: 5 distinct repositories
+    # 7 large: selected cached large tasks
     sel_large = [t for t in large_tasks if t['instance_id'] in SELECTED_LARGE_IDS]
     if len(sel_large) != LARGE_TASK_COUNT:
         raise ValueError(f'Expected {LARGE_TASK_COUNT} large tasks, got {len(sel_large)}')

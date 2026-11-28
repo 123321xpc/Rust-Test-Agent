@@ -18,8 +18,8 @@ class HardTestSetTests(unittest.TestCase):
         repos = {task['repo'] for task in tasks}
         images = {task['image'] for task in tasks}
 
-        self.assertEqual((len(tasks), len(ids), len(repos), len(images)), (9, 9, 9, 9))
-        self.assertEqual(Counter(task['size'] for task in tasks), {'medium': 6, 'large': 3})
+        self.assertEqual((len(tasks), len(ids), len(repos), len(images)), (8, 8, 8, 8))
+        self.assertEqual(Counter(task['size'] for task in tasks), {'medium': 6, 'large': 2})
         self.assertTrue(all(selector.toolchain_version(task) >= selector.MIN_TOOLCHAIN_VERSION for task in tasks))
         self.assertTrue(all(selector.patch_size(task['patch_changed_lines']) == task['size'] for task in tasks))
 

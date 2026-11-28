@@ -21,6 +21,7 @@ from ghapi.all import GhApi
 from git import InvalidGitRepositoryError, Repo
 
 import docker
+import docker.errors
 from docker.models.containers import Container
 from sweagent.utils.config import keys_config
 from sweagent.utils.log import get_logger
@@ -94,6 +95,17 @@ def _cargo_cache_config(image_name: str = "") -> tuple[dict[str, str], dict[str,
     env_vars = {"CARGO_TARGET_DIR": container_target_path}
     volumes = {str(host_target_dir): {"bind": container_target_path, "mode": "rw"}}
     cli_mount_args = ["-v", f"{host_target_dir}:{container_target_path}:rw"]
+    shared_cache_root = os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT", "").strip()
+    if shared_cache_root:
+        env_vars["CARGO_NET_OFFLINE"] = "true"
+        for source, target, mode in (
+            ("registry/cache", "/root/.cargo/registry/cache", "rw"),
+            ("registry/src", "/root/.cargo/registry/src", "rw"),
+            ("git", "/root/.cargo/git", "rw"),
+        ):
+            host_path = str(Path(shared_cache_root) / source)
+            volumes[host_path] = {"bind": target, "mode": mode}
+            cli_mount_args.extend(["-v", f"{host_path}:{target}:{mode}"])
     return env_vars, volumes, cli_mount_args
 
 
@@ -398,7 +410,7 @@ def _get_persistent_container(
     combined_env = _proxy_environment()
     combined_env.update(cargo_env)
 
-    client = docker.from_env()
+    client = _docker_client()
     containers = client.containers.list(all=True, filters={"name": ctr_name})
     if ctr_name in [c.name for c in containers]:
         container_obj = client.containers.get(ctr_name)
@@ -499,6 +511,11 @@ def get_container(ctr_name: str, image_name: str, persistent: bool = False) -> t
         return _get_non_persistent_container(ctr_name, image_name)
 
 
+def _docker_client(timeout: int = 600) -> docker.DockerClient:
+    """Create a Docker client with an extended socket timeout for busy hosts."""
+    return docker.from_env(timeout=timeout)
+
+
 def image_exists(image_name: str) -> bool:
     """
     Check that the image exists and give some better error messages.
@@ -509,7 +526,7 @@ def image_exists(image_name: str) -> bool:
         bool: True if image exists
     """
     try:
-        client = docker.from_env()
+        client = _docker_client()
     except docker.errors.DockerException as e:
         docker_not_running = any(
             (
@@ -528,12 +545,11 @@ def image_exists(image_name: str) -> bool:
             )
             raise RuntimeError(msg) from e
         raise
-    filterred_images = client.images.list(filters={"reference": image_name})
-    if len(filterred_images) == 0:
+    try:
+        image = client.images.get(image_name)
+    except docker.errors.ImageNotFound:
         return False
-    elif len(filterred_images) > 1:
-        RuntimeError(f"Multiple images found for {image_name}, that's weird.")
-    attrs = filterred_images[0].attrs
+    attrs = image.attrs
     if attrs is not None:
         logger.info(
             f"Found image {image_name} with tags: {attrs['RepoTags']}, created: {attrs['Created']} "
@@ -543,7 +559,7 @@ def image_exists(image_name: str) -> bool:
 
 def remove_image(image_name: str) -> None:
     """Remove an image from the local docker registry"""
-    client = docker.from_env()
+    client = _docker_client()
     filterred_images = client.images.list(filters={"reference": image_name})
     if len(filterred_images) == 0:
         logger.warning(f"Image {image_name} not found, skipping removal.")

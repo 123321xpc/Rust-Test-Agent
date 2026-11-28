@@ -17,6 +17,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import traceback
 import uuid
 from typing import Any
@@ -427,6 +428,11 @@ class Main:
                 logger.info("Container closed")
                 raise
             except Exception as e:
+                if getattr(e, "is_api_server_error", False):
+                    logger.critical(f"❌ Exiting due to persistent API server error: {e}")
+                    if self.env.container is not None:
+                        self.env.close()
+                    sys.exit(75)
                 traceback.print_exc()
                 if self.args.raise_exceptions:
                     self.env.close()

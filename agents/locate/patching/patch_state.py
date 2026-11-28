@@ -33,6 +33,56 @@ _syntax = _load_locate_module("patching/syntax_hygiene.py")
 _COMPILER_SUMMARY_MSG_RE = _syntax._COMPILER_SUMMARY_MSG_RE
 _UNTOUCHED_TEST_ADAPT_CODES = _syntax._UNTOUCHED_TEST_ADAPT_CODES
 _UNTOUCHED_TRAIT_IMPL_MSG = _syntax._UNTOUCHED_TRAIT_IMPL_MSG
+
+_FAST_SYMLINK_FIXTURE_DIRS = frozenset({
+    "test262", "babel", "typescript", "node_modules", "vendor",
+    "dist", "build", ".next", ".yarn",
+})
+
+
+def _copy_checkout_tree(src_root: Path, dst_root: Path) -> None:
+    """Copy a non-git checkout while symlinking bulky non-Cargo fixture/vendor subtrees."""
+    dst_root.mkdir(parents=True, exist_ok=True)
+    for cur_dir, dirs, files in os.walk(src_root, followlinks=False):
+        cur_p = Path(cur_dir)
+        rel = cur_p.relative_to(src_root)
+        out_dir = dst_root / rel
+        out_dir.mkdir(parents=True, exist_ok=True)
+        is_top = rel == Path(".")
+        kept_dirs: list[str] = []
+        for d in dirs:
+            sp = cur_p / d
+            tp = out_dir / d
+            if d == ".git" or (is_top and d in ("target", ".cargo")):
+                continue
+            if sp.is_symlink():
+                try:
+                    os.symlink(os.readlink(sp), tp)
+                    continue
+                except (OSError, NotImplementedError):
+                    pass
+            if (
+                d.lower() in _FAST_SYMLINK_FIXTURE_DIRS
+                and not (sp / "Cargo.toml").is_file()
+                and not (sp / "src").is_dir()
+            ):
+                try:
+                    os.symlink(sp, tp)
+                    continue
+                except (OSError, NotImplementedError):
+                    pass
+            kept_dirs.append(d)
+        dirs[:] = kept_dirs
+        for f in files:
+            sp = cur_p / f
+            tp = out_dir / f
+            if sp.is_symlink():
+                try:
+                    os.symlink(os.readlink(sp), tp)
+                    continue
+                except (OSError, NotImplementedError):
+                    pass
+            shutil.copy2(sp, tp, follow_symlinks=False)
 _append_cargo_feature_flags = _syntax._append_cargo_feature_flags
 _changed_line_numbers = _syntax._changed_line_numbers
 _compile_errors_only_in_untouched_inline_tests = _syntax._compile_errors_only_in_untouched_inline_tests
@@ -110,8 +160,7 @@ class PatchState:
 
         if not self._is_git:
             try:
-                shutil.copytree(repo, self.root, symlinks=True,
-                                ignore=shutil.ignore_patterns(".git", "target", ".cargo"))
+                _copy_checkout_tree(self._repo, self.root)
                 cargo_dir = self._repo / ".cargo"
                 if cargo_dir.is_dir():
                     dest_cargo = self.root / ".cargo"
@@ -177,6 +226,9 @@ class PatchState:
         self._locked_regressions: dict[tuple[str, str], dict[str, Any]] = {}
         self._red_lock_violations: list[dict[str, Any]] = []
         self._slow_smoke_targets: set[str] = set()
+        self._baseline_compile_cache: dict[tuple[str, ...], dict[str, Any]] = {}
+        self._last_failed_smoke_targets: list[str] = []
+        self._fallback_blocked_regression: bool = False
         self._unlocked_regressions: dict[tuple[str, str], dict[str, Any]] = {}
         self._compile_failed_regressions: set[tuple[str, str]] = set()
         self._runtime_failed_regressions: dict[tuple[str, str], dict[str, Any]] = {}
@@ -888,7 +940,7 @@ class PatchState:
             return {k: sorted(v) for k, v in self._lifetime_error_files.items() if v}
 
     def is_untouched_test_only_diagnostics(self, diagnostics: list[dict]) -> bool:
-        """Return True when all cargo_check error diagnostics are contract-allowed mismatches inside untouched inline #[cfg(test)]."""
+        """Return True when all cargo_check error diagnostics are API/field mismatches inside untouched tests."""
         errors = [d for d in (diagnostics or ()) if d.get("level") == "error"]
         if not errors:
             return False
@@ -1783,18 +1835,24 @@ class PatchState:
                         selected_text = " ".join(str(path).lower() for path in selected_paths)
                         had_related = bool(related)
                         if not related and any(token in selected_text for token in ("template", "build.rs", "installer", "snapshot")):
-                            related.update(targets[:3])
+                            related.update(targets[:5])
                             had_related = True
                         if not related:
-                            related.update(targets if len(targets) <= 4 else targets[:3])
+                            related.update(targets if len(targets) <= 5 else targets[:5])
                         related_non_integration = related - integration_targets
                         if not related_non_integration:
-                            related_non_integration = set(targets[:3]) - integration_targets
-                        cap = 6 if had_related else 3
+                            related_non_integration = set(targets[:5]) - integration_targets
+                        cap = 5
                         selected_targets = sorted(integration_targets) + sorted(related_non_integration)[:cap]
                         for target_name in selected_targets:
                             commands.append((common + ["--test", target_name], f"test:{target_name}"))
-                for command, target in commands:
+                prior_set = set(self._last_failed_smoke_targets or ())
+                if prior_set and commands:
+                    commands.sort(
+                        key=lambda item: 0 if f"{manifest_rel}::{item[1]}" in prior_set else 1
+                    )
+
+                def _run_one_smoke(command: list[str], target: str) -> bool:
                     if target in self._slow_smoke_targets:
                         results.append({
                             "manifest": str(manifest.relative_to(root)),
@@ -1809,7 +1867,7 @@ class PatchState:
                             ),
                             "observed_revision": self._revision,
                         })
-                        continue
+                        return False
                     try:
                         res = subprocess.run(
                             command, cwd=root, capture_output=True, text=True,
@@ -1870,11 +1928,33 @@ class PatchState:
                             result["snapshot_hunks"] = _extract_snapshot_diff_hunks(res.stdout or "", limit=1800)
                         results.append(result)
                         if result["status"] == "failed" and not untouched_inline_test_err:
-                            baseline_candidates.append((
-                                result,
-                                _narrow_smoke_baseline_command(command, result["failed_tests"]),
-                                manifest,
-                            ))
+                            narrow_cmd = _narrow_smoke_baseline_command(command, result["failed_tests"])
+                            if f"{manifest_rel}::{target}" in prior_set:
+                                was_snap = result.get("classification") == "snapshot_diff"
+                                binfo_fast = self.compare_command_against_baseline(
+                                    narrow_cmd,
+                                    result["failed_tests"],
+                                    details_text=result.get("details", ""),
+                                    timeout=timeout,
+                                )
+                                result["baseline_status"] = binfo_fast["baseline_status"]
+                                result["classification"] = (
+                                    "snapshot_diff"
+                                    if was_snap and binfo_fast["classification"] == "code"
+                                    else binfo_fast["classification"]
+                                )
+                                if binfo_fast["baseline_failed_tests"]:
+                                    result["baseline_failed_tests"] = binfo_fast["baseline_failed_tests"]
+                                if binfo_fast["new_failed_tests"]:
+                                    result["new_failed_tests"] = binfo_fast["new_failed_tests"]
+                                if binfo_fast["baseline_label"]:
+                                    result["baseline_label"] = binfo_fast["baseline_label"]
+                                for note in binfo_fast["details_notes"]:
+                                    result["details"] += f"\n{note}"
+                                if result["classification"] == "code":
+                                    return True
+                            else:
+                                baseline_candidates.append((result, narrow_cmd, manifest))
                     except subprocess.TimeoutExpired:
                         self._slow_smoke_targets.add(target)
                         results.append({
@@ -1898,6 +1978,79 @@ class PatchState:
                             "details": f"unable to execute cargo: {exc}",
                             "observed_revision": self._revision,
                         })
+                    return False
+
+                priority_cmds = [item for item in commands if f"{manifest_rel}::{item[1]}" in prior_set]
+                remaining_cmds = [item for item in commands if f"{manifest_rel}::{item[1]}" not in prior_set]
+                fast_failed = False
+                for command, target in priority_cmds:
+                    if _run_one_smoke(command, target):
+                        fast_failed = True
+                        break
+                if fast_failed:
+                    continue
+
+                def _is_batchable_cmd(cmd: list[str], tgt: str) -> bool:
+                    return (
+                        (tgt == "lib" and len(cmd) >= 1 and cmd[-1] == "--lib")
+                        or (tgt.startswith("test:") and len(cmd) >= 2 and cmd[-2] == "--test" and tgt == f"test:{cmd[-1]}")
+                    )
+
+                batchable = [
+                    (cmd, tgt) for cmd, tgt in remaining_cmds
+                    if tgt not in self._slow_smoke_targets and _is_batchable_cmd(cmd, tgt)
+                ]
+                non_batch = [(cmd, tgt) for cmd, tgt in remaining_cmds if (cmd, tgt) not in batchable]
+                batch_ok = False
+                if len(batchable) >= 2:
+                    batch_cmd = list(common) + ["--no-fail-fast"]
+                    for _bcmd, btgt in batchable:
+                        if btgt == "lib":
+                            batch_cmd.append("--lib")
+                        else:
+                            batch_cmd.extend(["--test", btgt[5:]])
+                    try:
+                        b_res = subprocess.run(
+                            batch_cmd, cwd=root, capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", timeout=timeout, env=self.rust_env,
+                        )
+                        b_summaries = re.findall(r"test result: (?:ok|FAILED)\.\s+(\d+) passed;\s+(\d+) failed", b_res.stdout)
+                        b_exec = sum(int(p) + int(f) for p, f in b_summaries)
+                        if b_res.returncode == 0 and b_exec > 0 and not _smoke_environment_failure(b_res.stdout, b_res.stderr):
+                            per_target_exec: dict[str, int] = {}
+                            cur_tgt: str | None = None
+                            for ln in (b_res.stdout or "").splitlines():
+                                if "Running unittests " in ln and "lib.rs" in ln:
+                                    cur_tgt = "lib"
+                                elif "Running " in ln:
+                                    m_run = re.search(r"Running\s+tests[/\\](?:[^/\\\s]+[/\\])*([^\s/\\.]+)\.rs\b", ln)
+                                    if m_run:
+                                        cur_tgt = f"test:{m_run.group(1)}"
+                                else:
+                                    m_tr = re.match(r"test result:\s+ok\.\s+(\d+)\s+passed;\s+\d+\s+failed", ln.strip())
+                                    if m_tr and cur_tgt is not None:
+                                        per_target_exec[cur_tgt] = per_target_exec.get(cur_tgt, 0) + int(m_tr.group(1))
+                                        cur_tgt = None
+                            for _bcmd, btgt in batchable:
+                                t_exec = per_target_exec.get(btgt, b_exec if not per_target_exec else 0)
+                                results.append({
+                                    "manifest": str(manifest.relative_to(root)),
+                                    "target": btgt,
+                                    "status": "passed" if t_exec > 0 else "no_tests",
+                                    "classification": "unknown",
+                                    "baseline_status": None,
+                                    "tests_executed": t_exec,
+                                    "failed_tests": [],
+                                    "details": "",
+                                    "observed_revision": self._revision,
+                                })
+                            batch_ok = True
+                    except (OSError, subprocess.TimeoutExpired):
+                        batch_ok = False
+                    if not batch_ok:
+                        self._restore_non_original_git_tracked(root)
+                for command, target in (non_batch if batch_ok else remaining_cmds):
+                    _run_one_smoke(command, target)
             manifest_deadlines = {}
             for result, command, manifest in baseline_candidates:
                 deadline = manifest_deadlines.setdefault(manifest, time.monotonic() + max(1, timeout))
@@ -1935,6 +2088,11 @@ class PatchState:
                 fpath.chmod(mode)
                 os.utime(fpath, None)
             self._restore_non_original_git_tracked(root)
+        self._last_failed_smoke_targets = [
+            f"{item['manifest']}::{item['target']}"
+            for item in results
+            if item.get("status") == "failed" and item.get("classification") not in ("environment", "untouched_inline_test")
+        ]
         self._existing_test_smoke_cache = (cache_key, [dict(item) for item in results])
         return results
 
@@ -2203,8 +2361,8 @@ class PatchState:
                     prod_res = self._compare_workspace_compile_with_baseline(prod_cmd, timeout=120)
                     if prod_res["status"] == "passed":
                         warnings.append(
-                            "Production targets passed under post-strip check; untouched inline #[cfg(test)]/test "
-                            "struct/signature errors were ignored so benchmark test_patch can update tests."
+                            "Production targets passed under post-strip check; untouched test "
+                            "struct/signature errors (tests/ or #[cfg(test)]) were ignored so benchmark test_patch can update tests."
                         )
                         return
                     if prod_res["status"] == "regression":
@@ -2232,6 +2390,10 @@ class PatchState:
                 except Exception:
                     ws_member_pkgs = {}
 
+            ws_batch_items: list[tuple[list[str], str, str]] = []
+            serial_checks: list[tuple[list[str], str]] = []
+            nostd_checks: list[tuple[list[str], str]] = []
+
             for manifest in sorted(valid_manifests):
                 m_resolved = manifest.resolve()
                 ws_pkg = ws_member_pkgs.get(m_resolved)
@@ -2247,32 +2409,39 @@ class PatchState:
                     cfg for (m, _name), cfg in self._passed_regression_configs.items()
                     if (root / m).resolve() == m_resolved
                 ]
+                has_custom_cfg = False
                 if matching_cfgs:
                     first_cfg = matching_cfgs[0]
                     pkg_arg = first_cfg.get("package") or ws_pkg
                     if pkg_arg:
                         cmd.append(f"--package={pkg_arg}")
                     _append_cargo_feature_flags(cmd, first_cfg)
+                    has_custom_cfg = bool(
+                        first_cfg.get("features") or first_cfg.get("all_features")
+                        or first_cfg.get("no_default_features") or first_cfg.get("target")
+                    )
                 else:
+                    pkg_arg = ws_pkg
                     if ws_pkg:
                         cmd.append(f"--package={ws_pkg}")
                     _append_cargo_feature_flags(cmd)
 
                 rel_manifest = manifest.relative_to(root).as_posix() if manifest.is_relative_to(root) else str(manifest)
-                _check_cmd(
-                    cmd,
-                    f"Post-strip verification failed for {rel_manifest} under 'cargo check'; the unpatched checkout passed:",
-                )
+                err_prefix = f"Post-strip verification failed for {rel_manifest} under 'cargo check'; the unpatched checkout passed:"
+                if use_ws_root and pkg_arg and not has_custom_cfg and has_lock:
+                    ws_batch_items.append((cmd, err_prefix, pkg_arg))
+                else:
+                    serial_checks.append((cmd, err_prefix))
                 if _manifest_declares_no_std(manifest) and "--no-default-features" not in cmd:
                     nostd_cmd = ["cargo", "check", "--no-default-features", "--message-format=json", "--manifest-path", str(manifest)]
                     if has_lock or (manifest.parent / "Cargo.lock").is_file():
                         nostd_cmd.append("--locked")
                     if matching_cfgs and matching_cfgs[0].get("package"):
                         nostd_cmd.append(f"--package={matching_cfgs[0]['package']}")
-                    _check_cmd(
+                    nostd_checks.append((
                         nostd_cmd,
                         f"Post-strip no_std verification failed for {rel_manifest} under 'cargo check --no-default-features'; the unpatched checkout passed:",
-                    )
+                    ))
             downstream_pkgs = self._find_downstream_workspace_packages(valid_manifests)
             for dep_pkg in downstream_pkgs:
                 dep_cmd = ["cargo", "check"]
@@ -2282,10 +2451,37 @@ class PatchState:
                 _append_cargo_feature_flags(dep_cmd)
                 if has_lock:
                     dep_cmd.append("--locked")
-                _check_cmd(
-                    dep_cmd,
-                    f"Post-strip downstream workspace check failed for dependent package '{dep_pkg}'. The unpatched checkout passed:",
-                )
+                dep_prefix = f"Post-strip downstream workspace check failed for dependent package '{dep_pkg}'. The unpatched checkout passed:"
+                if has_lock:
+                    ws_batch_items.append((dep_cmd, dep_prefix, dep_pkg))
+                else:
+                    serial_checks.append((dep_cmd, dep_prefix))
+
+            batch_passed = False
+            if len(ws_batch_items) >= 2:
+                first_cmd = ws_batch_items[0][0]
+                batch_cmd = [c for c in first_cmd if not c.startswith("--package=")]
+                seen_pkgs: set[str] = set()
+                for _scmd, _spfx, pkg in ws_batch_items:
+                    if pkg not in seen_pkgs:
+                        seen_pkgs.add(pkg)
+                        batch_cmd.append(f"--package={pkg}")
+                try:
+                    batch_res = subprocess.run(
+                        batch_cmd, cwd=root, capture_output=True, text=True,
+                        encoding="utf-8", errors="replace", timeout=120, env=self.rust_env,
+                    )
+                    batch_passed = batch_res.returncode == 0
+                except (OSError, subprocess.TimeoutExpired):
+                    batch_passed = False
+
+            if not batch_passed:
+                for scmd, spfx, _pkg in ws_batch_items:
+                    _check_cmd(scmd, spfx)
+            for scmd, spfx in serial_checks:
+                _check_cmd(scmd, spfx)
+            for ncmd, npfx in nostd_checks:
+                _check_cmd(ncmd, npfx)
         finally:
             for reg_rel, data in backup.items():
                 if reg_rel in self.in_module_regressions:
@@ -2327,6 +2523,21 @@ class PatchState:
         if _smoke_environment_failure(result.stdout, result.stderr):
             return {"status": "inconclusive", "details": f"Workspace compile check encountered an environment failure: {failure}", "diagnostics": diagnostics}
 
+        lock_modified = any(p.name == "Cargo.lock" for p in self.originals)
+        cmd_key = tuple(command)
+        if not lock_modified and cmd_key in self._baseline_compile_cache:
+            cached = self._baseline_compile_cache[cmd_key]
+            if cached["returncode"] == 0:
+                return {"status": "regression", "details": failure, "diagnostics": diagnostics}
+            if cached["manifest_missing"]:
+                return {"status": "regression", "details": failure, "diagnostics": diagnostics}
+            return {
+                "status": "inconclusive",
+                "details": f"Workspace baseline also failed: {cached['baseline_failure']}; candidate: {failure}",
+                "diagnostics": diagnostics,
+                **({"e0554_baseline": True} if cached["e0554_hit"] else {}),
+            }
+
         current_files = {}
         try:
             for rel, original in self.originals.items():
@@ -2352,18 +2563,30 @@ class PatchState:
             except (OSError, subprocess.TimeoutExpired) as exc:
                 return {"status": "inconclusive", "details": f"Workspace baseline compile could not complete: {exc}; candidate: {failure}", "diagnostics": diagnostics}
             if baseline.returncode == 0:
+                if not lock_modified:
+                    self._baseline_compile_cache[cmd_key] = {
+                        "returncode": 0, "baseline_failure": "", "e0554_hit": False, "manifest_missing": False,
+                    }
                 return {"status": "regression", "details": failure, "diagnostics": diagnostics}
             base_diags = _extract_cargo_json_diagnostics(baseline.stdout) if use_json else []
             if base_diags:
                 baseline_failure = _format_diagnostics_summary(base_diags, baseline.stderr, limit=1000)
             else:
                 baseline_failure = (baseline.stderr.strip() or baseline.stdout.strip())[-1000:]
-            if "manifest path" in baseline_failure.lower() and "does not exist" in baseline_failure.lower():
-                return {"status": "regression", "details": failure, "diagnostics": diagnostics}
+            manifest_missing = "manifest path" in baseline_failure.lower() and "does not exist" in baseline_failure.lower()
             e0554_hit = (
                 "--all-features" in command
                 and (any(d.get("code") == "E0554" for d in base_diags) or "E0554" in baseline_failure)
             )
+            if not lock_modified:
+                self._baseline_compile_cache[cmd_key] = {
+                    "returncode": baseline.returncode,
+                    "baseline_failure": baseline_failure,
+                    "e0554_hit": e0554_hit,
+                    "manifest_missing": manifest_missing,
+                }
+            if manifest_missing:
+                return {"status": "regression", "details": failure, "diagnostics": diagnostics}
             return {
                 "status": "inconclusive",
                 "details": f"Workspace baseline also failed: {baseline_failure}; candidate: {failure}",
@@ -2440,7 +2663,10 @@ class PatchState:
             self._passed_suites.clear()
             self._executed_test_targets.clear()
             self._last_submit_error = ""
+            self._fallback_blocked_regression = False
             self.patch = ""
+            if self.ckg is not None and hasattr(self.ckg, "_rs_files_cache"):
+                self.ckg._rs_files_cache.clear()
 
     def start_test(self):
         with self._lock:

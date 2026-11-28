@@ -5,7 +5,7 @@
 - **2 个中补丁（16–150 行）**：`boa-dev__boa-4047`（`boa-dev/boa`，Rust `1.83.0`，136 行）、`async-graphql__async-graphql-1524`（`async-graphql/async-graphql`，Rust `1.78.0`，139 行）
 - **2 个大补丁（> 150 行）**：`bevyengine__bevy-15546`（`bevyengine/bevy`，Rust `1.81.0`，299 行）、`biomejs__biome-2404`（`biomejs/biome`，Rust `1.77.2`，317 行）
 
-评测阶段通过 `RUSTBENCH_CARGO_CACHE_ROOT=~/xpc/cargo-cache` 挂载共享 Cargo 缓存，使用 `--frozen` 离线编译评测。
+评测阶段通过 `RUSTBENCH_CARGO_CACHE_ROOT=~/xpc/cargo-cache` 挂载共享 Cargo 缓存，使用 `--offline` 离线编译评测。
 
 ```bash
 # 登录 Jifang（工作目录 ~/xpc）。以下两条命令不调用模型。

@@ -774,10 +774,11 @@ class SWEEnv(gym.Env):
             observation += "\nEXECUTION FAILED OR COMMAND MALFORMED"
             self.logger.exception("Unknown exception")
 
-        # Only the submit action may end the episode with a patch. Other commands
-        # can print the submission markers, for example when reading defaults.sh.
+        # Only an explicit submit action (standalone or trailing in a chain) may end
+        # the episode with a patch. Other commands can print markers (e.g. defaults.sh).
         # Collect the patch before truncating ordinary command output.
-        submission = self.get_submission(observation) if action.strip() == "submit" else None
+        is_submit_action = bool(re.search(r"(?:^|&&|\|\||;)\s*submit\s*$", action.strip()))
+        submission = self.get_submission(observation) if is_submit_action else None
         if submission is not None:
             self.logger.info(f"Found submission: {submission}")
             info["exit_status"] = "submitted"
@@ -807,14 +808,14 @@ class SWEEnv(gym.Env):
         Handle environment shutdown
         """
         self.logger.info("Beginning environment shutdown...")
-        try:
-            self.communicate(input="exit")
-        except KeyboardInterrupt:
-            raise
-        except:
-            self.logger.warning("Errors when exiting container", exc_info=True)
-        assert self.container is not None  # mypy
-        self.container.terminate()
+        if self.container is not None:
+            try:
+                self.communicate(input="exit")
+            except KeyboardInterrupt:
+                raise
+            except:
+                self.logger.warning("Errors when exiting container", exc_info=True)
+            self.container.terminate()
         if self.container_obj is None:
             pass
         elif self.persistent:
@@ -1018,6 +1019,8 @@ class SWEEnv(gym.Env):
         Saves environment variables to file
         """
         output = self._communicate(f"/bin/bash -n <<'EOF'\n{input}\nEOF\n")
+        if "delimited by end-of-file" in output:
+            return output, False
         return output, self.returncode == 0
 
     def communicate(

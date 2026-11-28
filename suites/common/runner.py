@@ -241,9 +241,14 @@ def run_baseline(agent, task, row, folder, env):
     args += ['-v', f'{agent_path}:{agent_path}:ro', '-v', f'{shared_path}:{shared_path}:ro',
              '-v', f'{HARNESS}:{HARNESS}:ro', '-v', f'{folder}:/run/task:rw']
     # Discard original Git history within the disposable task container.
-    script = 'rm -rf /testbed/.git /home/"$1"/.git; rm -f /home/fix.patch /home/test.patch; cd /testbed; exec "$2" "$5" --repo /testbed --instance-id "$3" --issue-file /run/task/issue.txt --rust-toolchain "$4" --harness-root "$6" --output /run/task/prediction.jsonl --trace-dir /run/task/traces'
+    if hasattr(os, 'getuid'):
+        script = 'rm -rf /testbed/.git /home/"$1"/.git; rm -f /home/fix.patch /home/test.patch; cd /testbed; "$2" "$5" --repo /testbed --instance-id "$3" --issue-file /run/task/issue.txt --rust-toolchain "$4" --harness-root "$6" --output /run/task/prediction.jsonl --trace-dir /run/task/traces; rc=$?; chown -R "$7:$8" /run/task 2>/dev/null || true; exit "$rc"'
+        uid_args = [str(os.getuid()), str(os.getgid())]
+    else:
+        script = 'rm -rf /testbed/.git /home/"$1"/.git; rm -f /home/fix.patch /home/test.patch; cd /testbed; exec "$2" "$5" --repo /testbed --instance-id "$3" --issue-file /run/task/issue.txt --rust-toolchain "$4" --harness-root "$6" --output /run/task/prediction.jsonl --trace-dir /run/task/traces'
+        uid_args = []
     args += ['--entrypoint', '/bin/bash', task['image'], '-c', script, 'runner',
-             task['repo'].split('/')[1], str(PYTHON), task['instance_id'], task['rust_toolchain'], str(agent_path / 'agent.py'), str(HARNESS)]
+             task['repo'].split('/')[1], str(PYTHON), task['instance_id'], task['rust_toolchain'], str(agent_path / 'agent.py'), str(HARNESS), *uid_args]
     rc, seconds = run_logged(args, folder / 'agent.log', ROOT, env)
     pred = folder / 'prediction.jsonl'
     records = read_jsonl(pred) if pred.exists() else []
@@ -528,7 +533,15 @@ def main(suite_dir=None, set_name=None):
                 continue
             task_dir = folder / iid
             if task_dir.exists():
-                shutil.rmtree(task_dir)
+                try:
+                    shutil.rmtree(task_dir)
+                except PermissionError:
+                    subprocess.run(
+                        ['docker', '-H', 'unix:///var/run/docker.sock', 'run', '--rm',
+                         '-v', f'{folder}:/clean_parent:rw', '--entrypoint', '/bin/rm',
+                         task['image'], '-rf', f'/clean_parent/{iid}'],
+                        env=env, check=True,
+                    )
             task_dir.mkdir()
             rerun_ids.add(iid)
             print(f'[{agent} {index + 1}/{len(tasks)}] {iid}', flush=True)

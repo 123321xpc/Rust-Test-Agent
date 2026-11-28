@@ -1201,8 +1201,15 @@ def _wrap_tools_for_role(
                     streak = activity.get("read_only_streak", 0)
                     ro_turns = activity.get("read_only_turns", 0)
                     no_plan = not (blackboard or {}).get("repair_plan")
-                    warn_turns = 12 if no_plan else 8
-                    if __tname in _READ_ONLY_BROWSE_TOOLS and (ro_turns >= warn_turns or streak >= 24):
+                    direct_initial = bool(
+                        (blackboard or {}).get("_direct_fixer_entry")
+                        and no_plan
+                        and not (blackboard or {}).get("escalations")
+                        and not (blackboard or {}).get("qa_history")
+                    )
+                    warn_turns = 10 if direct_initial else (7 if no_plan else 6)
+                    warn_streak = 24 if direct_initial else 18
+                    if __tname in _READ_ONLY_BROWSE_TOOLS and (ro_turns >= warn_turns or streak >= warn_streak):
                         out += (
                             f"\n[Pacing warning: {ro_turns} consecutive read-only turn(s) ({streak} browse calls) without edits or Cargo checks. "
                             "Apply a concrete edit, run cargo_check/cargo_test, or submit now.]"
@@ -1211,8 +1218,16 @@ def _wrap_tools_for_role(
             if auto_escalate_on_stuck and role == "fixer":
                 streak = activity.get("read_only_streak", 0)
                 ro_turns = activity.get("read_only_turns", 0)
-                ro_limit = 16 if not (blackboard or {}).get("repair_plan") else 12
-                if (ro_turns >= ro_limit or streak >= 32) and int((blackboard or {}).get("replan_count") or 0) < 1:
+                no_plan = not (blackboard or {}).get("repair_plan")
+                direct_initial = bool(
+                    (blackboard or {}).get("_direct_fixer_entry")
+                    and no_plan
+                    and not (blackboard or {}).get("escalations")
+                    and not (blackboard or {}).get("qa_history")
+                )
+                ro_limit = 15 if direct_initial else (10 if no_plan else 8)
+                streak_limit = 30 if direct_initial else 24
+                if (ro_turns >= ro_limit or streak >= streak_limit) and int((blackboard or {}).get("replan_count") or 0) < 1:
                     raise _AutoEscalate(
                         f"Fixer read-only exploration stalled ({ro_turns} consecutive read-only turns, {streak} browse calls without edits or Cargo checks); synthesize a concrete minimal edit step",
                         {"read_only_turns": ro_turns, "read_only_streak": streak},

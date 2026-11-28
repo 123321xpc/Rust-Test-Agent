@@ -4,13 +4,14 @@ import json
 import logging
 import os
 import threading
+import time
 
 import httpx
 from collections import defaultdict
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-from openai import BadRequestError, OpenAI
+from openai import APIStatusError, BadRequestError, OpenAI
 from simple_parsing.helpers.serialization.serializable import FrozenSerializable, Serializable
 from tenacity import (
     retry,
@@ -77,6 +78,16 @@ class ContextWindowExceededError(Exception):
 
 class CostLimitExceededError(Exception):
     pass
+
+
+class APIServerError(RuntimeError):
+    """Raised when the model API returns HTTP 5xx after retries are exhausted."""
+
+    is_api_server_error = True
+
+    def __init__(self, status_code: int, message: str = ""):
+        self.status_code = status_code
+        super().__init__(message or f"Model API returned HTTP {status_code}")
 
 
 class APIRequestBudget:
@@ -147,6 +158,8 @@ class APIRequestBudget:
 
 
 class BudgetHTTPClient(httpx.Client):
+    SERVER_ERROR_RETRY_INTERVAL = 5.0
+
     def __init__(self, model):
         # Avoid implicit redirect requests outside the task budget.
         super().__init__(follow_redirects=False)
@@ -155,14 +168,28 @@ class BudgetHTTPClient(httpx.Client):
     def send(self, request, **kwargs):
         self.model.api_budget.consume()
         kwargs["follow_redirects"] = False
-        try:
-            response = super().send(request, **kwargs)
-        except Exception:
-            self.model.api_budget.record_failure()
-            raise
-        if response.status_code >= 300:
-            self.model.api_budget.record_failure()
-        return response
+        request.read()
+        attempt = 0
+        while True:
+            try:
+                response = super().send(request, **kwargs)
+            except Exception:
+                self.model.api_budget.record_failure()
+                raise
+            if 500 <= response.status_code < 600:
+                self.model.api_budget.record_failure()
+                attempt += 1
+                logger.warning(
+                    "[API 5xx] HTTP %s; retrying in %gs (attempt %d)...",
+                    response.status_code,
+                    self.SERVER_ERROR_RETRY_INTERVAL,
+                    attempt,
+                )
+                time.sleep(self.SERVER_ERROR_RETRY_INTERVAL)
+                continue
+            if response.status_code >= 300:
+                self.model.api_budget.record_failure()
+            return response
 
 
 class BaseModel:
@@ -354,10 +381,7 @@ class OpenAIModel(BaseModel):
         stop=stop_after_attempt(3),
         retry=retry_if_not_exception_type((CostLimitExceededError, RuntimeError)),
     )
-    def query(self, history: list[dict[str, str]]) -> str:
-        """
-        Query the OpenAI API with the given `history` and return the response.
-        """
+    def _query_with_retry(self, history: list[dict[str, str]]) -> str:
         try:
             # SDK retries are disabled; tenacity retries are counted by the HTTP client.
             self.api_budget.check()
@@ -377,6 +401,17 @@ class OpenAIModel(BaseModel):
         output_tokens = (usage.completion_tokens or 0) if usage is not None else 0
         self.update_stats(input_tokens, output_tokens)
         return response.choices[0].message.content
+
+    def query(self, history: list[dict[str, str]]) -> str:
+        """
+        Query the OpenAI API with the given `history` and return the response.
+        """
+        try:
+            return self._query_with_retry(history)
+        except APIStatusError as exc:
+            if getattr(exc, "status_code", 0) >= 500:
+                raise APIServerError(exc.status_code, str(exc)) from exc
+            raise
 
 
 class HumanModel(BaseModel):
