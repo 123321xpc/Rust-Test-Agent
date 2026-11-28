@@ -150,7 +150,14 @@ class CandidatePolicy:
         observations = [e for e in self.data["evidence"] if e["runtime"] and e["exit_code"] != 0
                         and not e["superseded_by"] and e["candidate_id"] == self.data["active_candidate"]
                         and e["episode"] == self.data["episode"]]
-        if (failure["test_repeats"] >= 2 and len({e["revision"] for e in observations}) >= 2
+        loc_chains = ((self.board.get("localization") or {}).get("candidate_chains") or ())
+        has_mechanism_ambiguity = (
+            len(loc_chains) >= 2
+            or int(self.data.get("scope_expansions") or 0) >= 1
+            or self.current_comparison() is not None
+        )
+        if (has_mechanism_ambiguity and failure["test_repeats"] >= 2
+                and len({e["revision"] for e in observations}) >= 2
                 and observations[-1]["revision"] == self.state._revision):
             self.trigger("verification_counterevidence", "Behavioral failure persisted across edited revisions; compare whether it refutes the current mechanism.",
                          [e["evidence_id"] for e in observations[-2:]])

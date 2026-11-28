@@ -619,12 +619,17 @@ def build_handoff_card(
     ])
 
 
-def _classify_failure_route(reason: str, stuck_status: dict[str, Any] | None = None) -> str:
+def _classify_failure_route(
+    reason: str,
+    stuck_status: dict[str, Any] | None = None,
+    *,
+    prefer_navigator_on_stall: bool = False,
+) -> str:
     """Classify a failed repair for targeted Navigator or Architect routing."""
     text = (reason or "") + " " + json.dumps(stuck_status or {}, ensure_ascii=False)
     low = text.lower()
     if "read-only exploration stalled" in low:
-        return "architect"
+        return "navigator" if prefer_navigator_on_stall else "architect"
     localization_signals = (
         "wrong file", "wrong module", "wrong symbol", "unrelated file", "out of scope",
         "localization", "mislocalized", "relocalize", "re-localize", "candidate chain", "no relevant source",
@@ -1194,6 +1199,18 @@ def _build_nav_wrapup_context(
     vis_nodes = list((activity.get("visible_nodes") or blackboard.get("locate_visible_nodes") or ())[:6])
     falsified = list((blackboard.get("locate_falsified_nodes") or ())[:8])
     last_ai = _extract_last_ai_text(base_msgs, max_chars=750)
+    last_tool_err = ""
+    for msg in reversed(base_msgs[-8:]):
+        m_type = str(getattr(msg, "type", "") or (msg.get("role", "") if isinstance(msg, dict) else "")).lower()
+        if m_type != "tool":
+            continue
+        t_content = getattr(msg, "content", None) if not isinstance(msg, dict) else msg.get("content")
+        if isinstance(t_content, list):
+            t_content = " ".join(str(x.get("text") or "") for x in t_content if isinstance(x, dict))
+        t_txt = str(t_content or "").strip()
+        if t_txt.startswith("Error") or "Notice:" in t_txt or "rejected" in t_txt.lower():
+            last_tool_err = t_txt[:600]
+            break
     parts = [
         f"Issue Summary:\n{issue[:950]}",
         f"Issue Anchors: symbols={issue_contract.get('requested_symbols', [])[:15]}, files={issue_contract.get('referenced_files', [])[:8]}",
@@ -1205,6 +1222,8 @@ def _build_nav_wrapup_context(
         parts.append(f"Unexplored Visible Frontier: {', '.join(vis_nodes)}")
     if falsified:
         parts.append(f"Falsified / Discarded Nodes (exclude from root_candidate): {', '.join(falsified)}")
+    if last_tool_err:
+        parts.append(f"Latest Rejected Handoff / Tool Feedback (fix this before resubmitting):\n{last_tool_err}")
     if last_ai:
         parts.append(f"Last Navigator Reasoning:\n{last_ai}")
     parts.append(wrap_msg)

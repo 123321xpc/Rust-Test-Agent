@@ -397,6 +397,40 @@ def _flush_suggester_unlocks(ctx: SimpleNamespace, sug_activity: dict[str, Any],
     return added
 
 
+def _extract_preferred_crates(ckg_obj: Any, issue_text: str, seed_files: list[str]) -> set[str]:
+    """Identify workspace crates explicitly named in the issue text or seed files."""
+    if ckg_obj is None:
+        return set()
+    if getattr(ckg_obj, "_pkg_roots", None) is None and hasattr(ckg_obj, "_refresh_package_roots"):
+        try:
+            ckg_obj._refresh_package_roots()
+        except Exception:
+            return set()
+    pkg_roots = getattr(ckg_obj, "_pkg_roots", None) or ()
+    if len(pkg_roots) <= 1:
+        return set()
+    preferred: set[str] = set()
+    text = issue_text or ""
+    for pkg_dir, crate_ident in pkg_roots:
+        if not crate_ident or crate_ident == "crate":
+            continue
+        kebab = crate_ident.replace("_", "-")
+        if len(crate_ident) >= 4 and (
+            re.search(rf"(?<![A-Za-z0-9_-])(?:{re.escape(kebab)}|{re.escape(crate_ident)})(?![A-Za-z0-9_-])", text, re.I)
+            or (len(pkg_dir.name) >= 4 and re.search(rf'''(?:^|[/\s`'"]){re.escape(pkg_dir.name)}(?:[/\s`'"]|$)''', text, re.I))
+        ):
+            preferred.add(crate_ident)
+    if seed_files and hasattr(ckg_obj, "crate_for_path"):
+        for sf in seed_files:
+            try:
+                cr = ckg_obj.crate_for_path(sf)
+            except Exception:
+                cr = ""
+            if cr and cr != "crate":
+                preferred.add(cr)
+    return preferred
+
+
 def _build_initial_retrieval_block(ctx: SimpleNamespace) -> tuple[str, list[dict[str, Any]], list[str]]:
     """Build deterministic CKG/BM25 retrieval hints without consuming an LLM call."""
     retrieval_block = ""
@@ -405,7 +439,13 @@ def _build_initial_retrieval_block(ctx: SimpleNamespace) -> tuple[str, list[dict
     ckg_obj = getattr(ctx.state, "ckg", None)
     if ckg_obj is not None and hasattr(ckg_obj, "retrieve_relevant_items"):
         try:
-            hits = ckg_obj.retrieve_relevant_items(ctx.issue, top_k=5, exclude_tests=True) or []
+            preferred_crates = _extract_preferred_crates(ckg_obj, ctx.issue, seed_mod_files)
+            if preferred_crates:
+                hits = ckg_obj.retrieve_relevant_items(
+                    ctx.issue, top_k=5, exclude_tests=True, preferred_crates=preferred_crates,
+                ) or []
+            else:
+                hits = ckg_obj.retrieve_relevant_items(ctx.issue, top_k=5, exclude_tests=True) or []
             hint_lines: list[str] = []
             if hits:
                 hint_lines.append("CatCoder Initial Retrieval Hints (BM25+RRF over CKG items):")
@@ -468,8 +508,244 @@ def _build_initial_retrieval_block(ctx: SimpleNamespace) -> tuple[str, list[dict
     return retrieval_block, hits, seed_mod_files
 
 
-def _init_direct_fixer_state(ctx: SimpleNamespace) -> None:
-    """Seed deterministic CKG retrieval/routing state so Fixer runs directly without a separate Navigator call."""
+def _has_high_fanout_for_suggester(ctx: SimpleNamespace) -> tuple[bool, list[str]]:
+    """Return True only when CKG proves deterministic multi-file/multi-crate contract fanout (>=3 external files or >=2 anchored crates)."""
+    ckg_obj = getattr(ctx.state, "ckg", None)
+    if ckg_obj is None or not hasattr(ckg_obj, "_all_parsed"):
+        return False, []
+    bundle = ctx.blackboard.get("localization") or {}
+    chains = list(bundle.get("candidate_chains") or ())
+    distinct_files: set[str] = set()
+    root_files: set[str] = set()
+    for ch in chains:
+        for node in (ch.get("nodes") or ()):
+            p = str(node.get("path") or "").replace("\\", "/").lstrip("./")
+            if not p or _is_non_prod_path(p):
+                continue
+            distinct_files.add(p)
+            if (node.get("role") or "").strip().lower() in ("root_candidate", "modify"):
+                root_files.add(p)
+    effective_files = root_files if root_files else distinct_files
+    reasons: list[str] = []
+    issue_txt = str(ctx.issue or "")
+    req_raw = [str(s).strip().strip("`") for s in (ctx.issue_contract.get("requested_symbols") or ()) if str(s).strip()]
+    req_leaves = {s.split("::")[-1].removeprefix("r#") for s in req_raw if s}
+    req_roots = {s.split("::")[0].removeprefix("r#") for s in req_raw if "::" in s and s.split("::")[0][:1].isupper()}
+
+    try:
+        all_prod = ckg_obj._all_parsed(exclude_tests=True) or []
+    except Exception:
+        all_prod = []
+
+    changed_lines: dict[str, list[int]] = {}
+    contract_hits: dict[str, Any] = {}
+    if effective_files:
+        try:
+            changed_lines, contract_hits = _localization_impact_inputs(ckg_obj, chains, set(effective_files))
+        except Exception:
+            changed_lines, contract_hits = {}, {}
+
+    # Condition A: Wide-fanout pub trait signature change (>= 3 non-definition production impl files)
+    target_traits: set[str] = set(contract_hits.get("trait_contracts") or ())
+    trait_def_files: set[str] = set()
+    explicit_trait_cue = bool(re.search(r"\b(?:traits?|impls?|implementations?)\b", issue_txt, re.I))
+    for pf in all_prod:
+        rel_pf = str(pf.rel_path or "").replace("\\", "/").lstrip("./")
+        if _is_non_prod_path(rel_pf):
+            continue
+        for it in getattr(pf, "items", ()) or ():
+            if it.get("is_test") or it.get("kind") != "trait" or not str(it.get("vis") or "").startswith("pub"):
+                continue
+            tname = str(it.get("name") or "").strip()
+            if not tname:
+                continue
+            if (
+                tname in target_traits
+                or tname in req_leaves
+                or tname in req_roots
+                or (explicit_trait_cue and len(tname) >= 3 and re.search(rf"\b{re.escape(tname)}\b", issue_txt))
+            ):
+                target_traits.add(tname)
+                trait_def_files.add(rel_pf)
+    if target_traits:
+        try:
+            trait_impls = _contracts._rust_impact._trait_impl_surfaces_many(ckg_obj, sorted(target_traits), limit=32)
+            ext_impl_files = {
+                str(im.get("path") or "").replace("\\", "/").lstrip("./")
+                for im in trait_impls
+                if im.get("path")
+                and str(im.get("path") or "").replace("\\", "/").lstrip("./") not in trait_def_files
+                and not _is_non_prod_path(str(im.get("path")))
+                and str(im.get("trait") or "").split("::")[-1].split("<")[0].strip() in target_traits
+            }
+            if len(ext_impl_files) >= 3:
+                reasons.append(
+                    f"wide-fanout trait signature ({', '.join(sorted(target_traits)[:3])}) across {len(ext_impl_files)} external impl files"
+                )
+        except Exception:
+            pass
+
+    # Condition B: Wide-fanout pub enum/struct field or variant change (>= 3 non-definition production consumer files)
+    mentions_field_or_variant = bool(
+        re.search(
+            r"\b(?:struct\s+fields?|enum\s+variants?|add\s+(?:a\s+)?(?:new\s+)?(?:field|variant)|remove\s+(?:the\s+|a\s+)?(?:field|variant)|destructur)\b",
+            issue_txt,
+            re.I,
+        )
+    )
+    pub_enums = set(contract_hits.get("pub_enums") or ())
+    pub_structs = set(contract_hits.get("pub_structs") or ())
+    if mentions_field_or_variant and (pub_enums or pub_structs) and effective_files:
+        try:
+            type_def_files = {
+                str(pf.rel_path or "").replace("\\", "/").lstrip("./")
+                for pf in all_prod
+                for it in (getattr(pf, "items", ()) or ())
+                if not it.get("is_test")
+                and it.get("kind") in ("enum", "struct")
+                and str(it.get("name") or "") in (pub_enums | pub_structs)
+            }
+            probe_defs = sorted(type_def_files) if type_def_files else sorted(effective_files)
+            surface = _contracts._rust_impact.build_impact_surface(
+                ckg_obj, probe_defs, changed_lines=changed_lines or None,
+            )
+            ext_data_consumers: set[str] = set()
+            for c in surface.get("consumers") or ():
+                cpath = str(c.get("path") or "").replace("\\", "/").lstrip("./")
+                if not cpath or cpath in type_def_files or _is_non_prod_path(cpath):
+                    continue
+                ckind = c.get("kind")
+                prod_sym = c.get("producer_symbol") or ""
+                if (ckind == "enum_match" and not c.get("wildcard_match") and prod_sym in pub_enums) or (
+                    ckind == "struct_literal" and prod_sym in pub_structs
+                ):
+                    ext_data_consumers.add(cpath)
+            if len(ext_data_consumers) >= 3:
+                reasons.append(
+                    f"wide-fanout pub enum/struct contract across {len(ext_data_consumers)} external consumer files"
+                )
+        except Exception:
+            pass
+
+    # Condition C: Multi-crate anchored root cause (>= 2 distinct workspace crates)
+    if hasattr(ckg_obj, "crate_for_path"):
+        ref_files = {
+            str(f).replace("\\", "/").lstrip("./")
+            for f in (ctx.issue_contract.get("referenced_files") or ())
+            if f and not _is_non_prod_path(str(f))
+        }
+        core_files = _filter_core_implementation_files(set(effective_files), chains, ctx.issue_contract) if effective_files else set()
+        req_bare_c: set[str] = set()
+        req_owned_c: dict[str, set[str]] = {}
+        for s_raw in req_raw:
+            s_parts = [p.strip().removeprefix("r#") for p in s_raw.split("::") if p.strip()]
+            if not s_parts:
+                continue
+            leaf = s_parts[-1]
+            if len(s_parts) >= 2 and s_parts[-2][:1].isupper():
+                req_owned_c.setdefault(leaf, set()).add(s_parts[-2])
+                req_bare_c.add(s_parts[-2])
+            else:
+                req_bare_c.add(leaf)
+        sym_anchored_files = set()
+        for ch in chains:
+            for n in (ch.get("nodes") or ()):
+                npath = str(n.get("path") or "").replace("\\", "/").lstrip("./")
+                if npath not in core_files:
+                    continue
+                nleaf = str(n.get("symbol") or "").split("::")[-1].removeprefix("r#")
+                nenc = str(n.get("enclosing") or "")
+                if nleaf in req_bare_c or (
+                    nleaf in req_owned_c
+                    and any(
+                        ow == nenc or nenc.startswith(ow + "<") or ow in re.findall(r"[A-Za-z_]\w*", nenc)
+                        for ow in req_owned_c[nleaf]
+                    )
+                ):
+                    sym_anchored_files.add(npath)
+        anchored_files = ref_files | sym_anchored_files
+        anchored_crates = {
+            ckg_obj.crate_for_path(p)
+            for p in anchored_files
+            if p
+        } - {"", "crate"}
+        if len(anchored_crates) >= 2:
+            reasons.append(f"multi-crate anchored root cause ({', '.join(sorted(anchored_crates)[:3])})")
+
+    # Condition D: Crate-wide lifetime audit flagged [suspect] RPITIT pub trait(s)
+    if ctx.blackboard.get("scope_audit_mode") == "lifetime":
+        suspect_rpitit = _ctx._extract_suspect_rpitit_trait_files(
+            str(ctx.blackboard.get("horizontal_scope_text") or "")
+        )
+        if suspect_rpitit:
+            reasons.append(f"suspect RPITIT lifetime pub trait ({', '.join(suspect_rpitit[:3])})")
+
+    return bool(reasons), reasons
+
+
+def _select_initial_entry_node(
+    ctx: SimpleNamespace,
+    hits: list[dict[str, Any]],
+    aligned_chains: list[dict[str, Any]],
+) -> tuple[str, list[str]]:
+    """Select initial node ('navigator' when blind, 'suggester' on wide fanout, else 'fixer')."""
+    ckg_obj = getattr(ctx.state, "ckg", None)
+    if ckg_obj is None or not hasattr(ckg_obj, "_all_parsed"):
+        return "fixer", ["direct_fixer_entry"]
+    try:
+        all_prod = [pf for pf in (ckg_obj._all_parsed(exclude_tests=True) or ()) if not _is_non_prod_path(pf.rel_path)]
+    except Exception:
+        all_prod = []
+
+    if len(all_prod) >= 8:
+        ref_files = [
+            f for f in (ctx.issue_contract.get("referenced_files") or ())
+            if f and not _is_non_prod_path(str(f))
+        ]
+        req_raw = [
+            str(s).strip().strip("`")
+            for s in (ctx.issue_contract.get("requested_symbols") or ())
+            if str(s).strip()
+        ]
+        req_bare_defs = {
+            s.split("::")[-1].removeprefix("r#")
+            for s in req_raw
+            if "::" not in s or not s.split("::")[-2][:1].isupper()
+        }
+        req_owned_defs: dict[str, set[str]] = {}
+        for s_raw in req_raw:
+            s_parts = [p.strip().removeprefix("r#") for p in s_raw.split("::") if p.strip()]
+            if len(s_parts) >= 2 and s_parts[-2][:1].isupper():
+                req_owned_defs.setdefault(s_parts[-1], set()).add(s_parts[-2])
+        exact_def_files: set[str] = set()
+        if req_raw:
+            for pf in all_prod:
+                for it in (getattr(pf, "items", ()) or ()):
+                    if it.get("is_test") or it.get("kind") not in ("fn", "struct", "enum", "trait", "type", "macro"):
+                        continue
+                    iname = str(it.get("name") or "").removeprefix("r#")
+                    enc = str(it.get("enclosing") or "")
+                    if iname in req_bare_defs or (
+                        iname in req_owned_defs
+                        and any(ow == enc or enc.startswith(ow + "<") or ow in re.findall(r"[A-Za-z_]\w*", enc) for ow in req_owned_defs[iname])
+                    ):
+                        exact_def_files.add(pf.rel_path)
+        sym_blind_or_ambig = (not req_raw) or (len(exact_def_files) == 0) or (len(exact_def_files) >= 3)
+        rt = ctx.blackboard.get("reduced_tests") or {}
+        top_rrf = max((float(h.get("rrf_score") or 0.0) for h in (hits or ())), default=0.0)
+        low_retrieval_conf = (not aligned_chains) or (int(rt.get("direct_count") or 0) == 0 and top_rrf < 0.015)
+        if not ref_files and sym_blind_or_ambig and low_retrieval_conf:
+            return "navigator", ["blind_initial_localization"]
+
+    needs_sug, sug_reasons = _has_high_fanout_for_suggester(ctx)
+    if needs_sug:
+        return "suggester", sug_reasons
+
+    return "fixer", ["direct_fixer_entry"]
+
+
+def _init_direct_fixer_state(ctx: SimpleNamespace) -> str:
+    """Seed deterministic CKG retrieval/routing state and select the high-precision initial entry node."""
     retrieval_block, hits, seed_mod_files = _build_initial_retrieval_block(ctx)
     ctx.blackboard["initial_retrieval_block"] = retrieval_block
     chains: list[dict[str, Any]] = []
@@ -496,21 +772,35 @@ def _init_direct_fixer_state(ctx: SimpleNamespace) -> None:
         for sf in seed_mod_files[:8]:
             _add_unique_capped(vis_read, sf, cap=12)
         _merge_activity_into_blackboard(ctx.blackboard, ctx.nav_activity)
+    aligned_chains = _validate_and_align_chains(chains, ctx.state, ctx.blackboard) if chains else []
     ctx.blackboard["localization"] = {
         "summary": "Direct Fixer entry with deterministic CKG retrieval hints.",
-        "candidate_chains": _validate_and_align_chains(chains, ctx.state, ctx.blackboard) if chains else [],
+        "candidate_chains": aligned_chains,
         "reproduction_status": "not_reproduced",
         "requested_apis": ctx.issue_contract.get("requested_symbols", []),
         "new_public_apis": [],
         "task_kind": direct_kind,
         "needs_architecture_planning": False,
     }
-    ctx.blackboard["_direct_fixer_entry"] = True
+    ctx.blackboard["_adaptive_entry_enabled"] = True
     _route, _route_reasons = route_after_navigation(ctx.blackboard, ctx.state)
     _refresh_sibling_contracts(ctx)
     ctx.state.save_checkpoint("pre_fix")
-    ctx.route = "fast"
+    entry_node, entry_reasons = _select_initial_entry_node(ctx, hits, aligned_chains)
     ctx.fix_session_history = None
+    if entry_node == "navigator":
+        ctx.blackboard["localization"] = None
+        ctx.blackboard["_direct_fixer_entry"] = False
+        ctx.route = "fast"
+        return "navigator"
+    if entry_node == "suggester":
+        ctx.blackboard["_direct_fixer_entry"] = False
+        ctx.blackboard["localization"]["summary"] = "Deterministic CKG localization with wide-fanout planning."
+        ctx.blackboard["localization"]["needs_architecture_planning"] = True
+        ctx.route = "planned"
+    else:
+        ctx.blackboard["_direct_fixer_entry"] = True
+        ctx.route = "fast"
     ctx.candidate_policy = _repair_candidates.CandidatePolicy(ctx.blackboard, ctx.state, ctx.trace)
     ctx.unit_coordinator = _repair_units.RepairUnitCoordinator(
         ctx.state, ctx.tools_by_name, ctx.blackboard, ctx.trace, candidate_policy=ctx.candidate_policy,
@@ -525,7 +815,8 @@ def _init_direct_fixer_state(ctx: SimpleNamespace) -> None:
             reduced_impact=rt.get("impact_count", 0),
             recommended_targets=len(rt.get("recommended_targets") or ()),
         )
-        ctx.trace.record("adaptive_route", route="fast", reasons=["direct_fixer_entry"])
+        ctx.trace.record("adaptive_route", route=ctx.route, reasons=entry_reasons)
+    return entry_node
 
 
 def _exec_navigator_initial(ctx: SimpleNamespace) -> tuple[str, list[str], str, bool]:
@@ -733,10 +1024,79 @@ def _exec_navigator_relocalize(
             new_nav["reproduction_status"] = reloc_status
         new_nav["repro_meta"] = reloc_meta
         ctx.blackboard["localization"] = new_nav
+    else:
+        reloc_status, reloc_meta = _format_repro_status_for_blackboard(ctx.state)
+        dyn_obs = ctx.blackboard.get("dynamic_observations") or {}
+        falsified_set = {
+            str(x).split(":", 1)[0].replace("\\", "/").lstrip("./")
+            for x in (ctx.blackboard.get("locate_falsified_nodes") or ())
+        }
+        reloc_files = [
+            str(f).replace("\\", "/").lstrip("./")
+            for f in (ctx.nav_activity.get("files_read") or ())
+            if f and not _is_non_prod_path(str(f)) and str(f).replace("\\", "/").lstrip("./") not in falsified_set
+        ]
+        if not reloc_files:
+            reloc_files = [
+                str(f).replace("\\", "/").lstrip("./")
+                for f in (ctx.issue_contract.get("referenced_files") or ())
+                if f and not _is_non_prod_path(str(f)) and str(f).replace("\\", "/").lstrip("./") not in falsified_set
+            ]
+        ckg_reloc = getattr(ctx.state, "ckg", None)
+        synth_chains: list[dict[str, Any]] = []
+        if ckg_reloc is not None:
+            seeds = list(ctx.nav_activity.get("symbols_queried") or ()) + list(
+                ctx.issue_contract.get("requested_symbols") or ()
+            )
+            try:
+                synth_chains = ckg_reloc.build_fault_chains(
+                    seeds,
+                    seed_files=reloc_files[:4],
+                    max_chains=3,
+                    dynamic_hits=dyn_obs.get("frames"),
+                    issue_symbols=ctx.issue_contract.get("requested_symbols"),
+                    issue_text=ctx.issue,
+                )
+            except Exception:
+                synth_chains = []
+        if not synth_chains and reloc_files:
+            synth_chains = [{
+                "chain_id": "C1",
+                "hypothesis": "Synthesized from Navigator relocalization reads after cap reached.",
+                "nodes": [
+                    {
+                        "path": p,
+                        "symbol": str((ctx.issue_contract.get("requested_symbols") or ["crate_root"])[0]).split("::")[-1],
+                        "kind": "fn",
+                        "role": "root_candidate",
+                    }
+                    for p in reloc_files[:3]
+                ],
+            }]
+        if synth_chains:
+            prev_loc = ctx.blackboard.get("localization") or {}
+            ctx.blackboard["localization"] = {
+                "summary": "Synthesized relocalized fault chain(s) from Navigator exploration.",
+                "candidate_chains": _ctx._validate_and_align_chains(synth_chains[:3], ctx.state, ctx.blackboard),
+                "reproduction_status": reloc_status,
+                "repro_meta": reloc_meta,
+                "requested_apis": prev_loc.get("requested_apis") or ctx.issue_contract.get("requested_symbols", []),
+                "new_public_apis": prev_loc.get("new_public_apis") or ctx.issue_contract.get("new_api_candidates", []),
+                "task_kind": prev_loc.get("task_kind") or _infer_fallback_task_kind(ctx.issue),
+                "needs_architecture_planning": True,
+                "notes": f"Auto-synthesized relocalization after {reloc_nav_outcome}.",
+                "unresolved_chain_ids": [],
+                "ambiguity_reason": "",
+            }
     new_loc_sig = _localization_signature(ctx.blackboard.get("localization"))
     ctx.blackboard["relocalize_count"] = int(ctx.blackboard.get("relocalize_count") or 0) + 1
     ctx.blackboard["last_relocalize_unchanged"] = (new_loc_sig == prev_loc_sig)
     reloc_route, reloc_reasons = route_after_navigation(ctx.blackboard, ctx.state)
+    if reloc_route == "fast":
+        needs_sug, sug_reasons = _has_high_fanout_for_suggester(ctx)
+        if needs_sug:
+            reloc_route = "planned"
+            reloc_reasons = sug_reasons
     to_role = "fixer" if (allow_fast_return and reloc_route == "fast" and ctx.blackboard.get("repair_plan") is None) else "suggester"
     _refresh_sibling_contracts(ctx)
     _update_milestones_and_kpi(ctx, "navigator")
@@ -762,13 +1122,27 @@ def _exec_navigator_relocalize(
                 "symbols_queried_count": len(ctx.nav_activity.get("symbols_queried", [])),
             },
         )
-    ctx.candidate_policy.relocalized()
+    if ctx.candidate_policy is not None:
+        ctx.candidate_policy.relocalized()
     return to_role, reloc_reasons, reloc_nav_outcome, new_nav
 
 
-def _exec_suggester_step(ctx: SimpleNamespace, *, attempt: int) -> tuple[str, dict[str, Any] | None, str, dict[str, int]]:
+def _exec_suggester_step(
+    ctx: SimpleNamespace, *, attempt: int, previous_role: str = "",
+) -> tuple[str, dict[str, Any] | None, str, dict[str, int]]:
     sug_activity: dict[str, Any] = {"files_read": [], "symbols_queried": [], "candidate_policy": ctx.candidate_policy}
     sug_handoff, sug_holder = _make_handoff_tools("suggester", ctx.state, ctx.blackboard, sug_activity)
+    can_relocalize = (
+        previous_role != "navigator"
+        and ctx.escalations_used < ctx.max_escalations
+        and int(ctx.blackboard.get("suggester_relocalize_count") or 0) < 1
+        and not (
+            int(ctx.blackboard.get("relocalize_count") or 0) >= 1
+            and ctx.blackboard.get("last_relocalize_unchanged")
+        )
+    )
+    if not can_relocalize:
+        sug_handoff = [t for t in sug_handoff if getattr(t, "name", "") != "request_relocalization"]
     sug_tools = _wrap_tools_for_role(
         "suggester", ctx.tools_by_name, _SUG_ALLOWED, sug_handoff, sug_holder,
         ctx.state, ctx.client, _client_calls_made(ctx.client), ctx.budgets["suggester_cap"], sug_activity,
@@ -799,10 +1173,18 @@ def _exec_suggester_step(ctx: SimpleNamespace, *, attempt: int) -> tuple[str, di
     ledger_txt = _format_cognitive_ledger(ctx.blackboard)
     escalation_ctx = ""
     if ctx.blackboard["escalations"] or ledger_txt:
+        latest_esc_obj = dict(ctx.blackboard["escalations"][-1]) if ctx.blackboard["escalations"] else {}
+        if previous_role == "navigator" and latest_esc_obj:
+            latest_esc_obj["failure_route"] = "resolved_by_navigator_relocalization"
         latest_esc = (
             "\nLatest Escalation Detail:\n"
-            + json.dumps(ctx.blackboard["escalations"][-1], ensure_ascii=False, indent=2)
-            if ctx.blackboard["escalations"] else ""
+            + json.dumps(latest_esc_obj, ensure_ascii=False, indent=2)
+            if latest_esc_obj else ""
+        )
+        route_guidance = (
+            "Navigator just updated LocalizationBundle above; build a concrete plan via submit_repair_plan (request_relocalization is disabled)."
+            if not can_relocalize
+            else "Otherwise, if failure_route is navigator, call request_relocalization and re-map the fault before planning; if failure_route is architect, revise the trait/type/API plan."
         )
         escalation_ctx = (
             "\n\nPREVIOUS ATTEMPT FAILED & ESCALATED:\n"
@@ -810,7 +1192,7 @@ def _exec_suggester_step(ctx: SimpleNamespace, *, attempt: int) -> tuple[str, di
             + latest_esc
             + "\nDistinguish wrong implementation/test oracle/environment from evidence refuting the mechanism. "
             "If a candidate comparison is pending, compare brief mechanisms first; keep the current mechanism unless contract/execution evidence warrants another. "
-            "Otherwise, if failure_route is navigator, call request_relocalization and re-map the fault before planning; if failure_route is architect, revise the trait/type/API plan."
+            + route_guidance
         )
     qa_feedback_ctx = (
         f"\n\nVERIFIER QA REJECTION FEEDBACK TO RESOLVE:\n{ctx.last_qa_feedback}"
@@ -852,7 +1234,11 @@ def _exec_suggester_step(ctx: SimpleNamespace, *, attempt: int) -> tuple[str, di
         attempt=attempt, max_continuations=1,
         continuation_fn=lambda r, s: "Call submit_repair_plan(...) immediately with your best plan.",
         handoff_only_tools=sug_handoff,
-        wrapup_prompt="Planning exploration complete. Call submit_repair_plan(...) (or request_relocalization if chains are wrong) IMMEDIATELY with concrete file/symbol/line edits.",
+        wrapup_prompt=(
+            "Planning exploration complete. Call submit_repair_plan(...) IMMEDIATELY with concrete file/symbol/line edits."
+            if not can_relocalize
+            else "Planning exploration complete. Call submit_repair_plan(...) (or request_relocalization if chains are wrong) IMMEDIATELY with concrete file/symbol/line edits."
+        ),
     )
     ctx.state._submit_hint_override = None
     _merge_activity_into_blackboard(ctx.blackboard, sug_activity)
@@ -914,7 +1300,11 @@ def _exec_suggester_step(ctx: SimpleNamespace, *, attempt: int) -> tuple[str, di
     elif sug_payload and sug_payload.get("action") == "unlock":
         pass
     else:
-        prior_plan = ctx.candidate_policy.fallback_plan(ctx.blackboard.get("repair_plan"))
+        prior_plan = (
+            None
+            if previous_role == "navigator"
+            else ctx.candidate_policy.fallback_plan(ctx.blackboard.get("repair_plan"))
+        )
         synth_edits = _synthesize_ordered_edits_from_chains(chains_for_ctx)
         ctx.blackboard["repair_plan"] = prior_plan or {
             "action": "plan",
@@ -1520,8 +1910,9 @@ def run_graph_agent(
         prompts_mod=prompts_mod, role_callback_cls=role_callback_cls, topology="graph",
         skip_initial_navigator=skip_initial_navigator,
     )
+    entry_node = "navigator"
     if skip_initial_navigator:
-        _init_direct_fixer_state(ctx)
+        entry_node = _init_direct_fixer_state(ctx)
 
     last_progress_sig: list[Any] = [None]
 
@@ -1571,6 +1962,11 @@ def run_graph_agent(
         reloc_reason = (state_in.get("relocalize_reason") or "").strip()
         if not reloc_reason and ctx.blackboard.get("localization") is None:
             route, reasons, _outcome, _auto = _exec_navigator_initial(ctx)
+            if ctx.blackboard.get("_adaptive_entry_enabled") and route == "fast":
+                needs_sug, sug_reasons = _has_high_fanout_for_suggester(ctx)
+                if needs_sug:
+                    route = "planned"
+                    reasons = sug_reasons
             to_role = "suggester" if route == "planned" else "fixer"
             ctx.route = route
             return _transition(
@@ -1595,7 +1991,9 @@ def run_graph_agent(
             return _transition(state_in, "suggester", "fallback", "budget_exhausted", "Model API call limit reached")
         if rem is not None and rem <= ctx.budgets["verifier_reserve"]:
             return _transition(state_in, "suggester", "fixer", "reserve_skip_plan", "Remaining budget reserved for verification")
-        outcome_kind, sug_payload, _sug_out, _bd = _exec_suggester_step(ctx, attempt=ctx.escalations_used + 1)
+        outcome_kind, sug_payload, _sug_out, _bd = _exec_suggester_step(
+            ctx, attempt=ctx.escalations_used + 1, previous_role=str(state_in.get("previous_role") or ""),
+        )
         if outcome_kind == "relocalize":
             reason = str((sug_payload or {}).get("reason", ""))
             return _transition(
@@ -1622,7 +2020,14 @@ def run_graph_agent(
             if fix_payload.get("candidate_comparison"):
                 failure_route, to_role = "architect", "suggester"
             else:
-                failure_route, to_role = _resolve_escalation_target(ctx, _classify_failure_route(reason, stuck))
+                prefer_nav_stall = bool(
+                    ctx.blackboard.get("_direct_fixer_entry")
+                    and not ctx.blackboard.get("repair_plan")
+                    and int(ctx.blackboard.get("relocalize_count") or 0) == 0
+                )
+                failure_route, to_role = _resolve_escalation_target(
+                    ctx, _classify_failure_route(reason, stuck, prefer_navigator_on_stall=prefer_nav_stall)
+                )
             if to_role == "suggester" and not fix_payload.get("candidate_comparison"):
                 prune, prune_reason = _should_prune_suggester_replan(ctx, max_replans=1)
                 if prune:
@@ -1820,8 +2225,13 @@ def run_graph_agent(
                 )
             )
             if should_escalate:
+                prefer_nav_stall = bool(
+                    ctx.blackboard.get("_direct_fixer_entry")
+                    and not ctx.blackboard.get("repair_plan")
+                    and int(ctx.blackboard.get("relocalize_count") or 0) == 0
+                )
                 failure_route, to_role = _resolve_escalation_target(
-                    ctx, _classify_failure_route(det_qa.get("reason", ""), stuck_now)
+                    ctx, _classify_failure_route(det_qa.get("reason", ""), stuck_now, prefer_navigator_on_stall=prefer_nav_stall)
                 )
                 reason = f"Fixer ended without passing verification ({fix_outcome}): {det_qa['reason']}"
                 if to_role == "suggester":
@@ -1999,8 +2409,13 @@ def run_graph_agent(
                     cur_p = cur_p.parent
         diff_conflict_risks = list(det_qa.get("diff_conflict_risks") or [])
         dir_siblings = list(det_qa.get("sibling_dir_pattern_matches") or [])
+        mod_test_import_gaps = list(det_qa.get("mod_test_import_gaps") or [])
         paired_methods = _detect_untouched_paired_methods(patch_now, ctx.state)
-        if not ctx.blackboard.get("_det_qa_soft_nudge_done") and not det_qa.get("missing_contract_apis") and ctx.qa_rounds < max(1, int(getattr(ctx, "max_qa_rounds", 2) or 2)) and (rem is None or rem > ctx.budgets["verifier_reserve"] + 2):
+        if (
+            not ctx.blackboard.get("_det_qa_soft_nudge_done")
+            and not det_qa.get("missing_contract_apis")
+            and (rem is None or rem > ctx.budgets["verifier_reserve"] + 2)
+        ):
             nudge_parts: list[str] = []
             if paired_methods:
                 nudge_parts.append("Check paired sibling method(s) in the same file: " + "; ".join(paired_methods))
@@ -2014,9 +2429,21 @@ def run_graph_agent(
                     "Minimize broad rewrite hunks to avoid patch conflicts (keep unrelated neighboring lines intact): "
                     + "; ".join(diff_conflict_risks)
                 )
+            if same_fn_siblings:
+                nudge_parts.append(
+                    "Check matching pattern(s) inside the same function: "
+                    + "; ".join(
+                        f"{it['path']}:{it['line']} ({it.get('enclosing_fn') or 'same fn'}: {str(it.get('pattern') or '')[:60]})"
+                        for it in same_fn_siblings[:3]
+                    )
+                )
+            if mod_test_import_gaps:
+                nudge_parts.append(
+                    "Add separate top-level `use` imports for newly added/qualified symbols so inline `#[cfg(test)] mod tests { use super::*; }` can resolve them: "
+                    + "; ".join(mod_test_import_gaps[:3])
+                )
             if nudge_parts:
                 ctx.blackboard["_det_qa_soft_nudge_done"] = True
-                ctx.qa_rounds += 1
                 msg = "Deterministic QA review check (one-time): " + " | ".join(nudge_parts)
                 ctx.last_qa_feedback = msg
                 ctx.fix_session_history = (
@@ -2034,6 +2461,22 @@ def run_graph_agent(
         smoke_items = det_qa.get("existing_test_smoke") or []
         smoke_missing_pass = bool(smoke_items) and smoke_passed == 0
         has_macro_rules_edit = _patch_touches_macro_rules(patch_now, ctx.state)
+        added_prod_lines = "\n".join(
+            ln[1:] for ln in patch_now.splitlines()
+            if ln.startswith("+") and not ln.startswith("+++") and not ln[1:].lstrip().startswith("//")
+        ) if patch_now else ""
+        removed_prod_lines = "\n".join(
+            ln[1:] for ln in patch_now.splitlines()
+            if ln.startswith("-") and not ln.startswith("---") and not ln[1:].lstrip().startswith("//")
+        ) if patch_now else ""
+        pub_decl_pat = r"(?m)^\s*pub(?:\s*\([^)]*\))?\s+(?:async\s+|unsafe\s+|const\s+)?(struct|enum|trait|fn|type|mod)\s+([A-Za-z_]\w*)\b"
+        added_pub_decls = set(re.findall(pub_decl_pat, added_prod_lines))
+        removed_pub_decls = set(re.findall(pub_decl_pat, removed_prod_lines))
+        adds_public_api = bool(
+            (ctx.issue_contract.get("signals") or {}).get("mentions_new_api")
+            or ctx.issue_contract.get("new_api_candidates")
+            or (added_pub_decls - removed_pub_decls)
+        )
         clean_det_qa_bypass = (
             (
                 det_qa.get("reproduction") == "paired_red_green"
@@ -2052,6 +2495,10 @@ def run_graph_agent(
             and not has_macro_rules_edit
             and not smoke_missing_pass
             and not has_snapshot_diff_smoke
+            and not same_fn_siblings
+            and not dir_siblings
+            and not adds_public_api
+            and not mod_test_import_gaps
         )
         if clean_det_qa_bypass:
             selected = det_qa["selected"]
@@ -2332,7 +2779,6 @@ def run_graph_agent(
     builder.add_node("deterministic_qa", deterministic_qa_node)
     builder.add_node("verifier", verifier_node)
     builder.add_node("fallback", fallback_node)
-    entry_node = "fixer" if skip_initial_navigator else "navigator"
     builder.add_edge(START, entry_node)
     compiled = builder.compile()
 
@@ -2341,7 +2787,7 @@ def run_graph_agent(
         "previous_role": "issue",
         "edge_relation": "start",
         "edge_reason": "",
-        "route": "fast" if skip_initial_navigator else "planned",
+        "route": ctx.route if skip_initial_navigator else "planned",
         "relocalize_reason": "",
         "last_qa_feedback": "",
         "fix_payload": None,

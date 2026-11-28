@@ -145,3 +145,29 @@ pub fn extract_upper_triangle(m: &RealMatrix, k: usize) -> RealMatrix {
 
     chains = graph.build_fault_chains([], issue_text="upper triangle matrix entry bug")
     assert chains and chains[0]["nodes"][0]["symbol"] == "extract_upper_triangle"
+
+
+def test_build_fault_chains_respects_owner_qualifier(tmp_path):
+    """Owner::method seeds like ProgressBarWidget::new must not latch onto unrelated Type::new definitions."""
+    ckg = _load_ckg()
+    root = tmp_path / "owned_ws"
+    (root / "crates" / "autodiff" / "src").mkdir(parents=True)
+    (root / "crates" / "train" / "src").mkdir(parents=True)
+    (root / "crates" / "autodiff" / "src" / "lib.rs").write_text(
+        "pub struct Gradients;\nimpl Gradients {\n    pub fn new() -> Self { Gradients }\n}\n",
+        encoding="utf-8",
+    )
+    (root / "crates" / "train" / "src" / "progress.rs").write_text(
+        "pub struct ProgressBarWidget;\nimpl ProgressBarWidget {\n    pub fn render(&self) {}\n}\n",
+        encoding="utf-8",
+    )
+    graph = ckg.RustCodeGraph(root)
+    chains = graph.build_fault_chains(
+        ["ProgressBarWidget::new"],
+        max_chains=2,
+        issue_symbols=["ProgressBarWidget::new"],
+        issue_text="Add progress estimation using ProgressBarWidget::new",
+    )
+    paths = [n["path"] for ch in chains for n in ch.get("nodes", [])]
+    assert "crates/train/src/progress.rs" in paths
+    assert "crates/autodiff/src/lib.rs" not in paths

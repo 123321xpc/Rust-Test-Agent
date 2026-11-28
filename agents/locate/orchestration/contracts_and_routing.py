@@ -93,6 +93,22 @@ def extract_issue_contract(issue: str) -> dict[str, Any]:
             seen.add(clean)
             requested_symbols.append(clean)
 
+    _STD_DERIVES = frozenset({
+        "debug", "clone", "copy", "default", "partialeq", "eq", "partialord", "ord", "hash", "send", "sync",
+    })
+    for derive_grp in re.findall(r"\x60#\[derive\(([A-Za-z_][A-Za-z0-9_,\s:]*)\)\]\x60", issue or ""):
+        for raw_d in derive_grp.split(","):
+            clean = raw_d.strip().strip(":")
+            leaf = clean.split("::")[-1].lower()
+            if clean and leaf not in _TRIVIAL_BACKTICKS and leaf not in _STD_DERIVES and clean not in seen:
+                seen.add(clean)
+                requested_symbols.append(clean)
+
+    for directive in re.findall(r"\x60@([A-Za-z_][A-Za-z0-9_]{2,})\x60", issue or ""):
+        if directive.lower() not in _TRIVIAL_BACKTICKS and directive not in seen:
+            seen.add(directive)
+            requested_symbols.append(directive)
+
     title_line = next((ln.strip() for ln in (issue or "").splitlines() if ln.strip()), "")
     if title_line:
         for pat in (

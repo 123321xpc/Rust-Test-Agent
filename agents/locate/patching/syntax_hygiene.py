@@ -1110,16 +1110,29 @@ def _edited_inline_test_warning(orig_code: str, updated_code: str, path_str: str
     if not ranges:
         return ""
     import difflib
-    clean_updated = _strip_in_module_tests(updated_code)
+    orig_lines = orig_code.splitlines()
+    clean_lines = _strip_in_module_tests(updated_code).splitlines()
     touched: list[tuple[str, int]] = []
-    matcher = difflib.SequenceMatcher(None, orig_code.splitlines(), clean_updated.splitlines(), autojunk=False)
-    for tag, i1, i2, _j1, _j2 in matcher.get_opcodes():
+    matcher = difflib.SequenceMatcher(None, orig_lines, clean_lines, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             continue
         if tag == "insert":
-            touched.append(("gap", i1))
+            if any(ln.strip() for ln in clean_lines[j1:j2]):
+                touched.append(("gap", i1))
         else:
-            for ln in range(i1 + 1, i2 + 1):
+            oi1, oi2, cj1, cj2 = i1, i2, j1, j2
+            while oi1 < oi2 and cj1 < cj2 and orig_lines[oi1] == clean_lines[cj1]:
+                oi1 += 1
+                cj1 += 1
+            while oi1 < oi2 and cj1 < cj2 and orig_lines[oi2 - 1] == clean_lines[cj2 - 1]:
+                oi2 -= 1
+                cj2 -= 1
+            while oi1 < oi2 and not orig_lines[oi1].strip():
+                oi1 += 1
+            while oi1 < oi2 and not orig_lines[oi2 - 1].strip():
+                oi2 -= 1
+            for ln in range(oi1 + 1, oi2 + 1):
                 touched.append(("line", ln))
     if touched and touched_line_hits_inline_tests(tuple(touched), ranges):
         span_str = ", ".join(f"{s}-{e}" for s, e in ranges[:3])
@@ -1220,7 +1233,7 @@ def _top_use_rewrite_warning(orig_code: str, updated_code: str, path_str: str) -
 
 
 _UNTOUCHED_TEST_ADAPT_CODES = frozenset({
-    "E0063", "E0560", "E0046", "E0053", "E0061", "E0195", "E0308", "E0491",
+    "E0063", "E0560", "E0046", "E0053", "E0061", "E0195", "E0282", "E0491",
 })
 _UNTOUCHED_TRAIT_IMPL_MSG = "`impl` item signature doesn't match `trait` item signature"
 _COMPILER_SUMMARY_MSG_RE = re.compile(
@@ -1372,11 +1385,21 @@ def find_unmodified_sibling_patterns(
     matcher = difflib.SequenceMatcher(None, orig_lines, cur_lines, autojunk=False)
     changed_cur_lines: set[int] = set()
     candidates: list[tuple[int, str]] = []
+    insert_pairs: list[tuple[int, str, str, str]] = []
     seen_pat: set[str] = set()
+    seen_pairs: set[tuple[str, str]] = set()
     _skip_prefixes = (
         "use ", "//", "/*", "*", "*/", "#[", "pub ", "fn ", "let ", "return",
         "Ok(", "Err(", "{", "}", "else", "mod ", "struct ", "enum ", "impl ",
     )
+
+    def _is_substantive_anchor(stmt: str) -> bool:
+        return (
+            len(stmt) >= 12
+            and not stmt.startswith(_skip_prefixes)
+            and any(tok in stmt for tok in ("(", ".", "::", "=>"))
+        )
+
     for tag, i1, i2, j1, j2 in matcher.get_opcodes():
         if tag == "equal":
             continue
@@ -1399,8 +1422,27 @@ def find_unmodified_sibling_patterns(
                 seen_pat.add(s)
                 # Map removed old line to approximate current anchor line (j1 + 1)
                 candidates.append((j1 + 1, s))
+        elif tag == "insert" and any(cur_lines[j].strip() and not cur_lines[j].lstrip().startswith("//") for j in range(j1, j2)):
+            prev_idx = next(
+                (idx for idx in range(i1 - 1, max(-1, i1 - 5), -1)
+                 if orig_lines[idx].strip() and not orig_lines[idx].lstrip().startswith("//") and not _in_ranges(idx + 1, orig_test_ranges)),
+                None,
+            )
+            next_idx = next(
+                (idx for idx in range(i1, min(len(orig_lines), i1 + 4))
+                 if orig_lines[idx].strip() and not orig_lines[idx].lstrip().startswith("//") and not _in_ranges(idx + 1, orig_test_ranges)),
+                None,
+            )
+            if prev_idx is not None and next_idx is not None:
+                prev_s = orig_lines[prev_idx].strip()
+                next_s = orig_lines[next_idx].strip()
+                if prev_s != next_s and (prev_s, next_s) not in seen_pairs:
+                    anchor_s = next_s if _is_substantive_anchor(next_s) else (prev_s if _is_substantive_anchor(prev_s) else "")
+                    if anchor_s:
+                        seen_pairs.add((prev_s, next_s))
+                        insert_pairs.append((j1 + 1, prev_s, next_s, anchor_s))
 
-    if not candidates:
+    if not candidates and not insert_pairs:
         return []
 
     masked_for_spans = re.sub(
@@ -1437,6 +1479,39 @@ def find_unmodified_sibling_patterns(
                     "path": path_str,
                     "line": idx,
                     "pattern": pat[:120],
+                    "same_enclosing_fn": same_fn,
+                    "enclosing_fn": hit_fn[0] if hit_fn else "",
+                })
+                if len(findings) >= max_items:
+                    return findings
+
+    if insert_pairs:
+        nonblank_cur = [
+            (idx, raw_ln.strip())
+            for idx, raw_ln in enumerate(cur_lines, 1)
+            if raw_ln.strip() and not raw_ln.lstrip().startswith("//")
+        ]
+        for anchor_ln, prev_s, next_s, anchor_s in insert_pairs:
+            anchor_fn = _enclosing_fn(anchor_ln)
+            for k in range(len(nonblank_cur) - 1):
+                idx1, s1 = nonblank_cur[k]
+                idx2, s2 = nonblank_cur[k + 1]
+                if idx2 - idx1 > 3 or s1 != prev_s or s2 != next_s:
+                    continue
+                if idx1 in changed_cur_lines or idx2 in changed_cur_lines:
+                    continue
+                if _in_ranges(idx1, cur_test_ranges) or _in_ranges(idx2, cur_test_ranges):
+                    continue
+                key = (idx2, anchor_s)
+                if key in seen_hits:
+                    continue
+                seen_hits.add(key)
+                hit_fn = _enclosing_fn(idx2)
+                same_fn = bool(anchor_fn is not None and hit_fn == anchor_fn)
+                findings.append({
+                    "path": path_str,
+                    "line": idx2,
+                    "pattern": anchor_s[:120],
                     "same_enclosing_fn": same_fn,
                     "enclosing_fn": hit_fn[0] if hit_fn else "",
                 })

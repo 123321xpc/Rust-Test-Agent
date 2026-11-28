@@ -2189,6 +2189,7 @@ class RustCodeGraph:
         top_k: int = 8,
         exclude_tests: bool = True,
         max_chars_per_item: int = 900,
+        preferred_crates: set[str] | frozenset[str] | None = None,
     ) -> list[dict[str, Any]]:
         """CatCoder-style structure-preserving BM25 + structural-type RRF retrieval over repo items."""
         q_terms = _split_code_terms(query)
@@ -2284,6 +2285,7 @@ class RustCodeGraph:
 
         body_ranks = _bm25_ranks("body_tf", "body_len", k1=1.5, b=0.75)
         struct_ranks = _bm25_ranks("struct_tf", "struct_len", k1=1.2, b=0.5)
+        pref_crates = {str(c) for c in (preferred_crates or ()) if c}
         fused: list[tuple[float, int]] = []
         for idx_d in set(body_ranks.keys()) | set(struct_ranks.keys()):
             rrf = 0.0
@@ -2291,6 +2293,8 @@ class RustCodeGraph:
                 rrf += 0.6 / (body_ranks[idx_d] + 60.0)
             if idx_d in struct_ranks:
                 rrf += 0.4 / (struct_ranks[idx_d] + 60.0)
+            if pref_crates and self.crate_for_path(docs[idx_d]["item"]["path"]) in pref_crates:
+                rrf *= 2.0
             fused.append((-rrf, idx_d))
         fused.sort()
 
@@ -2912,11 +2916,26 @@ class RustCodeGraph:
             if hs:
                 dyn_syms.add(hs)
 
-        issue_clean = {
-            str(s).split("::")[-1].strip().removeprefix("r#")
-            for s in (issue_symbols or seed_symbols or ())
-            if str(s).strip()
-        }
+        issue_bare: set[str] = set()
+        issue_owned: dict[str, set[str]] = {}
+        for sym_s in (issue_symbols or seed_symbols or ()):
+            parts = [p.strip().removeprefix("r#") for p in str(sym_s).split("::") if p.strip()]
+            if not parts:
+                continue
+            leaf = parts[-1]
+            if len(parts) >= 2 and parts[-2][:1].isupper():
+                issue_owned.setdefault(leaf, set()).add(parts[-2])
+                issue_bare.add(parts[-2])
+            else:
+                issue_bare.add(leaf)
+        issue_clean = issue_bare | set(issue_owned)
+
+        def _matches_owner(enc: str, owner: str) -> bool:
+            return bool(owner) and (
+                enc == owner
+                or enc.startswith(owner + "<")
+                or owner in re.findall(r"[A-Za-z_]\w*", enc)
+            )
         test_cov = self.tests_per_symbol(exclude_regression_tests=True)
         if reduced_tests is not None:
             tr_ids = set(reduced_tests)
@@ -2943,7 +2962,10 @@ class RustCodeGraph:
             elif nm in dyn_syms:
                 score += 3.0
                 reasons.append("dynamic_backtrace_symbol")
-            if nm in issue_clean:
+            enc = str(item.get("enclosing") or "")
+            owner_matched = any(_matches_owner(enc, ow) for ow in issue_owned.get(nm, ()))
+            sym_matched = (nm in issue_bare) or owner_matched
+            if sym_matched:
                 score += 2.0
                 reasons.append("issue_contract_match")
             elif set(item.get("type_refs") or ()) & issue_clean:
@@ -2959,7 +2981,7 @@ class RustCodeGraph:
                     reasons.append(f"tr_focused({in_tr})")
                 elif out_tr > in_tr * 4 and in_tr > 0:
                     reasons.append(f"utility_penalized({in_tr}/{len(cov)})")
-            if nm in _GENERIC_SLICE_STOPWORDS and nm not in dyn_syms and nm not in issue_clean:
+            if nm in _GENERIC_SLICE_STOPWORDS and nm not in dyn_syms and not sym_matched:
                 score -= 2.0
             if item.get("has_body"):
                 score += 0.3
@@ -2974,9 +2996,15 @@ class RustCodeGraph:
         seen_roots: set[tuple[str, str]] = set()
 
         for sym in ordered_seeds:
-            clean = sym.split("::")[-1].strip().removeprefix("r#")
+            sym_parts = [p.strip().removeprefix("r#") for p in str(sym).split("::") if p.strip()]
+            clean = sym_parts[-1] if sym_parts else ""
+            sym_owner = sym_parts[-2] if len(sym_parts) >= 2 and sym_parts[-2][:1].isupper() else ""
+            cand_pool = list(fn_defs.get(clean, []))
+            if sym_owner:
+                owned_cands = [c for c in cand_pool if _matches_owner(str(c.get("enclosing") or ""), sym_owner)]
+                cand_pool = owned_cands if owned_cands else list(fn_defs.get(sym_owner, []))
             root_cands = sorted(
-                fn_defs.get(clean, []),
+                cand_pool,
                 key=lambda x: (-_score_item(x)[0], 0 if x.get("has_body") else 1, x["path"]),
             )
             for root_item in root_cands[:2]:

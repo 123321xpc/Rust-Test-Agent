@@ -979,13 +979,23 @@ class PatchState:
             errors = [d for d in diagnostics if d.get("level") == "error"]
             self._last_check_diagnostics = errors[:5] if exit_code != 0 else []
             if exit_code != 0 and errors:
+                has_impl_mismatch = any(
+                    "doesn't match" in str(err.get("message") or "")
+                    and "trait" in str(err.get("message") or "")
+                    for err in errors
+                )
                 for err in errors:
                     ecode = str(err.get("code") or "").strip()
-                    if ecode in self._LIFETIME_ERROR_CODES:
+                    if ecode in self._LIFETIME_ERROR_CODES and not has_impl_mismatch:
+                        spans = [
+                            sp for sp in (err.get("spans") or ())
+                            if isinstance(sp, dict) and sp.get("file_name")
+                        ]
+                        primary = [sp for sp in spans if sp.get("is_primary")] or spans[:1]
                         span_files = [
                             sp.get("file_name")
-                            for sp in (err.get("spans") or ())
-                            if isinstance(sp, dict) and sp.get("file_name")
+                            for sp in primary
+                            if sp.get("file_name")
                         ]
                         self.record_lifetime_error(span_files, ecode)
                 sig = tuple(sorted(

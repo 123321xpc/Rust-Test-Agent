@@ -336,14 +336,40 @@ def _detect_same_dir_sibling_patterns(state: Any, selected: list[Path]) -> list[
         cur_lines = cur_text.splitlines()
         orig_test_ranges = _inline_test_line_ranges(orig_text)
         removed_phrases: list[str] = []
+        wrapped_phrases: set[str] = set()
         added_blobs: list[str] = []
         matcher = difflib.SequenceMatcher(None, orig_lines, cur_lines, autojunk=False)
         for tag, i1, i2, j1, j2 in matcher.get_opcodes():
             if tag == "equal":
                 continue
             added_blobs.extend(cur_lines[j].lower() for j in range(j1, j2))
+            if tag == "insert":
+                ins_blob = "\n".join(cur_lines[j1:j2])
+                if re.search(r"\b(?:if|else|match|return|Ok)\b", ins_blob):
+                    win_lo = max(0, i1 - 2)
+                    win_hi = min(len(orig_lines), i1 + 6)
+                    if any("Err(" in orig_lines[k] for k in range(win_lo, win_hi)):
+                        for idx in range(win_lo, win_hi):
+                            if any(s <= idx + 1 <= e for s, e in orig_test_ranges):
+                                continue
+                            line = orig_lines[idx]
+                            if line.lstrip().startswith("//"):
+                                continue
+                            for lit in re.findall(r'"([^"\\\n]{8,90})"', line):
+                                seg = re.split(r"\s*[:\-(,]\s*", lit, maxsplit=1)[0].strip().lower()
+                                phrase = seg if len(seg) >= 8 else lit.strip().lower()
+                                if len(re.findall(r"[a-z]{2,}", phrase)) >= 2:
+                                    if phrase not in removed_phrases:
+                                        removed_phrases.append(phrase)
+                                    wrapped_phrases.add(phrase)
+                continue
             if tag not in ("replace", "delete"):
                 continue
+            is_cond_wrap = (
+                tag == "replace"
+                and (j2 - j1) > (i2 - i1)
+                and bool(re.search(r"\b(?:match|if)\b", "\n".join(cur_lines[j1:j2])))
+            )
             for idx in range(i1, i2):
                 if any(s <= idx + 1 <= e for s, e in orig_test_ranges):
                     continue
@@ -353,10 +379,13 @@ def _detect_same_dir_sibling_patterns(state: Any, selected: list[Path]) -> list[
                 for lit in re.findall(r'"([^"\\\n]{8,90})"', line):
                     seg = re.split(r"\s*[:\-(,]\s*", lit, maxsplit=1)[0].strip().lower()
                     phrase = seg if len(seg) >= 8 else lit.strip().lower()
-                    if len(re.findall(r"[a-z]{2,}", phrase)) >= 2 and phrase not in removed_phrases:
-                        removed_phrases.append(phrase)
+                    if len(re.findall(r"[a-z]{2,}", phrase)) >= 2:
+                        if phrase not in removed_phrases:
+                            removed_phrases.append(phrase)
+                        if is_cond_wrap:
+                            wrapped_phrases.add(phrase)
         added_joined = "\n".join(added_blobs)
-        phrases = [ph for ph in removed_phrases if ph not in added_joined][:4]
+        phrases = [ph for ph in removed_phrases if ph not in added_joined or ph in wrapped_phrases][:4]
         if not phrases:
             continue
         sib_files = sorted(cur_path.parent.glob("*.rs"))[:12]
@@ -1344,8 +1373,9 @@ def _strip_inline_test_edits_for_fallback(
             continue
         orig_text = orig[0].decode("utf-8", errors="replace")
         cur_text = fpath.read_text(encoding="utf-8", errors="replace")
-        restored = _restore_inline_test_regions(orig_text, cur_text)
-        if restored != cur_text:
+        clean_cur = _tools_helpers._strip_in_module_tests(cur_text)
+        restored = _restore_inline_test_regions(orig_text, clean_cur)
+        if restored != clean_cur:
             fpath.write_text(restored, encoding="utf-8")
             changed_any = True
     if not changed_any or not kept:
@@ -1784,13 +1814,19 @@ def _try_degraded_patch_fallback(
         hygiene_conflicts.append("added_inline_tests")
     if _detect_benchmark_test_conflicts(patch_text, state, issue_contract):
         hygiene_conflicts.append("benchmark_test_conflict")
+    passed_regs = len(getattr(state, "_passed_regressions", ()))
+    if passed_regs == 0 and _detect_benchmark_test_conflicts(patch_text, state, issue_contract):
+        setattr(state, "_fallback_blocked_regression", True)
+        state.patch = ""
+        if trace:
+            trace.record("degraded_fallback_rejected", reason="unverified_benchmark_test_conflict")
+        return ""
     if hygiene_conflicts and _detect_non_substantive_patch(patch_text, selected, issue_contract):
         state.patch = ""
         if trace:
             trace.record("degraded_fallback_rejected", reason="hygiene_or_test_isolation_conflict")
         return ""
 
-    passed_regs = len(getattr(state, "_passed_regressions", ()))
     qa_hist = (blackboard or {}).get("qa_history") or []
     last_qa = qa_hist[-1] if qa_hist else {}
     last_qa_decision = str(last_qa.get("decision") or "")
@@ -1966,6 +2002,157 @@ def _detect_uncompiled_struct_field_errors(
                             seen_issues.add(msg)
                             issues.append(msg)
     return issues
+
+
+def _detect_mod_test_import_gaps(
+    state: Any,
+    selected: list[Path],
+    patch_text: str,
+    issue_contract: dict[str, Any] | None = None,
+) -> list[str]:
+    """Flag files using qualified crate::/super:: paths to new public symbols without top-level `use` imports."""
+    if not patch_text or not selected or not hasattr(state, "root"):
+        return []
+    root = Path(state.root).resolve()
+    changes = _patch_file_changes(patch_text)
+    added_prod_all = "\n".join(
+        ln
+        for fpath, data in changes.items()
+        if fpath.endswith(".rs") and not _is_non_prod_path(fpath)
+        for ln in (data.get("added") or ())
+        if not ln.lstrip().startswith("//")
+    )
+    target_syms: set[str] = {
+        m.group(1)
+        for m in re.finditer(
+            r"(?m)^\s*pub(?:\s*\([^)]*\))?\s+(?:async\s+|unsafe\s+|const\s+)?(?:struct|enum|trait|fn|type)\s+([A-Za-z_]\w*)\b",
+            added_prod_all,
+        )
+    }
+    for cand in list((issue_contract or {}).get("new_api_candidates") or ()) + list((issue_contract or {}).get("requested_symbols") or ()):
+        leaf = str(cand).split("::")[-1].strip().strip("`")
+        if leaf and len(leaf) >= 3:
+            target_syms.add(leaf)
+
+    reg_constructed_imports: dict[str, str] = {}
+    if hasattr(state, "get_regression_targets"):
+        try:
+            reg_targets = state.get_regression_targets() or {}
+        except Exception:
+            reg_targets = {}
+        for tinfo in reg_targets.values():
+            r_text = str((tinfo or {}).get("content") or "")
+            if not r_text and (tinfo or {}).get("path"):
+                r_path = Path(str(tinfo["path"]))
+                if not r_path.is_absolute():
+                    r_path = root / r_path
+                if r_path.is_file():
+                    try:
+                        r_text = r_path.read_text(encoding="utf-8", errors="replace")
+                    except OSError:
+                        r_text = ""
+            if not r_text:
+                continue
+            for um in re.finditer(r"(?m)^\s*use\s+([^;]+);", r_text):
+                use_body = re.sub(r"\s+", "", um.group(1))
+                if use_body.startswith(("super::", "self::")):
+                    continue
+                if "::{" in use_body and use_body.endswith("}"):
+                    prefix, _, grp = use_body.partition("::{")
+                    for item in grp[:-1].split(","):
+                        sym_name = item.split("as", 1)[0].strip().removeprefix("r#")
+                        if sym_name and sym_name[:1].isupper() and re.search(rf"\b{re.escape(sym_name)}\s*\{{", r_text):
+                            reg_constructed_imports.setdefault(sym_name, f"{prefix}::{sym_name}")
+                else:
+                    raw_path = use_body.split("as", 1)[0]
+                    sym_name = raw_path.split("::")[-1].strip().removeprefix("r#")
+                    if sym_name and sym_name[:1].isupper() and "::" in raw_path and re.search(rf"\b{re.escape(sym_name)}\s*\{{", r_text):
+                        reg_constructed_imports.setdefault(sym_name, raw_path)
+
+    struct_type_refs: dict[str, set[str]] = {}
+    ckg_obj = getattr(state, "ckg", None)
+    if reg_constructed_imports and ckg_obj is not None and hasattr(ckg_obj, "_all_parsed"):
+        try:
+            for pf in (ckg_obj._all_parsed(exclude_tests=True) or ()):
+                for it in (getattr(pf, "items", ()) or ()):
+                    if not it.get("is_test") and it.get("kind") in ("struct", "enum") and it.get("name"):
+                        refs = {str(t).removeprefix("r#") for t in (it.get("type_refs") or ()) if str(t)[:1].isupper()}
+                        if refs:
+                            struct_type_refs.setdefault(str(it["name"]), set()).update(refs)
+        except Exception:
+            struct_type_refs = {}
+
+    if not target_syms and not reg_constructed_imports:
+        return []
+
+    findings: list[str] = []
+    for rel in selected:
+        rel_str = rel.as_posix()
+        if not rel_str.endswith(".rs") or _is_non_prod_path(rel_str):
+            continue
+        fpath = root / rel
+        if not fpath.is_file():
+            continue
+        added_lines = [
+            ln for ln in ((changes.get(rel_str) or {}).get("added") or ())
+            if not ln.lstrip().startswith("//")
+        ]
+        if not added_lines:
+            continue
+        try:
+            cur_text = _tools_helpers._strip_in_module_tests(fpath.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        ranges = _inline_test_line_ranges(cur_text)
+        if not ranges:
+            continue
+        cur_lines = cur_text.splitlines()
+        test_block = "\n".join(
+            ln
+            for s_ln, e_ln in ranges
+            for ln in cur_lines[max(0, s_ln - 1) : min(len(cur_lines), e_ln)]
+        )
+        if not re.search(r"\buse\s+super\s*::\s*\*\s*;", test_block):
+            continue
+        non_test_lines = [
+            ln for idx, ln in enumerate(cur_lines, 1)
+            if not any(s_ln <= idx <= e_ln for s_ln, e_ln in ranges)
+        ]
+        non_test_text = "\n".join(non_test_lines)
+        added_blob = "\n".join(added_lines)
+        for q_sym in re.findall(r"\b(?:crate|super)::(?:[a-z_][a-z0-9_]*::)*([A-Z][A-Za-z0-9_]*|[a-z_][a-z0-9_]+)\b", added_blob):
+            if q_sym not in target_syms:
+                continue
+            if re.search(rf"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+[^;]*(?:\b{re.escape(q_sym)}\b|crate::\*)", non_test_text):
+                continue
+            msg = f"{rel_str}: uses qualified `{q_sym}` without top-level `use` (breaks in-file `mod tests {{ use super::*; }}`)"
+            if msg not in findings:
+                findings.append(msg)
+                if len(findings) >= 4:
+                    return findings
+        if reg_constructed_imports:
+            touched_types = set(re.findall(r"\b([A-Z][A-Za-z0-9_]*)\b", added_blob))
+            one_hop_parents: dict[str, str] = {}
+            for pty in touched_types:
+                for ftype in struct_type_refs.get(pty, ()):
+                    one_hop_parents.setdefault(ftype, pty)
+            for cand_sym, imp_path in reg_constructed_imports.items():
+                if cand_sym not in touched_types and cand_sym not in one_hop_parents:
+                    continue
+                if re.search(rf"\b(?:struct|enum|trait|type)\s+{re.escape(cand_sym)}\b", cur_text):
+                    continue
+                if re.search(rf"\buse\b[^;]*(?:\b{re.escape(cand_sym)}\b|crate::\*)", non_test_text + "\n" + test_block):
+                    continue
+                via = one_hop_parents.get(cand_sym) or cand_sym
+                msg = (
+                    f"{rel_str}: add top-level `use {imp_path};` (constructed in regression test and referenced via `{via}`) "
+                    f"so inline `mod tests {{ use super::*; }}` can resolve `{cand_sym}`"
+                )
+                if msg not in findings:
+                    findings.append(msg)
+                    if len(findings) >= 4:
+                        return findings
+    return findings
 
 
 def run_deterministic_qa_checks(
@@ -2145,6 +2332,7 @@ def run_deterministic_qa_checks(
     wrapper_workarounds = _detect_wrapper_workarounds(patch_text)
     sibling_pattern_matches = _detect_same_file_sibling_patterns(state, selected)
     sibling_dir_pattern_matches = _detect_same_dir_sibling_patterns(state, selected)
+    mod_test_import_gaps = _detect_mod_test_import_gaps(state, selected, patch_text, issue_contract=issue_contract)
     diff_conflict_risks, diff_conflict_warnings = _detect_diff_conflict_risks(patch_text, issue_contract)
     for w in diff_conflict_warnings:
         warnings.append(f"Diff hygiene: {w}")
@@ -2242,6 +2430,7 @@ def run_deterministic_qa_checks(
         "wrapper_workarounds": wrapper_workarounds,
         "sibling_pattern_matches": sibling_pattern_matches,
         "sibling_dir_pattern_matches": sibling_dir_pattern_matches,
+        "mod_test_import_gaps": mod_test_import_gaps,
         "diff_conflict_risks": diff_conflict_risks,
         "diff_conflict_warnings": diff_conflict_warnings,
         "untouched_paired_siblings": paired_sibling_files,

@@ -686,7 +686,11 @@ def _build_verifier_prompt(
     h_scope = (blackboard.get("horizontal_scope_text") or "").strip()[:1000]
     h_scope_section = f"Horizontal Scope Inventory:\n{h_scope}\n\n" if h_scope else ""
     dispute = blackboard.get("scope_dispute") or {}
-    suspect_list = dispute.get("suspect_traits") or []
+    suspect_list = list(dispute.get("suspect_traits") or [])
+    if not suspect_list and blackboard.get("scope_audit_mode") == "lifetime":
+        suspect_list = _ctx._extract_suspect_rpitit_trait_files(
+            str(blackboard.get("horizontal_scope_text") or "")
+        )
     suspect_note = (
         f" Flagged [suspect] RPITIT pub trait file(s): {suspect_list}. Note: `-> impl Trait` / `async fn` implicitly "
         "captures elided input lifetimes, so shared `'a` on `&'a self`/params over-constrains callers (do NOT accept "
@@ -694,13 +698,20 @@ def _build_verifier_prompt(
         "generic param (e.g. `Type<'a, _>`) makes elision illegal, REJECT and name those trait files in missing_requirements."
         if suspect_list else ""
     )
-    scope_dispute_section = (
-        f"Unresolved Scope Dispute ({dispute.get('mode')}): the plan kept only {dispute.get('plan_files')} although the "
-        f"inventory flagged {dispute.get('flagged')}.{suspect_note} Before APPROVE, read those files and confirm none declares a "
-        "trait/public signature or shared helper this change must also update; otherwise REJECT and name the files "
-        "in missing_requirements. A patch that only works around the symptom in one file is not a fix.\n\n"
-        if dispute else ""
-    )
+    if dispute:
+        scope_dispute_section = (
+            f"Unresolved Scope Dispute ({dispute.get('mode')}): the plan kept only {dispute.get('plan_files')} although the "
+            f"inventory flagged {dispute.get('flagged')}.{suspect_note} Before APPROVE, read those files and confirm none declares a "
+            "trait/public signature or shared helper this change must also update; otherwise REJECT and name the files "
+            "in missing_requirements. A patch that only works around the symptom in one file is not a fix.\n\n"
+        )
+    elif suspect_list:
+        scope_dispute_section = (
+            f"Unresolved Lifetime Trait Scope: no repair plan covered flagged [suspect] RPITIT pub trait file(s) {suspect_list}."
+            f"{suspect_note} Before APPROVE, read those files and verify whether they should also be simplified.\n\n"
+        )
+    else:
+        scope_dispute_section = ""
     reduced_tests_block = _format_reduced_tests_block(blackboard, limit=3)
     reduced_tests_inline = (
         f"- {reduced_tests_block}\n" if reduced_tests_block else ""
@@ -762,10 +773,12 @@ def _build_verifier_prompt(
         f"- Issue-Referenced Source Files Untouched by Diff: {det_qa.get('untouched_referenced_files') or 'None'}\n"
         f"- Static Cargo.toml-Only Regression Test Warning: {det_qa.get('static_manifest_tests') or 'None'}\n"
         f"- Inline #[cfg(test)]/#[test] Blocks Added to Source Diff: {added_inline_tests or 'None'}\n"
-        f"- Pre-existing Inline mod tests Modified in Source Diff: {det_qa.get('modified_inline_tests') or 'None'}\n"
+        f"- Pre-existing Inline mod tests Modified in Source Diff: {det_qa.get('modified_inline_tests') or 'None'} "
+        f"(note: framework-managed `// __TEST_REGRESSION_START..END` or `mod __test_regression_*` blocks are auto-stripped before final submission; never REJECT solely for them)\n"
         f"- Missing Requested APIs Heuristic: {missing_apis or 'None detected'}\n"
         f"- Wrapper / Ad-hoc Adapter Warnings: {det_qa.get('wrapper_workarounds') or 'None'}\n"
         f"- Same-File / Same-Dir Sibling Pattern Warnings: {((det_qa.get('sibling_pattern_matches') or []) + (det_qa.get('sibling_dir_pattern_matches') or [])) or 'None'}\n"
+        f"- In-File Test Scope / Top-Level Import Gaps (inline `#[cfg(test)] mod tests {{ use super::*; }}` needs top-level `use` for these symbols): {det_qa.get('mod_test_import_gaps') or 'None'}\n"
         f"- Dropped Companion Files / Untouched Paired Siblings: {(det_qa.get('dropped_nav_companions') or []) + (det_qa.get('untouched_paired_siblings') or []) or 'None'}\n"
         f"- Diff Conflict / Bloat Risks: {(det_qa.get('diff_conflict_risks') or []) + (det_qa.get('diff_conflict_warnings') or []) or 'None'}\n"
         f"- Doctest Line-Shift Info (informational only; do NOT reject solely for shifted doc lines): {hygiene.get('doctest_shifts') or 'None'}\n"

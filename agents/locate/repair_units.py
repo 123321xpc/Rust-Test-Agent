@@ -469,6 +469,23 @@ class RepairUnitCoordinator:
             targets.update(p.as_posix() for p in self.delta_paths(unit))
             if unit.get("strict_scope") and len(unit.get("paths") or ()) <= 4:
                 targets.update(unit.get("paths") or ())
+        try:
+            parsed_diags = json.loads(text) if isinstance(text, str) else None
+        except ValueError:
+            parsed_diags = None
+        if isinstance(parsed_diags, dict):
+            primary_lt_files: set[str] = set()
+            for err in (parsed_diags.get("diagnostics") or ()):
+                if not isinstance(err, dict) or err.get("level") != "error":
+                    continue
+                if not self._LIFETIME_CODE_RE.search(str(err.get("code") or "")):
+                    continue
+                spans = [sp for sp in (err.get("spans") or ()) if isinstance(sp, dict) and sp.get("file_name")]
+                primary = [sp for sp in spans if sp.get("is_primary")] or spans[:1]
+                for sp in primary:
+                    primary_lt_files.add(str(sp["file_name"]).replace("\\", "/").lstrip("./"))
+            if primary_lt_files:
+                targets &= primary_lt_files
         if targets:
             for code in sorted(codes):
                 self.state.record_lifetime_error(sorted(targets), code)

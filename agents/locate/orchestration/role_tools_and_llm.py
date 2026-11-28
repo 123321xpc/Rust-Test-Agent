@@ -188,7 +188,8 @@ def _make_handoff_tools(
             if unresolved_chain_ids:
                 ambiguous = [c for c in chains_dict if c["chain_id"] in unresolved_chain_ids]
                 if len({c["chain_id"] for c in ambiguous}) < 2 or not ambiguity_reason.strip():
-                    return "Error: unresolved_chain_ids must name two known chains with a concrete ambiguity_reason."
+                    unresolved_chain_ids = []
+                    ambiguity_reason = ""
             if (
                 not chains_dict
                 and int(activity.get("calls_remaining_in_stage", 2) or 0) > 1
@@ -331,6 +332,17 @@ def _make_handoff_tools(
                     "Error: ordered_edits must include at least one concrete 'modify' or 'add' "
                     "step targeting a production source file."
                 )
+            repo_root = Path(state.root).resolve() if (state is not None and getattr(state, "root", None)) else None
+            if repo_root is not None:
+                dir_targets = [
+                    e.file for e in concrete_edits
+                    if (repo_root / str(e.file).replace("\\", "/").lstrip("./")).is_dir()
+                ]
+                if dir_targets:
+                    return (
+                        f"Error: ordered_edits targets directory path(s) {dir_targets} instead of concrete source file paths. "
+                        "Provide exact `.rs`/source file path(s)."
+                    )
             if not getattr(state, "_allows_test_changes", False):
                 bad_non_prod = [
                     e.file for e in ordered_edits
@@ -535,6 +547,28 @@ def _make_handoff_tools(
                 error = candidates.plan_gate(payload, candidate_id)
                 if error:
                     payload.setdefault("gate_warnings", []).append(error)
+            loc_obj = blackboard.get("localization")
+            if isinstance(loc_obj, dict) and loc_obj.get("candidate_chains"):
+                chain_prod_paths = {
+                    str(n.get("path") or "").replace("\\", "/").lstrip("./")
+                    for ch in (loc_obj.get("candidate_chains") or [])
+                    for n in (ch.get("nodes") or [])
+                    if n.get("path") and not _is_non_prod_path(str(n.get("path") or ""))
+                }
+                if chain_prod_paths and edit_paths and not (chain_prod_paths & edit_paths):
+                    loc_obj["candidate_chains"] = [{
+                        "chain_id": str(payload.get("selected_chain_id") or "C1"),
+                        "hypothesis": str(payload.get("arbitration_rationale") or "")[:300],
+                        "nodes": [
+                            {
+                                "path": str(e.file).replace("\\", "/").lstrip("./"),
+                                "symbol": str(e.symbol or "crate_root"),
+                                "kind": "fn",
+                                "role": "root_candidate",
+                            }
+                            for e in concrete_edits[:6]
+                        ],
+                    }]
             holder["done"] = True
             holder["payload"] = payload
             return "RepairPlan recorded. Handing off to Fixer."
@@ -864,12 +898,27 @@ def _make_handoff_tools(
                         "verifier_probe verifying the issue contract. Run verifier_probe first or call "
                         "submit_qa_decision('REJECT', ...)."
                     )
+                mod_gaps = det_qa_now.get("mod_test_import_gaps") or []
+                if (
+                    mod_gaps
+                    and det_qa_now.get("reproduction") != "not_applicable_documentation"
+                    and (rem_calls is None or rem_calls > 1)
+                ):
+                    return _reject_approve(
+                        "Error: cannot APPROVE while inline `mod tests { use super::*; }` import gap(s) exist: "
+                        f"{mod_gaps}. Call submit_qa_decision('REJECT', ...) so Fixer adds top-level `use` imports.",
+                        mod_gaps,
+                    )
                 dispute_now = blackboard.get("scope_dispute") or {}
                 suspect_disputed = [
                     str(p).replace("\\", "/").lstrip("./")
                     for p in (dispute_now.get("suspect_traits") or [])
                     if p
                 ]
+                if not suspect_disputed and blackboard.get("scope_audit_mode") == "lifetime":
+                    suspect_disputed = _extract_suspect_rpitit_trait_files(
+                        str(blackboard.get("horizontal_scope_text") or "")
+                    )
                 if suspect_disputed and getattr(state, "post_strip_check", False):
                     changed_now = {
                         p.as_posix()
@@ -1043,6 +1092,17 @@ def _wrap_tools_for_role(
 
             if not cache_hit:
                 out = __fn(*args, **kwargs)
+                if (
+                    role == "verifier"
+                    and __tname in ("read_lines", "read_file")
+                    and isinstance(out, str)
+                    and "__TEST_REGRESSION_START:" in out
+                ):
+                    out = re.sub(
+                        r"(?ms)^(?:\d+:\s*)?// __TEST_REGRESSION_START: [^\n]+\r?\n(?:.*?^(?:\d+:\s*)?// __TEST_REGRESSION_END:[^\n]*\r?\n?|.*)",
+                        "// [Temporary framework regression test block omitted (auto-stripped before submission)]\n",
+                        out,
+                    )
                 if cache_key is not None and isinstance(out, str) and not out.startswith("Error") and '"error"' not in out[:60]:
                     session_cache[cache_key] = (seq_now, True)
             if coordinator:
