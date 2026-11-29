@@ -219,7 +219,7 @@ def allocate_stage_budgets(max_api_calls: int | None, *, skip_initial_navigator:
         "navigator_cap": max(6, min(22, int(max_api_calls * 0.11))),
         "suggester_cap": max(3, min(12, int(max_api_calls * 0.06))),
         "fixer_attempt_cap": max(24, min(85, int(max_api_calls * 0.55))) if skip_initial_navigator else max(16, min(55, int(max_api_calls * 0.30))),
-        "verifier_cap": max(3, min(6, reserve + 2)),
+        "verifier_cap": max(3, min(8, reserve + 5)),
         "verifier_reserve": reserve,
     }
 

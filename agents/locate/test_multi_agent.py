@@ -2985,7 +2985,7 @@ def test_stage2_modular_loader_additive_plan_qa_budget_and_test_boundary(tmp_pat
             "navigator_cap": 16,
             "suggester_cap": 9,
             "fixer_attempt_cap": 45,
-            "verifier_cap": 5,
+            "verifier_cap": 8,
             "verifier_reserve": 3,
         }
 

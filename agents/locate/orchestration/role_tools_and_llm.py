@@ -507,6 +507,7 @@ def _make_handoff_tools(
             companion_checklist: list[str] = []
             for cand in (
                 nav_additive_candidates
+                + missing_suspect_traits
                 + list(blackboard.get("horizontal_sibling_candidates") or ())
                 + paired_additive
                 + list(blackboard.get("preserved_unplanned_paths") or ())
@@ -816,6 +817,26 @@ def _make_handoff_tools(
                             f"Use read_lines on {unread_paired} to inspect them directly (ignoring identifier casing differences) before calling APPROVE.",
                             unread_paired,
                         )
+                dir_sib_items = [
+                    it for it in (det_qa_now.get("sibling_dir_pattern_matches") or ())
+                    if isinstance(it, dict) and it.get("sibling")
+                ]
+                unread_dir_sibs = sorted({
+                    str(it["sibling"]).replace("\\", "/").lstrip("./")
+                    for it in dir_sib_items
+                    if str(it["sibling"]).replace("\\", "/").lstrip("./") not in ver_read
+                })
+                if unread_dir_sibs:
+                    sib_refs = "; ".join(
+                        f"{it['sibling']}:{it.get('line', 1)} ({it.get('pattern', '')})"
+                        for it in dir_sib_items[:4]
+                    )
+                    return _reject_approve(
+                        f"Error: Same-directory sibling file(s) {unread_dir_sibs} contain matching error/edge branches ({sib_refs}) "
+                        "that Fixer did not inspect/update. Use read_lines on those exact line(s) to verify whether they must also be fixed "
+                        "or call submit_qa_decision('REJECT', ..., missing_requirements=...) so Fixer updates them.",
+                        unread_dir_sibs,
+                    )
                 probes = activity.get("probe_results") or []
                 failing_reg_probes = [
                     p for p in probes
@@ -929,7 +950,7 @@ def _make_handoff_tools(
                         p for p in suspect_disputed
                         if p not in changed_now and p not in lt_exempt_now
                     ]
-                    if unresolved_suspect and (rem_calls is None or rem_calls > 1):
+                    if unresolved_suspect:
                         return _reject_approve(
                             f"Error: cannot APPROVE while [suspect] RPITIT pub trait file(s) {unresolved_suspect} remain "
                             "unedited without compiler counterevidence (E0491/E0106/E0700). `-> impl Trait` implicitly "

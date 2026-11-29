@@ -1511,13 +1511,16 @@ def _detect_comment_only_doctest_shifts(patch_text: str, state: Any, selected: l
                 ln[1:].strip() == "" or ln[1:].lstrip().startswith(("//", "///", "//!", "/*", "*", "*/", "#[doc"))
                 for ln in h
             )
-            doc_or_blank_delta = sum(
+            blank_delta = sum(
                 (1 if ln.startswith("+") else -1)
                 for ln in h
-                if ln[1:].strip() == "" or ln[1:].lstrip().startswith(("///", "//!", "#[doc"))
+                if ln[1:].strip() == ""
             )
             if all_comment_or_blank:
                 bad.append(f"{fpath} (delta={h_delta:+d} from doc/comment/blank lines above doctests)")
+                break
+            if h_delta < 0 and blank_delta < 0:
+                bad.append(f"{fpath} (delta={h_delta:+d}, deleted {abs(blank_delta)} blank line(s) above doctests)")
                 break
     return bad
 
@@ -1742,6 +1745,29 @@ def _try_degraded_patch_fallback(
 
     from_compiling_snapshot = False
     patch_text = _relaxed_source_patch(state)
+    if patch_text and allow_unverified_compiling and getattr(state, "_last_compiling_prod_snapshot", None) is not None:
+        stuck_fb = state.stuck_status() if hasattr(state, "stuck_status") else {}
+        cur_rev_fb = getattr(state, "_revision", None)
+        last_t_fail = stuck_fb.get("last_test_failure") or {}
+        has_rev_test_ce = bool(
+            last_t_fail
+            and (cur_rev_fb is None or last_t_fail.get("observed_revision") == cur_rev_fb)
+            and any(
+                not any("test_regression_" in str(sp.get("file_name") or "") for sp in (ce.get("spans") or ()))
+                for ce in (last_t_fail.get("compile_errors") or ())
+                if isinstance(ce, dict)
+            )
+        )
+        has_rev_chk_ce = bool(
+            stuck_fb.get("last_check_errors")
+            and (cur_rev_fb is None or getattr(state, "_last_check_rev", None) == cur_rev_fb)
+            and not (
+                hasattr(state, "is_untouched_test_only_diagnostics")
+                and state.is_untouched_test_only_diagnostics(stuck_fb.get("last_check_errors") or [])
+            )
+        )
+        if has_rev_test_ce or has_rev_chk_ce:
+            patch_text = ""
     if (
         patch_text
         and allow_unverified_compiling

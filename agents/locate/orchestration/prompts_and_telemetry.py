@@ -728,6 +728,9 @@ def _build_verifier_prompt(
     raw_untouched.extend(blackboard.get("horizontal_sibling_candidates") or [])
     raw_untouched.extend(blackboard.get("additive_companion_checklist") or [])
     raw_untouched.extend(blackboard.get("dropped_nav_companions") or [])
+    for it in (det_qa.get("sibling_dir_pattern_matches") or []):
+        if isinstance(it, dict) and it.get("sibling"):
+            raw_untouched.append(it["sibling"])
     for edit in ((verifier_plan or {}).get("ordered_edits") or []):
         if (edit.get("action") or "modify").strip().lower() in ("modify", "add") and edit.get("file"):
             raw_untouched.append(edit.get("file"))

@@ -698,9 +698,11 @@ def _select_initial_entry_node(
         all_prod = []
 
     if len(all_prod) >= 8:
+        root_dir = Path(ctx.state.root).resolve() if getattr(ctx.state, "root", None) else None
         ref_files = [
             f for f in (ctx.issue_contract.get("referenced_files") or ())
             if f and not _is_non_prod_path(str(f))
+            and (root_dir is None or (root_dir / str(f).replace("\\", "/").lstrip("./")).is_file())
         ]
         req_raw = [
             str(s).strip().strip("`")
@@ -730,11 +732,11 @@ def _select_initial_entry_node(
                         and any(ow == enc or enc.startswith(ow + "<") or ow in re.findall(r"[A-Za-z_]\w*", enc) for ow in req_owned_defs[iname])
                     ):
                         exact_def_files.add(pf.rel_path)
-        sym_blind_or_ambig = (not req_raw) or (len(exact_def_files) == 0) or (len(exact_def_files) >= 3)
+        sym_blind = (not req_raw) or (len(exact_def_files) == 0)
         rt = ctx.blackboard.get("reduced_tests") or {}
         top_rrf = max((float(h.get("rrf_score") or 0.0) for h in (hits or ())), default=0.0)
         low_retrieval_conf = (not aligned_chains) or (int(rt.get("direct_count") or 0) == 0 and top_rrf < 0.015)
-        if not ref_files and sym_blind_or_ambig and low_retrieval_conf:
+        if not ref_files and (sym_blind or (len(exact_def_files) >= 3 and low_retrieval_conf)):
             return "navigator", ["blind_initial_localization"]
 
     needs_sug, sug_reasons = _has_high_fanout_for_suggester(ctx)
@@ -1764,12 +1766,35 @@ def _exec_verifier_step(ctx: SimpleNamespace, det_qa: dict[str, Any]) -> tuple[s
         for p in probes
     )
     ctx.blackboard["_last_ver_probe_failed"] = any_probe_failed
+    dispute_now = ctx.blackboard.get("scope_dispute") or {}
+    suspect_traits_now = [
+        str(p).replace("\\", "/").lstrip("./")
+        for p in (dispute_now.get("suspect_traits") or ())
+        if p
+    ]
+    if not suspect_traits_now and ctx.blackboard.get("scope_audit_mode") == "lifetime":
+        suspect_traits_now = _ctx._extract_suspect_rpitit_trait_files(
+            str(ctx.blackboard.get("horizontal_scope_text") or "")
+        )
+    changed_ver = {p.as_posix() for p in (selected or ())}
+    lt_exempt_ver = _lifetime_counterevidence_files(ctx.state, ctx.blackboard)
+    has_unresolved_suspect = any(
+        p not in changed_ver and p not in lt_exempt_ver for p in suspect_traits_now
+    )
+    ver_read_paths = _activity_inspected_paths(ver_activity)
+    has_unread_dir_sibs = any(
+        str(it.get("sibling") or "").replace("\\", "/").lstrip("./") not in ver_read_paths
+        for it in (det_qa.get("sibling_dir_pattern_matches") or ())
+        if it.get("sibling")
+    )
     det_qa_clean = bool(
         det_qa.get("ok")
         and not det_qa.get("existing_test_failures")
         and not det_qa.get("missing_contract_apis")
         and not det_qa.get("passed_on_original")
         and not any_probe_failed
+        and not has_unresolved_suspect
+        and not has_unread_dir_sibs
     )
     if not ver_payload:
         blocked = ver_activity.get("_last_blocked_approve") or {}
@@ -2442,6 +2467,12 @@ def run_graph_agent(
                     "Add separate top-level `use` imports for newly added/qualified symbols so inline `#[cfg(test)] mod tests { use super::*; }` can resolve them: "
                     + "; ".join(mod_test_import_gaps[:3])
                 )
+            comment_doctest_shifts = list(det_qa.get("comment_doctest_shifts") or [])
+            if comment_doctest_shifts:
+                nudge_parts.append(
+                    "Preserve original blank/doc line count above downstream doctests (avoid deleting unrelated blank lines above doctests): "
+                    + "; ".join(comment_doctest_shifts[:2])
+                )
             if nudge_parts:
                 ctx.blackboard["_det_qa_soft_nudge_done"] = True
                 msg = "Deterministic QA review check (one-time): " + " | ".join(nudge_parts)
@@ -2482,11 +2513,14 @@ def run_graph_agent(
                 det_qa.get("reproduction") == "paired_red_green"
                 or det_qa.get("reproduction") == "not_applicable_documentation"
             )
+            and det_qa.get("post_strip_status") in ("passed", "not_run")
             and not det_qa.get("passed_on_original")
             and not det_qa.get("missing_contract_apis")
             and not det_qa.get("existing_test_failures")
             and not det_qa.get("added_inline_tests")
             and not det_qa.get("modified_inline_tests")
+            and not det_qa.get("untested_integration_targets")
+            and not det_qa.get("untouched_referenced_files")
             and not has_plan_conflict_risk
             and not scope_audit_required
             and not dropped_unhandled_companions

@@ -123,3 +123,61 @@ def test_401_non_transient_and_exhausted_bound(tmp_path, monkeypatch):
     finally:
         c2.close()
     assert sleeps == [5.0, 5.0, 5.0]
+
+
+def test_transient_401_408_409_429_and_transport_retry_every_5s_without_abort(tmp_path, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr('time.sleep', sleeps.append)
+
+    # Default auth_error_retries=None retries >3 consecutive 401 auth_unavailable errors until recovery
+    c_auth = TraceHTTPClient(TraceRecorder(tmp_path / 'auth_inf.jsonl'), max_calls=2)
+    auth_responses = iter([
+        httpx.Response(401, json={'error': {'code': 'auth_unavailable', 'message': 'invalidated oauth token'}}),
+        httpx.Response(401, json={'error': {'code': 'auth_unavailable', 'message': 'invalidated oauth token'}}),
+        httpx.Response(401, json={'error': {'code': 'auth_unavailable', 'message': 'invalidated oauth token'}}),
+        httpx.Response(401, json={'error': {'code': 'auth_unavailable', 'message': 'invalidated oauth token'}}),
+        httpx.Response(200, json={'choices': [{'message': {'content': 'auth recovered'}}]}),
+    ])
+    c_auth._transport = httpx.MockTransport(lambda request: next(auth_responses))
+    c_auth._mounts = {}
+    try:
+        res = c_auth.post('https://example.test/v1/chat/completions', json={'messages': []})
+        assert res.status_code == 200
+        assert c_auth.remaining_calls == 1
+    finally:
+        c_auth.close()
+    assert sleeps == [5.0, 5.0, 5.0, 5.0]
+
+    # 408 / 409 / 429 and httpx.TransportError retry every 5s when transport_error_retries=None
+    sleeps.clear()
+    rec = TraceRecorder(tmp_path / 'all_transient.jsonl')
+    c_all = TraceHTTPClient(rec, max_calls=2, transport_error_retries=None)
+    calls = 0
+
+    def handler(request):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(408, request=request, json={'error': 'timeout'})
+        if calls == 2:
+            return httpx.Response(409, request=request, json={'error': 'conflict'})
+        if calls == 3:
+            return httpx.Response(429, request=request, json={'error': 'rate limit'})
+        if calls == 4:
+            raise httpx.ReadTimeout('timed out', request=request)
+        if calls == 5:
+            raise httpx.RemoteProtocolError('peer closed connection', request=request)
+        return httpx.Response(200, request=request, json={'choices': [{'message': {'content': 'ok'}}]})
+
+    c_all._transport = httpx.MockTransport(handler)
+    c_all._mounts = {}
+    try:
+        res = c_all.post('https://example.test/v1/chat/completions', json={'messages': []})
+        assert res.status_code == 200
+        assert res.json()['choices'][0]['message']['content'] == 'ok'
+        assert c_all.remaining_calls == 1
+    finally:
+        c_all.close()
+    assert sleeps == [5.0, 5.0, 5.0, 5.0, 5.0]
+    events = entries(tmp_path / 'all_transient.jsonl')
+    assert [e['event'] for e in events].count('api_retry') == 5

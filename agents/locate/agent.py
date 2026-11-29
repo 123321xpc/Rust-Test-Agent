@@ -354,7 +354,7 @@ def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_ca
                 trace.record("rust_environment", **info)
             issue = (f"Evaluation Rust environment: {info['rustc']}; {info['cargo']} "
                      f"(source: {info['source']}).\n\n{issue}")
-        client = TraceHTTPClient(trace, max_calls=max_api_calls)
+        client = TraceHTTPClient(trace, max_calls=max_api_calls, transport_error_retries=None)
         if hasattr(state, "set_budget"):
             state.set_budget(client)
         try:
