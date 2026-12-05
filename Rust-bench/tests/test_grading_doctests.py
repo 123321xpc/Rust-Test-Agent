@@ -48,3 +48,43 @@ def test_doctest_workspace_prefix_and_rustdoc_formatting_match():
     }
     assert grading.test_failed("src/lib.rs - (line 10) - compile", ambig_sm)
     assert grading.test_passed("crate_a/src/lib.rs - (line 10) - compile", ambig_sm)
+
+
+def test_doctest_ignored_block_does_not_shadow_shifted_runnable_doctest():
+    # Mirrors async-graphql-10: each macro has an ignored doc example and a runnable one
+    # whose line numbers shift by -2 lines when fewer lines are added above them.
+    log = "\n".join([
+        "test src/lib.rs - Object (line 182) ... ignored",
+        "test src/lib.rs - Object (line 191) ... ok",
+        "test src/lib.rs - Interface (line 426) ... ignored",
+        "test src/lib.rs - Interface (line 438) ... ok",
+    ])
+    sm = parse_log_cargo(log)
+    f2p = [
+        "src/lib.rs - Object (line 193)",
+        "src/lib.rs - Interface (line 440)",
+    ]
+    report = grading.get_eval_tests_report(sm, {FAIL_TO_PASS: f2p, PASS_TO_PASS: []})
+    assert report[FAIL_TO_PASS]["success"] == f2p
+    assert report[FAIL_TO_PASS]["failure"] == []
+    assert grading.classify_detailed_status(report) == DetailedResolvedStatus.RESOLVED.value
+
+
+def test_doctest_ordered_pairing_across_uniform_line_shift():
+    log = "\n".join([
+        "test src/lib.rs - Foo::new (line 8) - compile ... ok",
+        "test src/lib.rs - Foo::new (line 18) - compile ... ok",
+    ])
+    sm = parse_log_cargo(log)
+    f2p = [
+        "src/lib.rs - Foo::new (line 10) - compile",
+        "src/lib.rs - Foo::new (line 20) - compile",
+    ]
+    report = grading.get_eval_tests_report(sm, {FAIL_TO_PASS: f2p, PASS_TO_PASS: []})
+    assert report[FAIL_TO_PASS]["success"] == f2p
+    assert report[FAIL_TO_PASS]["failure"] == []
+
+    # Missing one of the two runnable doctests must still fail both when gold expects 2
+    partial_sm = {"src/lib.rs - Foo::new (line 8) - compile": "PASSED"}
+    partial_report = grading.get_eval_tests_report(partial_sm, {FAIL_TO_PASS: f2p, PASS_TO_PASS: []})
+    assert partial_report[FAIL_TO_PASS]["failure"] == f2p

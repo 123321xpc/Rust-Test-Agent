@@ -28,6 +28,7 @@ pub fn run(
     output: &Path,
     exec_command: &str,
     clean_after: bool,
+    keep_deps: bool,
     force: bool,
     propagate: bool,
     max_depth: Option<u32>,
@@ -54,6 +55,7 @@ pub fn run(
         exec_command,
         test_project,
         clean_after,
+        keep_deps,
         force,
         propagation_config,
         trace_tool_path,
@@ -158,6 +160,7 @@ fn execute_flow_steps(
     exec_command: &str,
     test_project: &Path,
     clean_after: bool,
+    keep_deps: bool,
     force: bool,
     propagation_config: Option<PropagationConfig>,
     trace_tool_path: Option<&Path>,
@@ -166,12 +169,12 @@ fn execute_flow_steps(
     if clean_after {
         if let Err(e) = backup_files_before_instrumentation(parsed_specs, force) {
             // Even if backup fails, try to clean up before exiting
-            let _ = handle_cleanup_and_restoration(all_projects, parsed_specs, &Err(e.into()));
+            let _ = handle_cleanup_and_restoration(all_projects, parsed_specs, keep_deps, &Err(e.into()));
             // Return the original backup error
             return Err(anyhow::anyhow!("Backup failed, aborting flow."));
         }
     }
-
+    
     // 2. Execute the main flow steps
     let main_result = execute_main_flow_steps(
         all_projects,
@@ -183,10 +186,10 @@ fn execute_flow_steps(
         propagation_config,
         trace_tool_path,
     );
-
+    
     // 3. Handle cleanup and restoration
     if clean_after {
-        if let Err(cleanup_err) = handle_cleanup_and_restoration(all_projects, parsed_specs, &main_result) {
+        if let Err(cleanup_err) = handle_cleanup_and_restoration(all_projects, parsed_specs, keep_deps, &main_result) {
             // If cleanup fails, we must return this error, as it might leave the user's
             // project in a dirty state.
             return main_result.and(Err(cleanup_err));
@@ -430,6 +433,7 @@ fn restore_files_from_backup(parsed_specs: &[InstrumentSpec]) -> Result<()> {
 fn handle_cleanup_and_restoration(
     all_projects: &HashSet<PathBuf>,
     parsed_specs: &[InstrumentSpec],
+    keep_deps: bool,
     main_result: &Result<()>,
 ) -> Result<()> {
     match main_result {
@@ -446,7 +450,7 @@ fn handle_cleanup_and_restoration(
     match restore_files_from_backup(parsed_specs) {
         Ok(()) => {
             // Clean up project dependencies and configurations
-            match clean_project_dependencies(all_projects) {
+            match clean_project_dependencies(all_projects, keep_deps) {
                 Ok(()) => {
                     println!("Cleanup completed");
                 }
@@ -473,15 +477,17 @@ fn handle_cleanup_and_restoration(
 }
 
 /// Clean project dependencies and configurations (without touching source files)
-fn clean_project_dependencies(all_projects: &HashSet<PathBuf>) -> Result<()> {
+fn clean_project_dependencies(all_projects: &HashSet<PathBuf>, keep_deps: bool) -> Result<()> {
     use crate::utils::fs::find_cargo_toml;
     use crate::utils::cargo::remove_dependencies_from_cargo_toml;
     use std::fs;
     
     for project_path in all_projects {
-        // Remove trace dependencies from Cargo.toml
-        if let Ok(cargo_toml_path) = find_cargo_toml(project_path) {
-            let _ = remove_dependencies_from_cargo_toml(&cargo_toml_path);
+        if !keep_deps {
+            // Remove trace dependencies from Cargo.toml
+            if let Ok(cargo_toml_path) = find_cargo_toml(project_path) {
+                let _ = remove_dependencies_from_cargo_toml(&cargo_toml_path);
+            }
         }
         
         // Remove trace_config.rs if it exists

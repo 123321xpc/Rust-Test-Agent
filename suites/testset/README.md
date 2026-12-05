@@ -19,18 +19,19 @@ Cargo crate 和 Git 依赖保存在服务器共享目录 `~/xpc/cargo-cache/`，
 ~/xpc/suites/testset/testbench --agent normal
 ~/xpc/suites/testset/testbench --agent swe-agent
 ~/xpc/suites/testset/testbench --agent RustForger
-~/xpc/suites/testset/testbench --agent ACI-impr
-~/xpc/suites/testset/testbench --agent graph
-~/xpc/suites/testset/testbench --agent CKG
+~/xpc/suites/testset/testbench --agent locate
+~/xpc/suites/testset/testbench --agent openhands
+~/xpc/suites/testset/testbench --agent agentless
+~/xpc/suites/testset/testbench --agent specrover
 
 # 也可按顺序运行全部注册智能体（默认后台、直连）
 ~/xpc/suites/testset/testbench --agent all --max-workers 2 --timeout 1800
 
 # 单次覆盖 .env 和 shell 环境中的 MODEL
-~/xpc/suites/testset/testbench --agent CKG --model deepseek-v4.1-flash
+~/xpc/suites/testset/testbench --agent locate --model deepseek-v4.1-flash
 
 # 前台执行：指定 --foreground
-~/xpc/suites/testset/testbench --foreground --agent graph --instance BurntSushi__ripgrep-2209
+~/xpc/suites/testset/testbench --foreground --agent locate --instance BurntSushi__ripgrep-2209
 
 # 如需使用本地代理和反向隧道，指定 --network proxy
 ~/xpc/suites/testset/testbench --agent normal --network proxy

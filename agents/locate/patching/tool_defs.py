@@ -30,6 +30,7 @@ def _load_locate_module(rel_path: str):
 
 _syntax = _load_locate_module("patching/syntax_hygiene.py")
 _state_mod = _load_locate_module("patching/patch_state.py")
+_rust_tools_mod = _load_locate_module("rust_tools.py")
 PatchState = _state_mod.PatchState
 _append_cargo_feature_flags = _syntax._append_cargo_feature_flags
 _apply_one_replacement = _syntax._apply_one_replacement
@@ -65,7 +66,7 @@ _workspace_member_manifests = _syntax._workspace_member_manifests
 find_unmodified_sibling_patterns = _syntax.find_unmodified_sibling_patterns
 
 
-def make_tools(repo_path, benchmark_version=None, require_reproduction=False, post_strip_check=True, instance_id=None):
+def make_tools(repo_path, benchmark_version=None, require_reproduction=False, post_strip_check=True, instance_id=None, enable_ckg=True):
     """Return tools and state; call state.close() after the agent run."""
     repo = Path(repo_path).resolve(strict=True)
     if not repo.is_dir():
@@ -190,16 +191,67 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             "or solve the issue using dependencies already in Cargo.lock."
         )
 
+    cargo_check_ref: list[Any] = [None]
+
+    def _nearest_manifest_rel(rel_paths: list[str]) -> str:
+        manifests: set[str] = set()
+        for rp in rel_paths:
+            cur = (root / rp).resolve().parent
+            while cur != root.parent and cur.is_relative_to(root):
+                cand = cur / "Cargo.toml"
+                if cand.is_file():
+                    manifests.add(cand.relative_to(root).as_posix())
+                    break
+                cur = cur.parent
+        if len(manifests) == 1:
+            return next(iter(manifests))
+        if (root / "Cargo.toml").is_file():
+            return "Cargo.toml"
+        return next(iter(sorted(manifests)), "Cargo.toml")
+
     @tool
-    def read_file(path: str) -> str:
-        """List a directory or read small UTF-8 files (files over 250 lines are previewed with line numbers; use read_lines for source files); paths are repository-relative."""
+    def read_file(
+        path: str,
+        start_line: int | None = None,
+        end_line: int | None = None,
+        ranges: list[list[int]] | None = None,
+    ) -> str:
+        """List a directory or read a UTF-8 file (full if <=400 lines/24KB, else previewed; pass `start_line`/`end_line` or `ranges=[[s,e],...]` for numbered ranges)."""
         try:
+            if ranges is not None:
+                if start_line is not None or end_line is not None:
+                    raise ValueError("Provide either start_line/end_line or ranges, not both")
+                if not isinstance(ranges, list) or not ranges:
+                    raise ValueError("ranges must be a non-empty list of [start_line, end_line] pairs")
+                chunks = []
+                for item in ranges[:8]:
+                    if not isinstance(item, (list, tuple)) or len(item) != 2:
+                        raise ValueError("Each range in ranges must be [start_line, end_line]")
+                    s_val, e_val = int(item[0]), (int(item[1]) if item[1] is not None else None)
+                    chunks.append(
+                        _rust_tools_mod.read_numbered_lines(
+                            root, resolve_path, path, start_line=s_val, end_line=e_val, default_window=200
+                        )
+                    )
+                out_chunks = "\n---\n".join(chunks)
+                if len(ranges) > 8:
+                    out_chunks += f"\n[Notice: returned first 8 of {len(ranges)} requested ranges]"
+                return out_chunks
+            if start_line is not None or end_line is not None:
+                return _rust_tools_mod.read_numbered_lines(
+                    root,
+                    resolve_path,
+                    path,
+                    start_line=1 if start_line is None else start_line,
+                    end_line=end_line,
+                    default_window=200,
+                )
             target = resolve_path(path)
             if target.is_dir():
                 return "\n".join(p.name + ("/" if p.is_dir() else "") for p in sorted(target.iterdir()) if p.name != ".git") or "(empty directory)"
             content = target.read_bytes().decode("utf-8")
             lines = content.splitlines()
-            if len(lines) > 250 or len(content) > 15000:
+            if len(lines) > 400 or len(content) > 24000:
                 total_lines = len(lines)
                 head = "\n".join(f"{idx}: {ln}" for idx, ln in enumerate(lines[:120], 1))
                 tail_start = max(121, total_lines - 29)
@@ -208,16 +260,16 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                     f"[File: {target.relative_to(root).as_posix()} ({total_lines} lines total)]\n"
                     f"{head}\n"
                     f"... [File has {total_lines} lines ({len(content)} chars); displaying lines 1-120 and {tail_start}-{total_lines}. "
-                    f"Use read_lines('{path}', start_line, end_line) to inspect specific ranges, "
+                    f"Use read_file('{path}', start_line=..., end_line=...) or read_file('{path}', ranges=[[s1, e1], ...]) to inspect specific ranges, "
                     f"or search_code to locate definitions] ...\n"
                     f"{tail}"
                     f"\n[Note: only lines 1-120 and {tail_start}-{total_lines} are shown above. "
-                    f"To read the whole file call read_lines('{path}', 1, {total_lines}); "
-                    f"to read a specific range call read_lines('{path}', start_line, end_line). "
-                    f"Do not call read_file again on this path — it returns the same partial view.]"
+                    f"To read the whole file call read_file('{path}', start_line=1, end_line={total_lines}); "
+                    f"to read a specific range call read_file('{path}', start_line=..., end_line=...). "
+                    f"Do not call read_file('{path}') without start_line/end_line/ranges again — it returns the same partial view.]"
                 )
             return content
-        except (OSError, UnicodeError, ValueError) as exc:
+        except (OSError, UnicodeError, ValueError, TypeError) as exc:
             return f"Error reading {path}: {exc}"
 
     def _prepare_write_file(path: str, content: str | None, force: bool = False) -> dict[str, Any]:
@@ -247,7 +299,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             if _contains_compression_placeholder(content):
                 raise ValueError(
                     "Input contains a history-compression omission placeholder; "
-                    "use read_lines to inspect the actual file instead of copying omitted markers."
+                    "use read_file(..., start_line=..., end_line=...) to inspect the actual file instead of copying omitted markers."
                 )
             existing_text = (
                 target.read_text(encoding="utf-8", errors="replace")
@@ -264,7 +316,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             ):
                 raise ValueError(
                     "Refusing to replace an existing Rust source file with comments or blank lines only. "
-                    "Use read_lines to inspect the complete source, or pass force=true for an intentional rollback."
+                    "Use read_file(..., start_line=..., end_line=...) to inspect the complete source, or pass force=true for an intentional rollback."
                 )
             _check_rust_syntax(relative.as_posix(), content, original_content=existing_text)
             if (
@@ -629,10 +681,10 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         path: str,
         content: str,
         target_src: str | None = None,
-        run_now: bool = False,
+        run_now: bool = True,
         replace_broken_lock_reason: str = "",
     ) -> str:
-        """Create/update temporary regression test: integration (`tests/test_regression_<name>.rs`) or in-module (`target_src='src/...'`). Pass `replace_broken_lock_reason` (>=20 chars) once to fix a broken locked test."""
+        """Create/update temporary regression test: integration (`tests/test_regression_<name>.rs`) or in-module (`target_src='src/...'`). Executes immediately by default (`run_now=True`); pass `replace_broken_lock_reason` (>=20 chars) once to fix a broken locked test."""
         try:
             if _contains_compression_placeholder(content):
                 raise ValueError(
@@ -735,6 +787,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                 )
                 if recheck_err:
                     return recheck_err
+                state._regression_write_attempts += 1
                 _cleanup_other_regression_tests(reg_key, keep_in_module_rel=relative)
                 msg = f"Mounted temporary in-module regression test '{clean_name}' at end of {relative.as_posix()}."
                 manifest_file = manifest_dir / "Cargo.toml"
@@ -745,12 +798,22 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                         "If testing a requested public API/type/struct field, ALSO verify crate-boundary accessibility "
                         "via a standalone tests/test_regression_<name>.rs test so external callers do not hit E0425/E0412/E0423.]"
                     )
-                if run_now:
+                if run_now and manifest_file.is_file() and shutil.which("cargo"):
                     if kind == "bin" and bin_name:
                         run_res = cargo_test.func(manifest_path=manifest_rel.as_posix(), bin_target=bin_name, test_filter=clean_name)
                     else:
                         run_res = cargo_test.func(manifest_path=manifest_rel.as_posix(), lib=True, test_filter=clean_name)
                     msg += f"\n\n[Auto-run result for {clean_name}]:\n{run_res}"
+                    if (
+                        (state._regression_compile_failures >= 2 or state._regression_write_attempts >= 3)
+                        and reg_key not in state._passed_regressions
+                        and (str(reg_key[0]), reg_key[1]) in state._compile_failed_regressions
+                    ):
+                        msg += (
+                            "\n\n[TDD Waiver Notice: repeated temporary regression test compile/setup failures detected. "
+                            "Do NOT loop on write_regression_test; verify your production fix with edit_file(..., check=True) or cargo_test(check_only=True) / existing "
+                            "cargo_test targets and call submit_for_qa(summary=..., unreproduced_reason=...) for QA review.]"
+                        )
                 return msg
 
             target = resolve_path(path)
@@ -820,6 +883,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             )
             if recheck_err:
                 return recheck_err
+            state._regression_write_attempts += 1
             _cleanup_other_regression_tests(reg_key)
             msg = f"Updated temporary regression test {relative.as_posix()} in the working copy."
             if _is_static_manifest_only_test(content):
@@ -827,7 +891,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                     " [Warning: this regression test only reads Cargo.toml text statically without running cargo "
                     "or exercising crate code; write a real compilation/runtime test instead.]"
                 )
-            if run_now:
+            if run_now and manifest_abs.is_file() and shutil.which("cargo"):
                 manifest_rel = manifest_rel_path.as_posix()
                 run_res = cargo_test.func(manifest_path=manifest_rel, test_target=relative.stem)
                 if "no test target named" in run_res:
@@ -854,6 +918,16 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                         f"directory or use target_src='<crate>/src/...'.\n\n[Auto-run output]:\n{run_res}"
                     )
                 msg += f"\n\n[Auto-run result for {relative.stem}]:\n{run_res}"
+                if (
+                    (state._regression_compile_failures >= 2 or state._regression_write_attempts >= 3)
+                    and reg_key not in state._passed_regressions
+                    and (str(reg_key[0]), reg_key[1]) in state._compile_failed_regressions
+                ):
+                    msg += (
+                        "\n\n[TDD Waiver Notice: repeated temporary regression test compile/setup failures detected. "
+                        "Do NOT loop on write_regression_test; verify your production fix with edit_file(..., check=True) or cargo_test(check_only=True) / existing "
+                        "cargo_test targets and call submit_for_qa(summary=..., unreproduced_reason=...) for QA review.]"
+                    )
             return msg
         except (OSError, UnicodeError, ValueError) as exc:
             return f"Error writing regression test {path}: {exc}"
@@ -955,8 +1029,10 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         edits: list[dict] | None = None,
         start_line: int | None = None,
         end_line: int | None = None,
+        check: bool = False,
+        check_package: str = "",
     ) -> str:
-        """Replace exact text in existing UTF-8 file(s) atomically (`old_text`/`new_text` or `edits=[{path,old_text,new_text,...}]`); optional `start_line`/`end_line` anchor."""
+        """Replace exact text in existing UTF-8 file(s) atomically (`old_text`/`new_text` or `edits=[{path,old_text,new_text,...}]`); optional `start_line`/`end_line` anchor, or `check=True` to run `cargo check` immediately."""
         rel_key = path or "multi_file"
         try:
             grouped: dict[Path, list[tuple[str, str, int | None, int | None]]] = {}
@@ -976,7 +1052,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                     if _contains_compression_placeholder(item["new_text"]):
                         raise ValueError(
                             "new_text contains a history-compression omission placeholder; "
-                            "read the actual lines with read_lines instead of copying omitted markers."
+                            "read the actual lines with read_file(..., start_line=..., end_line=...) instead of copying omitted markers."
                         )
                     grouped.setdefault(item_rel, []).append((
                         item["old_text"],
@@ -992,7 +1068,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                 if _contains_compression_placeholder(new_text):
                     raise ValueError(
                         "new_text contains a history-compression omission placeholder; "
-                        "read the actual lines with read_lines instead of copying omitted markers."
+                        "read the actual lines with read_file(..., start_line=..., end_line=...) instead of copying omitted markers."
                     )
                 grouped[item_rel] = [(old_text, new_text, start_line, end_line)]
 
@@ -1077,6 +1153,10 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                 out_text += _ckg_cross_file_impact_notice(
                     root, state, rs_paths, changed_lines=changed_map or None
                 )
+            if check and rs_paths and cargo_check_ref[0] is not None:
+                manifest_rel = "Cargo.toml" if check_package and (root / "Cargo.toml").is_file() else _nearest_manifest_rel(rs_paths)
+                chk_out = cargo_check_ref[0](manifest_path=manifest_rel, package=check_package)
+                out_text += f"\n\n[cargo_check ({manifest_rel})]:\n{chk_out}"
             return out_text
         except (OSError, UnicodeError, ValueError) as exc:
             err_label = path or rel_key
@@ -1230,6 +1310,15 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                 )
                 if probe == "assertion" and probe_status == "passed" and not (tests_passed or tests_failed):
                     probe_status = "no_tests"
+                eff_manifest = (
+                    state._resolve_manifest_target(manifest_path, pkg)
+                    if hasattr(state, "_resolve_manifest_target")
+                    else manifest_abs
+                )
+                try:
+                    probe_manifest_rel = eff_manifest.relative_to(root).as_posix()
+                except ValueError:
+                    probe_manifest_rel = manifest_path
                 payload = {
                     "probe_type": probe,
                     "status": probe_status,
@@ -1237,6 +1326,10 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                     "tests_passed": tests_passed,
                     "tests_failed": tests_failed,
                     "failed_tests": failed_tests,
+                    "targeted": bool(probe == "assertion" or target_name or test_filter),
+                    "manifest_path": probe_manifest_rel,
+                    "package": pkg or (_manifest_package_name(eff_manifest) if eff_manifest.is_file() else ""),
+                    "test_target": target_name,
                     "stdout_tail": stdout[-3000:],
                     "stderr_tail": stderr[-2000:],
                 }
@@ -1261,6 +1354,37 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
                 if probe == "snapshot":
                     payload["snapshot_hunks"] = _extract_snapshot_diff_hunks(stdout)
                 if (
+                    compare_baseline
+                    and probe == "assertion"
+                    and probe_status == "passed"
+                    and tests_passed > 0
+                    and probe_file is not None
+                ):
+                    probe_rel = probe_file.relative_to(root).as_posix()
+                    binfo = state.compare_command_against_baseline(
+                        cmd,
+                        timeout=max(20, min(int(timeout), 90)),
+                        strip_regressions=True,
+                        preserve_paths=[probe_rel],
+                    )
+                    if binfo["baseline_status"] == "passed":
+                        payload["baseline_status"] = "passed_on_baseline"
+                        payload["baseline_confirmed_red_green"] = False
+                        payload["baseline_note"] = (
+                            "WARNING: assertion probe also PASSED on unpatched original code, "
+                            "so it did not confirm a Red->Green fix for the bug."
+                        )
+                    elif binfo["baseline_status"] == "failed":
+                        payload["baseline_status"] = "failed"
+                        payload["baseline_confirmed_red_green"] = True
+                        payload["baseline_note"] = (
+                            "Assertion probe FAILED on unpatched baseline and PASSED on candidate patch "
+                            "(Red->Green confirmed)."
+                        )
+                    else:
+                        payload["baseline_status"] = binfo["baseline_status"]
+                        payload["baseline_note"] = " ".join(binfo.get("details_notes") or [])
+                elif (
                     compare_baseline
                     and probe in ("existing_test", "snapshot")
                     and probe_status == "failed"
@@ -1516,8 +1640,11 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
             return f"Error in checkpoint: {exc}"
 
     rust_tools = load_local("rust_tools").make_rust_tools(root, resolve_path, rust_env)
-    ckg_mod = load_local("rust_ckg")
-    ckg_tool, ckg_graph = ckg_mod.make_rust_ckg_tool(root)
+    ckg_tool = None
+    ckg_graph = None
+    if enable_ckg:
+        ckg_mod = load_local("rust_ckg")
+        ckg_tool, ckg_graph = ckg_mod.make_rust_ckg_tool(root)
     state.ckg = ckg_graph
     impact_mask_cache = {}
     diagnostics = load_local("rust_diagnostics")
@@ -1525,6 +1652,7 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         root, resolve_path, rust_env, on_result=state.record_check_result, ckg=ckg_graph,
         mask_cache=impact_mask_cache, is_untouched_test_only=state.is_untouched_test_only_diagnostics,
     )
+    cargo_check_ref[0] = cargo_check.func
     cargo_test = load_local("cargo_testing").make_cargo_test_tool(
         root,
         resolve_path,
@@ -1540,12 +1668,13 @@ def make_tools(repo_path, benchmark_version=None, require_reproduction=False, po
         ),
         on_test_feedback=state.record_test_result,
         is_untouched_test_only=state.is_untouched_test_only_diagnostics,
+        check_fn=cargo_check.func,
     )
     explain = load_local("rust_error_explain").make_rust_error_explain_tool(root, rust_env)
     symbols_mod = load_local("rust_symbols")
     symbols = symbols_mod.make_rust_symbols_tool(root, resolve_path)
     all_tools = [read_file, write_file, write_regression_test, edit_file, revert_file, checkpoint, generate_patch,
-                 *rust_tools, cargo_check, cargo_test, symbols, ckg_tool, explain, verifier_probe]
+                 *rust_tools, cargo_check, cargo_test, symbols, *([ckg_tool] if ckg_tool is not None else []), explain, verifier_probe]
 
     def attach_budget_notice(tool_obj):
         if tool_obj.name == "read_file":

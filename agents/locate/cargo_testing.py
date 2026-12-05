@@ -98,7 +98,7 @@ def _compact_test_output(test_output: str, limit: int = 16000) -> tuple[str, boo
     return pinned + marker + test_output[-remaining:], True
 
 
-def _extract_test_failure_details(test_output: str) -> list[dict]:
+def _extract_test_failure_details(test_output: str, stderr: str = "", failed_target: str = "") -> list[dict]:
     """Extract evidence emitted by libtest, before its output is compacted."""
     details = []
     header = re.compile(r"(?m)^---- (.+?) stdout ----\s*$")
@@ -128,6 +128,19 @@ def _extract_test_failure_details(test_output: str) -> list[dict]:
         if expected:
             entry["expected_panic_substring"] = expected.group(1).strip()[:2000]
         details.append(entry)
+    if not details and (stderr or test_output):
+        combined = f"{test_output}\n{stderr}"
+        abort_re = re.compile(
+            r"(?:has overflowed its stack|fatal runtime error|SIGABRT|SIGSEGV|SIGKILL|memory allocation of \d+ bytes failed|process didn't exit successfully)",
+            re.IGNORECASE,
+        )
+        lines = combined.splitlines()
+        abort_idx = [i for i, ln in enumerate(lines) if abort_re.search(ln)]
+        if abort_idx:
+            start = max(0, abort_idx[0] - 2)
+            end = min(len(lines), abort_idx[-1] + 4)
+            excerpt = "\n".join(lines[start:end]).strip()[:2000]
+            details.append({"test": failed_target or "<process>", "kind": "runtime_abort", "output": excerpt})
     return details
 
 
@@ -155,6 +168,8 @@ def _compact_diagnostics(diagnostics, max_warnings=10, max_errors=12):
     ]
     items = non_summary if non_summary else list(diagnostics)
     has_errors = any(d.get("level") == "error" for d in items)
+    if has_errors:
+        items = [d for d in items if d.get("level") == "error"] + [d for d in items if d.get("level") != "error"]
     warning_budget = min(max_warnings, 5) if has_errors else max_warnings
     error_count = 0
     warning_count = 0
@@ -204,6 +219,7 @@ def make_cargo_test_tool(
     enrich_diagnostics=None,
     on_test_feedback=None,
     is_untouched_test_only=None,
+    check_fn=None,
 ):
     if synchronize is None:
         synchronize = lambda function: function
@@ -255,8 +271,21 @@ def make_cargo_test_tool(
                    all_features: bool = False, no_default_features: bool = False,
                    target: str = "", timeout: int = 300, lib: bool = False,
                    bin_target: str = "", tests: bool = False, no_run: bool = False,
-                   doc: bool = False) -> str:
-        """Run Cargo tests (`test_target`, `lib`, `bin_target`, `tests`, or `doc`, with optional `test_filter`, `features`, `no_run`). Returns JSON."""
+                   doc: bool = False, check_only: bool = False, all_targets: bool = False) -> str:
+        """Run Cargo tests (`test_target`, `lib`, `bin_target`, `tests`, or `doc`) or `check_only=True` for `cargo check` diagnostics. Returns JSON."""
+        if check_only:
+            if check_fn is None:
+                return json.dumps({"status": "error", "exit_code": None, "error": "check_only requires cargo_check support"})
+            return check_fn(
+                manifest_path=manifest_path,
+                package=package,
+                features=features,
+                all_features=all_features,
+                no_default_features=no_default_features,
+                target=target,
+                tests=tests,
+                all_targets=all_targets,
+            )
         token = on_start() if on_start else None
         try:
             manifest = resolve_path(manifest_path)
@@ -316,11 +345,15 @@ def make_cargo_test_tool(
             test_output = "\n".join(output)
             failures = [re.sub(r" - should panic$", "", name) for name in
                         re.findall(r"^test (.+?) \.\.\. FAILED\s*$", test_output, re.MULTILINE)]
-            failure_details = _extract_test_failure_details(test_output)
             passed_tests = [re.sub(r" - should panic$", "", name) for name in
                             re.findall(r"^test (.+?) \.\.\. ok\s*$", test_output, re.MULTILINE)]
             failed_target_match = re.search(r"--test(?:=|\s+)([\w-]+)", result.stderr)
             failed_target = failed_target_match.group(1) if failed_target_match else ""
+            failure_details = _extract_test_failure_details(
+                test_output,
+                stderr=result.stderr if result.returncode != 0 else "",
+                failed_target=failed_target or test_target,
+            )
             started_counts = re.findall(r"^running (\d+) tests?\s*$", test_output, re.MULTILINE)
             tests_started = sum(int(c) for c in started_counts)
             summary_counts = re.findall(

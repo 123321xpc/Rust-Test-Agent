@@ -1,5 +1,7 @@
+import importlib.util
 import os
 import json
+import sys
 import threading
 
 import httpx
@@ -48,15 +50,53 @@ def get_api_limit():
     return limit
 
 
+def _load_proxy_fallback():
+    if "shared_proxy_fallback" in sys.modules:
+        return sys.modules["shared_proxy_fallback"]
+    here = Path(__file__).resolve()
+    for candidate in (
+        here.parents[1] / "shared" / "proxy_fallback.py",
+        here.parents[2] / "shared" / "proxy_fallback.py",
+    ):
+        if candidate.is_file():
+            spec = importlib.util.spec_from_file_location("shared_proxy_fallback", candidate)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                sys.modules["shared_proxy_fallback"] = mod
+                spec.loader.exec_module(mod)
+                return mod
+    raise ImportError("Cannot locate shared/proxy_fallback.py")
+
+
+ProxyFallbackHelper = _load_proxy_fallback().ProxyFallbackHelper
+
+
 class LimitedHTTPClient(httpx.Client):
     """Count HTTP attempts, including retries, for one repair task."""
 
-    def __init__(self, limit, trace=None):
+    def __init__(self, limit, trace=None, *, fallback_proxy=None):
         super().__init__(timeout=180, follow_redirects=True)
         self.trace = trace
         self.limit = limit
         self.calls = 0
         self.lock = threading.Lock()
+        self._proxy_fallback = ProxyFallbackHelper(
+            fallback_proxy=fallback_proxy,
+            follow_redirects=True,
+            timeout=180,
+            on_fallback=self._record_proxy_fallback,
+        )
+
+    def _record_proxy_fallback(self, proxy_url, exc):
+        if self.trace:
+            self.trace.record("api_proxy_fallback", proxy=proxy_url, error=str(exc))
+        print(f"[API proxy fallback] Direct request failed ({exc}); switching to {proxy_url}", flush=True)
+
+    def close(self):
+        try:
+            self._proxy_fallback.close()
+        finally:
+            super().close()
 
     def send(self, request, **kwargs):
         with self.lock:
@@ -68,7 +108,11 @@ class LimitedHTTPClient(httpx.Client):
         if self.trace:
             self.trace.request(call)
         try:
-            response = super().send(request, **kwargs)
+            response = self._proxy_fallback.send(
+                request,
+                lambda req, **kw: super(LimitedHTTPClient, self).send(req, **kw),
+                **kwargs,
+            )
             if self.trace:
                 response.read()
                 try:

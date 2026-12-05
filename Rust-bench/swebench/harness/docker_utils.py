@@ -158,7 +158,7 @@ def cleanup_container(client, container, logger):
     try:
         if container:
             log_info(f"Attempting to stop container {container.name}...")
-            container.stop(timeout=15)
+            container.stop(timeout=2)
     except Exception as e:
         log_error(
             f"Failed to stop container {container.name}: {e}. Trying to forcefully kill..."
@@ -199,57 +199,104 @@ def cleanup_container(client, container, logger):
 
 
 ANSI_ESCAPE = re.compile(r'\x1b\[[0-9;]*m')
+DEFAULT_MAX_LOG_BYTES = 50 * 1024 * 1024
+
 
 def remove_ansi_escape_sequences(text):
     return ANSI_ESCAPE.sub('', text)
 
 
-def exec_run_with_timeout(container, cmd, timeout: int|None=60):
+def _resolve_max_log_bytes(max_bytes: int | None) -> int | None:
+    if max_bytes is not None:
+        return max_bytes if max_bytes > 0 else None
+    raw = os.environ.get("RUSTBENCH_MAX_LOG_BYTES")
+    if raw is None:
+        return DEFAULT_MAX_LOG_BYTES
+    text = raw.strip()
+    if not text or text == "0":
+        return None
+    value = int(text)
+    return value if value > 0 else None
+
+
+def exec_run_with_timeout(
+    container,
+    cmd,
+    timeout: int | None = 60,
+    max_bytes: int | None = None,
+):
     """
-    Run a command in a container with a timeout.
+    Run a command in a container with a timeout and bounded output buffering.
 
     Args:
         container (docker.Container): Container to run the command in.
         cmd (str): Command to run.
         timeout (int): Timeout in seconds.
+        max_bytes (int | None): Optional cap on buffered output bytes (<=0 disables).
     """
-    # Local variables to store the result of executing the command
-    exec_result = b''
+    log_limit = _resolve_max_log_bytes(max_bytes)
+    exec_buf = bytearray()
     exec_id = None
+    exec_stream = None
     exception = None
     timed_out = False
+    truncated = False
 
-    # Wrapper function to run the command
     def run_command():
-        nonlocal exec_result, exec_id, exception
+        nonlocal exec_id, exec_stream, exception, truncated
         try:
             exec_id = container.client.api.exec_create(container.id, cmd)["Id"]
             exec_stream = container.client.api.exec_start(exec_id, stream=True)
             for chunk in exec_stream:
-                exec_result += chunk
+                if not chunk:
+                    continue
+                if log_limit is None or len(exec_buf) < log_limit:
+                    if log_limit is not None and len(exec_buf) + len(chunk) > log_limit:
+                        exec_buf.extend(chunk[: log_limit - len(exec_buf)])
+                        truncated = True
+                    else:
+                        exec_buf.extend(chunk)
+                else:
+                    truncated = True
         except Exception as e:
             exception = e
 
-    # Start the command in a separate thread
-    thread = threading.Thread(target=run_command)
+    thread = threading.Thread(target=run_command, daemon=True)
     start_time = time.time()
     thread.start()
     thread.join(timeout)
 
-    if exception:
+    if thread.is_alive():
+        timed_out = True
+        try:
+            container.exec_run(
+                [
+                    "sh",
+                    "-c",
+                    'for p in /proc/[0-9]*; do pid=${p##*/}; [ "$pid" -gt 1 ] && [ "$pid" -ne $$ ] && kill -KILL "$pid" 2>/dev/null; done; true',
+                ],
+                detach=True,
+            )
+        except Exception:
+            pass
+        if exec_stream is not None and hasattr(exec_stream, "close"):
+            try:
+                exec_stream.close()
+            except Exception:
+                pass
+        thread.join(timeout=2)
+    elif exception:
         raise exception
 
-    # If the thread is still alive, the command timed out
-    if thread.is_alive():
-        if exec_id is not None:
-            exec_pid = container.client.api.exec_inspect(exec_id)["Pid"]
-            container.exec_run(f"kill -TERM {exec_pid}", detach=True)
-        timed_out = True
     exit_code = None
     if not timed_out and exec_id is not None:
         exit_code = container.client.api.exec_inspect(exec_id).get("ExitCode")
     end_time = time.time()
-    clean_exec_result = remove_ansi_escape_sequences(exec_result.decode())
+    clean_exec_result = remove_ansi_escape_sequences(
+        bytes(exec_buf).decode("utf-8", errors="replace")
+    )
+    if truncated and log_limit is not None:
+        clean_exec_result += f"\n\n[Output truncated at {log_limit} bytes]\n"
     return clean_exec_result, timed_out, end_time - start_time, exit_code
 
 

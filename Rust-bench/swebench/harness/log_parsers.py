@@ -251,6 +251,26 @@ def parse_log_serde(log: str) -> dict[str, str]:
     pass
 
 
+def _merge_cargo_status(existing: str | None, new: str) -> str:
+    """Keep stricter status across duplicate test names (FAILED/ERROR > PASSED > SKIPPED)."""
+    if existing in ("FAILED", "ERROR"):
+        return existing
+    if new in ("FAILED", "ERROR"):
+        return new
+    if existing == "PASSED" and new == "SKIPPED":
+        return existing
+    return new
+
+
+def _record_cargo_test(test_status_map: dict[str, str], name: str, status: str) -> None:
+    """Record a parsed Cargo test name, including outer trybuild test names."""
+    test_status_map[name] = _merge_cargo_status(test_status_map.get(name), status)
+    if " ... test " in name:
+        outer = name.rsplit(" ... test ", 1)[1]
+        if outer:
+            test_status_map[outer] = _merge_cargo_status(test_status_map.get(outer), status)
+
+
 def parse_log_cargo(log: str) -> dict[str, str]:
     """
     Parses cargo test output and extracts the test case names and their statuses (PASSED or FAILED).
@@ -267,35 +287,20 @@ def parse_log_cargo(log: str) -> dict[str, str]:
     lines = log.split("\n")
 
     # Regular expressions to match test results
-    passed_re = re.compile(r"test ([\s\S]+) ... ok")
-    failed_re = re.compile(r"test ([\s\S]+) ... (error|failed|FAILED)")
-    panic_re = re.compile(r"test ([\s\S]+) ...An uncaught panic occurred:")
-    skip_re = re.compile(r"test ([\s\S]+) ... ignored")
-
+    passed_re = re.compile(r"test ([\s\S]+) \.\.\. ok")
+    failed_re = re.compile(r"test ([\s\S]+) \.\.\. (error|failed|FAILED)")
+    panic_re = re.compile(r"test ([\s\S]+) \.\.\.An uncaught panic occurred:")
+    skip_re = re.compile(r"test ([\s\S]+) \.\.\. ignored")
 
     for line in lines:
-        # Match passed tests
-        passed_match = passed_re.match(line)
-        if passed_match:
-            test_status_map[passed_match.group(1)] = "PASSED"
-            continue
-
-        # Match failed tests
-        failed_match = failed_re.match(line)
-        if failed_match:
-            test_status_map[failed_match.group(1)] = "FAILED"
-            continue
-
-        # Match panics
-        panic_match = panic_re.match(line)
-        if panic_match:
-            test_status_map[panic_match.group(1)] = "FAILED"
-            continue
-        
-        skip_match = skip_re.match(line)
-        if skip_match:
-            test_status_map[skip_match.group(1)] = "SKIPPED"
-            continue
+        if (m := passed_re.match(line)):
+            _record_cargo_test(test_status_map, m.group(1), "PASSED")
+        elif (m := failed_re.match(line)):
+            _record_cargo_test(test_status_map, m.group(1), "FAILED")
+        elif (m := panic_re.match(line)):
+            _record_cargo_test(test_status_map, m.group(1), "FAILED")
+        elif (m := skip_re.match(line)):
+            _record_cargo_test(test_status_map, m.group(1), "SKIPPED")
 
     return test_status_map
 
@@ -316,35 +321,20 @@ def parse_log_clap(log: str) -> dict[str, str]:
     lines = log.split("\n")
 
     # Regular expressions to match test results
-    passed_re = re.compile(r"test ([\s\S]+) ... ok")
-    failed_re = re.compile(r"test ([\s\S]+) ... (error|failed|FAILED)")
-    panic_re = re.compile(r"test ([\s\S]+) ...An uncaught panic occurred:")
-    skip_re = re.compile(r"test ([\s\S]+) ... ignored")
-
+    passed_re = re.compile(r"test ([\s\S]+) \.\.\. ok")
+    failed_re = re.compile(r"test ([\s\S]+) \.\.\. (error|failed|FAILED)")
+    panic_re = re.compile(r"test ([\s\S]+) \.\.\.An uncaught panic occurred:")
+    skip_re = re.compile(r"test ([\s\S]+) \.\.\. ignored")
 
     for line in lines:
-        # Match passed tests
-        passed_match = passed_re.search(line)
-        if passed_match:
-            test_status_map[passed_match.group(1)] = "PASSED"
-            continue
-
-        # Match failed tests
-        failed_match = failed_re.search(line)
-        if failed_match:
-            test_status_map[failed_match.group(1)] = "FAILED"
-            continue
-
-        # Match panics
-        panic_match = panic_re.search(line)
-        if panic_match:
-            test_status_map[panic_match.group(1)] = "FAILED"
-            continue
-        
-        skip_match = skip_re.search(line)
-        if skip_match:
-            test_status_map[skip_match.group(1)] = "SKIPPED"
-            continue
+        if (m := passed_re.search(line)):
+            _record_cargo_test(test_status_map, m.group(1), "PASSED")
+        elif (m := failed_re.search(line)):
+            _record_cargo_test(test_status_map, m.group(1), "FAILED")
+        elif (m := panic_re.search(line)):
+            _record_cargo_test(test_status_map, m.group(1), "FAILED")
+        elif (m := skip_re.search(line)):
+            _record_cargo_test(test_status_map, m.group(1), "SKIPPED")
 
     return test_status_map
 

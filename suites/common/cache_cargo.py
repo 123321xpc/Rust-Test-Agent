@@ -191,6 +191,15 @@ def docker_command(task, script, offline):
         ('test-manifests', '/cargo-cache/test-manifests', 'ro'),
     ):
         args += ['-v', f'{CACHE / directory}:{target}:{mode}']
+    for lock_name in ('.package-cache', '.package-cache-mutate'):
+        host_lock = CACHE / lock_name
+        try:
+            if CACHE.is_dir():
+                host_lock.touch(exist_ok=True)
+        except OSError:
+            pass
+        if host_lock.is_file() or not CACHE.exists():
+            args += ['-v', f'{host_lock}:/root/.cargo/{lock_name}:rw']
     args += ['-e', f'RUSTBENCH_INSTANCE_ID={task["instance_id"]}', '-e', f'RUSTBENCH_TARGET={TARGET}']
     if not offline:
         for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'FTP_PROXY',

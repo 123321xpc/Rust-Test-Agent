@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Freeze the balanced 96-task experiment set."""
+"""Freeze the balanced 100-task experiment set."""
 import hashlib
 import json
 import re
@@ -10,13 +10,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2]
 
-EXPERIMENT_TASK_COUNT = 87
-SMALL_TASK_COUNT = 37
+EXPERIMENT_TASK_COUNT = 100
+SMALL_TASK_COUNT = 48
 MEDIUM_TASK_COUNT = 43
-LARGE_TASK_COUNT = 7
-EXPECTED_SOURCE_IMAGE_COUNT = 107
+LARGE_TASK_COUNT = 9
+EXPECTED_SOURCE_IMAGE_COUNT = 114
 
 EXCLUDED_SMALL_IDS = {
+    'chronotope__chrono-368',
     'rust-fuzz__cargo-fuzz-264',
 }
 
@@ -34,19 +35,21 @@ EXCLUDED_MEDIUM_IDS = {
 
 SELECTED_LARGE_IDS = (
     'async-graphql__async-graphql-10',
+    'aya-rs__aya-253',
     'bevyengine__bevy-15546',
     'biomejs__biome-2404',
     'biomejs__biome-384',
+    'cargo-generate__cargo-generate-372',
+    'cargo-generate__cargo-generate-693',
     'chronotope__chrono-378',
-    'chronotope__chrono-445',
     'rust-lang__cc-rs-1279',
 )
 
 SELECTION = (
-    '87 tasks: 37 small patches (<=15 lines), 43 medium patches (16-150 lines), '
-    'and 7 large patches (>150 lines); encompasses all 50 testset tasks, excludes '
-    'validation small tasks and broken/PR-drifted tasks (1 small + 9 medium), and '
-    'selects 7 cached large tasks'
+    '100 tasks: 48 small patches (<=15 lines), 43 medium patches (16-150 lines), '
+    'and 9 large patches (>150 lines); encompasses all 50 testset tasks, excludes '
+    'broken/PR-drifted/gold-failed tasks (2 small + 9 medium), and selects '
+    '9 gold-verified cached large tasks'
 )
 
 
@@ -76,7 +79,7 @@ def select_tasks(tasks, val_ids, ts_ids):
     med_tasks = [t for t in tasks if t['size'] == 'medium']
     large_tasks = [t for t in tasks if t['size'] == 'large']
 
-    # 37 small: all non-validation small tasks excluding broken small tasks
+    # 48 small: all valid small tasks excluding broken/failed small tasks
     sel_small = [
         t for t in small_tasks
         if t['instance_id'] not in val_ids and t['instance_id'] not in EXCLUDED_SMALL_IDS
@@ -89,7 +92,7 @@ def select_tasks(tasks, val_ids, ts_ids):
     if len(sel_med) != MEDIUM_TASK_COUNT:
         raise ValueError(f'Expected {MEDIUM_TASK_COUNT} medium tasks, got {len(sel_med)}')
 
-    # 7 large: selected cached large tasks
+    # 9 large: selected cached large tasks
     sel_large = [t for t in large_tasks if t['instance_id'] in SELECTED_LARGE_IDS]
     if len(sel_large) != LARGE_TASK_COUNT:
         raise ValueError(f'Expected {LARGE_TASK_COUNT} large tasks, got {len(sel_large)}')
@@ -167,11 +170,13 @@ def main():
         text=True,
     ).splitlines()
 
-    manifest = build_manifest(images, rows, json.loads(val_path.read_text(encoding='utf-8')),
+    val_data = json.loads(val_path.read_text(encoding='utf-8')) if val_path.is_file() else {'tasks': []}
+    manifest = build_manifest(images, rows, val_data,
                               json.loads(ts_path.read_text(encoding='utf-8')))
     manifest['dataset_sha256'] = hashlib.sha256(dataset_path.read_bytes()).hexdigest()
     manifest['testset_manifest_sha256'] = hashlib.sha256(ts_path.read_bytes()).hexdigest()
-    manifest['validation_manifest_sha256'] = hashlib.sha256(val_path.read_bytes()).hexdigest()
+    if val_path.is_file():
+        manifest['validation_manifest_sha256'] = hashlib.sha256(val_path.read_bytes()).hexdigest()
 
     output.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(f'Frozen {len(manifest["tasks"])} tasks in {output}')

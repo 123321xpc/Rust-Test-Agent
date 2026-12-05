@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -32,16 +33,24 @@ PYTHON = HOST_ROOT / "envs/rustbench/bin/python"
 SWE_PYTHON = HOST_ROOT / "miniconda3/envs/swe-agent/bin/python"
 HARNESS = ROOT / "Rust-bench"
 SWE = AGENTS_DIR / "swe_agent"
-AGENTS = ("swe-agent", "RustForger", "normal", "ACI-impr", "graph", "CKG", "slice", "locate")
+AGENTS = ("swe-agent", "RustForger", "normal", "locate", "dsh-impr", "single", "openhands", "agentless", "specrover")
+CONTAINER_BASELINE_AGENTS = ("normal", "locate", "dsh-impr", "single", "openhands", "agentless", "specrover")
 API_PROFILE_PREFIXES = {"yj": "YJ", "ollama1": "OLLAMA_1", "ollama2": "OLLAMA_2"}
 API_PROFILES = tuple(API_PROFILE_PREFIXES)
 DEFAULT_API = "yj"
 DEFAULT_API_LIMIT = 150
+DEFAULT_DOCKER_CPUS = "16"
+DEFAULT_DOCKER_MEMORY = "32g"
+DEFAULT_DOCKER_PIDS_LIMIT = "2048"
+DEFAULT_CARGO_BUILD_JOBS = "8"
+DEFAULT_AGENT_TIMEOUT = 3600
 API_SERVER_ERROR_EXIT_CODE = 75
 PROXY = os.environ.get("RUSTBENCH_PROXY", "http://127.0.0.1:11321")
+DEFAULT_FALLBACK_PROXY = "http://127.0.0.1:11322"
 PROXY_NAMES = tuple(name for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY")
                     for name in (key, key.lower()))
 SET_NAME = "testset"
+CACHED_SUITES = ('testset', 'testset_v2', 'experimentset', 'experiment', 'moderntestset', 'hardtestset', 'validation15')
 
 
 def read_jsonl(path):
@@ -86,9 +95,12 @@ def child_env(network='direct'):
     env['LD_LIBRARY_PATH'] = f"{HOST_ROOT}/gcc-12/lib:{HOST_ROOT}/gcc-12/x86_64-conda-linux-gnu/lib:" + env.get('LD_LIBRARY_PATH', '')
     for name in (*PROXY_NAMES, 'NETWORK_PROXY'):
         env[name] = PROXY if network == 'proxy' else ''
+    env['RUSTBENCH_FALLBACK_PROXY'] = (
+        env.get('RUSTBENCH_FALLBACK_PROXY', DEFAULT_FALLBACK_PROXY) if network == 'direct' else ''
+    )
     env['NO_PROXY'] = env['no_proxy'] = 'localhost,127.0.0.1,::1,192.168.134.0/24'
     env['LANGCHAIN_OPENAI_TCP_KEEPALIVE'] = '0'
-    if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'hardtestset', 'validation15'):
+    if SET_NAME in CACHED_SUITES:
         env['RUSTBENCH_CARGO_CACHE_ROOT'] = str(HOST_ROOT / 'cargo-cache')
     return env
 
@@ -155,10 +167,10 @@ def preflight(tasks, rows, agents, env):
         missing += [str(p) for p in (AGENTS_DIR / 'rustforger/src/rustforger_main_tracing.py',
                     AGENTS_DIR / 'rustforger/rustforger-tracer/bin/trace_cli') if not p.exists()]
     missing += [str(AGENTS_DIR / a / 'agent.py') for a in agents
-                if a in ('normal', 'ACI-impr', 'graph', 'CKG', 'slice', 'locate') and not (AGENTS_DIR / a / 'agent.py').exists()]
+                if a in CONTAINER_BASELINE_AGENTS and not (AGENTS_DIR / a / 'agent.py').exists()]
     if missing:
         raise RuntimeError('Required paths missing: ' + ', '.join(missing))
-    if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'hardtestset', 'validation15'):
+    if SET_NAME in CACHED_SUITES:
         cache_manifest = HOST_ROOT / 'cargo-cache/cache-manifest.json'
         if not cache_manifest.is_file():
             raise RuntimeError('Shared Cargo cache is not initialized; run testset/cache_cargo.py first')
@@ -187,17 +199,60 @@ def preflight(tasks, rows, agents, env):
         verify_proxy(env)
 
 
-def docker_base(task, env=None):
+def _resolve_resource_setting(env, key, default):
+    """Return an optional container resource limit, treating empty or '0' as disabled."""
+    raw = env.get(key) if env is not None and key in env else os.environ.get(key, default)
+    if raw is None:
+        return None
+    value = str(raw).strip()
+    return value if value and value != '0' else None
+
+
+def _resolve_agent_timeout(env) -> int | None:
+    """Return optional per-agent execution timeout in seconds ('0' or empty disables)."""
+    raw = env.get('RUSTBENCH_AGENT_TIMEOUT') if env is not None and 'RUSTBENCH_AGENT_TIMEOUT' in env else os.environ.get('RUSTBENCH_AGENT_TIMEOUT')
+    if raw is None:
+        return DEFAULT_AGENT_TIMEOUT
+    text = str(raw).strip()
+    if not text or text == '0':
+        return None
+    timeout = int(text)
+    if timeout < 1:
+        raise ValueError('RUSTBENCH_AGENT_TIMEOUT must be positive or 0')
+    return timeout
+
+
+def docker_base(task, env=None, *, container_name: str | None = None):
     env_file = ROOT / '.env' if (ROOT / '.env').is_file() else HOST_ROOT / '.env'
     args = ['docker', '-H', 'unix:///var/run/docker.sock', 'run', '--rm', '--network', 'host',
             '--env-file', str(env_file)]
+    if container_name:
+        args += ['--name', container_name]
+    cpus = _resolve_resource_setting(env, 'RUSTBENCH_DOCKER_CPUS', DEFAULT_DOCKER_CPUS)
+    if cpus:
+        args += ['--cpus', cpus]
+    memory = _resolve_resource_setting(env, 'RUSTBENCH_DOCKER_MEMORY', DEFAULT_DOCKER_MEMORY)
+    if memory:
+        args += ['--memory', memory]
+        memory_swap = _resolve_resource_setting(env, 'RUSTBENCH_DOCKER_MEMORY_SWAP', memory)
+        if memory_swap:
+            args += ['--memory-swap', memory_swap]
+    pids_limit = _resolve_resource_setting(env, 'RUSTBENCH_DOCKER_PIDS_LIMIT', DEFAULT_DOCKER_PIDS_LIMIT)
+    if pids_limit:
+        args += ['--pids-limit', pids_limit]
     for key in ('MODEL', 'BASE_URL', 'API_KEY', 'GITHUB_TOKEN', 'API_LIMIT'):
         args += ['-e', key]
     values = {'USER': 'root', 'LANGCHAIN_OPENAI_TCP_KEEPALIVE': '0',
               'LD_LIBRARY_PATH': f'{HOST_ROOT}/gcc-12/lib:{HOST_ROOT}/gcc-12/x86_64-conda-linux-gnu/lib',
               'NO_PROXY': 'localhost,127.0.0.1,::1', 'no_proxy': 'localhost,127.0.0.1,::1'}
+    cargo_jobs = _resolve_resource_setting(env, 'RUSTBENCH_CARGO_BUILD_JOBS', DEFAULT_CARGO_BUILD_JOBS)
+    if cargo_jobs:
+        values['CARGO_BUILD_JOBS'] = cargo_jobs
     proxy = env.get('NETWORK_PROXY', '') if env is not None else PROXY
     values.update({name: proxy for name in (*PROXY_NAMES, 'NETWORK_PROXY')})
+    values['RUSTBENCH_FALLBACK_PROXY'] = (
+        env.get('RUSTBENCH_FALLBACK_PROXY', '') if env is not None else os.environ.get('RUSTBENCH_FALLBACK_PROXY', '')
+    )
     for key, value in values.items():
         args += ['-e', f'{key}={value}']
     for path in ('envs/rustbench', 'glibc-2.28-runtime', 'gcc-12'):
@@ -205,21 +260,62 @@ def docker_base(task, env=None):
     cache_root = env.get('RUSTBENCH_CARGO_CACHE_ROOT') if env is not None else None
     if cache_root:
         for source, target, mode in (
-            ('registry/cache', '/root/.cargo/registry/cache', 'rw'),
+            ('registry/cache', '/root/.cargo/registry/cache', 'ro'),
             ('registry/src', '/root/.cargo/registry/src', 'rw'),
             ('git', '/root/.cargo/git', 'rw'),
             ('lockfiles', '/cargo-cache/lockfiles', 'ro'),
         ):
             args += ['-v', f'{cache_root}/{source}:{target}:{mode}']
+        cache_dir = Path(cache_root)
+        for lock_name in ('.package-cache', '.package-cache-mutate'):
+            host_lock = cache_dir / lock_name
+            try:
+                if cache_dir.is_dir():
+                    host_lock.touch(exist_ok=True)
+            except OSError:
+                pass
+            if host_lock.is_file() or not cache_dir.exists():
+                args += ['-v', f'{cache_root}/{lock_name}:/root/.cargo/{lock_name}:rw']
     return args
 
 
-def run_logged(args, log_path, cwd, env):
+def run_logged(args, log_path, cwd, env, *, timeout: int | None = None, container_name: str | None = None):
     start = time.monotonic()
     with log_path.open('w', encoding='utf-8') as log:
         try:
-            result = subprocess.run(args, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT)
+            if timeout is not None and hasattr(os, 'killpg'):
+                proc = subprocess.Popen(
+                    args, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+                )
+                try:
+                    rc = proc.wait(timeout=timeout)
+                    return rc, round(time.monotonic() - start, 2)
+                except subprocess.TimeoutExpired:
+                    print(f'\nProcess timed out after {timeout} seconds.', file=log, flush=True)
+                    try:
+                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                    except OSError:
+                        proc.kill()
+                    try:
+                        proc.wait(timeout=5)
+                    except Exception:
+                        pass
+                    if container_name:
+                        subprocess.run(
+                            ['docker', '-H', 'unix:///var/run/docker.sock', 'rm', '-f', container_name],
+                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+                        )
+                    return 124, round(time.monotonic() - start, 2)
+            result = subprocess.run(args, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
             return result.returncode, round(time.monotonic() - start, 2)
+        except subprocess.TimeoutExpired:
+            print(f'\nProcess timed out after {timeout} seconds.', file=log, flush=True)
+            if container_name:
+                subprocess.run(
+                    ['docker', '-H', 'unix:///var/run/docker.sock', 'rm', '-f', container_name],
+                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+                )
+            return 124, round(time.monotonic() - start, 2)
         except OSError as exc:
             print(f'Could not start process: {exc}', file=log)
             return 127, round(time.monotonic() - start, 2)
@@ -227,8 +323,9 @@ def run_logged(args, log_path, cwd, env):
 
 def run_baseline(agent, task, row, folder, env):
     (folder / 'issue.txt').write_text(row['problem_statement'], encoding='utf-8')
-    args = docker_base(task, env)
-    if agent in ('ACI-impr', 'graph', 'CKG', 'slice', 'locate'):
+    container_name = f"rustbench-{agent}-{uuid.uuid4().hex[:10]}"
+    args = docker_base(task, env, container_name=container_name)
+    if agent in ('locate', 'dsh-impr', 'single', 'openhands', 'agentless', 'specrover'):
         from swebench.harness.test_spec import evaluation_toolchain_override
         override = evaluation_toolchain_override(row)
         if override:
@@ -242,14 +339,19 @@ def run_baseline(agent, task, row, folder, env):
              '-v', f'{HARNESS}:{HARNESS}:ro', '-v', f'{folder}:/run/task:rw']
     # Discard original Git history within the disposable task container.
     if hasattr(os, 'getuid'):
-        script = 'rm -rf /testbed/.git /home/"$1"/.git; rm -f /home/fix.patch /home/test.patch; cd /testbed; "$2" "$5" --repo /testbed --instance-id "$3" --issue-file /run/task/issue.txt --rust-toolchain "$4" --harness-root "$6" --output /run/task/prediction.jsonl --trace-dir /run/task/traces; rc=$?; chown -R "$7:$8" /run/task 2>/dev/null || true; exit "$rc"'
+        script = 'rm -rf /testbed/.git /home/"$1"/.git; rm -f /home/fix.patch /home/test.patch; cd /testbed; "$2" "$5" --repo /testbed --instance-id "$3" --issue-file /run/task/issue.txt --rust-toolchain "$4" --harness-root "$6" --output /run/task/prediction.jsonl --trace-dir /run/task/traces ${RUSTBENCH_LOCATE_EXTRA_ARGS:-}; rc=$?; chown -R "$7:$8" /run/task 2>/dev/null || true; exit "$rc"'
         uid_args = [str(os.getuid()), str(os.getgid())]
     else:
         script = 'rm -rf /testbed/.git /home/"$1"/.git; rm -f /home/fix.patch /home/test.patch; cd /testbed; exec "$2" "$5" --repo /testbed --instance-id "$3" --issue-file /run/task/issue.txt --rust-toolchain "$4" --harness-root "$6" --output /run/task/prediction.jsonl --trace-dir /run/task/traces'
         uid_args = []
+    if agent in ('locate', 'dsh-impr') and os.environ.get('RUSTBENCH_LOCATE_EXTRA_ARGS'):
+        args += ['-e', f'RUSTBENCH_LOCATE_EXTRA_ARGS={os.environ["RUSTBENCH_LOCATE_EXTRA_ARGS"]}']
     args += ['--entrypoint', '/bin/bash', task['image'], '-c', script, 'runner',
              task['repo'].split('/')[1], str(PYTHON), task['instance_id'], task['rust_toolchain'], str(agent_path / 'agent.py'), str(HARNESS), *uid_args]
-    rc, seconds = run_logged(args, folder / 'agent.log', ROOT, env)
+    rc, seconds = run_logged(
+        args, folder / 'agent.log', ROOT, env,
+        timeout=_resolve_agent_timeout(env), container_name=container_name,
+    )
     pred = folder / 'prediction.jsonl'
     records = read_jsonl(pred) if pred.exists() else []
     patch = records[0].get('model_patch', '') if len(records) == 1 and records[0].get('instance_id') == task['instance_id'] else ''
@@ -262,34 +364,39 @@ def run_rustforger(task, row, folder, env):
     # Keep the reference data and gold patches out of the container.
     bug_reports = json.loads((DATA_DIR / 'rb_all_bug_report.json').read_text(encoding='utf-8'))
     write_json(folder / 'data/rb_all_bug_report.json', {task['instance_id']: bug_reports[task['instance_id']]})
-    args = docker_base(task, env)
+    container_name = f"rustbench-rf-{uuid.uuid4().hex[:10]}"
+    args = docker_base(task, env, container_name=container_name)
     rf_dir = AGENTS_DIR / 'rustforger'
     for source, dest, mode in [
         (rf_dir / 'src', '/RTAgent/src', 'ro'),
         (rf_dir / 'config', '/RTAgent/config', 'ro'),
         (rf_dir / 'rustforger-tracer', '/RTAgent/rustforger-tracer', 'ro'),
+        (AGENTS_DIR / 'shared', '/RTAgent/shared', 'ro'),
         (folder / 'data', '/RTAgent/data', 'ro'), (folder / 'log', '/RTAgent/log', 'rw')]:
         args += ['-v', f'{source}:{dest}:{mode}']
+    args += ['-e', 'RUSTFORGER_WORKSPACE=/testbed']
     script = r'''set -e
-repo="$1"; workspace="$2"; iid="$3"; python="$4"
+repo="$1"; iid="$2"; python="$3"
 mkdir -p /workspace /root/.cargo/bin /home/rust_target
-cp -a /testbed "/workspace/$workspace"
-rm -rf "/workspace/$workspace/.git" /testbed/.git "/home/$repo/.git"
+rm -rf /testbed/.git "/home/$repo/.git"
 rm -f /home/fix.patch /home/test.patch
-cd "/workspace/$workspace"
+cd /testbed
 git init -q
 git config user.email rustforger@example.com
 git config user.name RustForger
+printf '/.cargo/\n' >> .git/info/exclude
 git add -A && git commit -qm base --allow-empty
 cp /RTAgent/rustforger-tracer/bin/trace_cli /root/.cargo/bin/trace_cli
 export PATH="/root/.cargo/bin:$PATH" CARGO_TARGET_DIR=/home/rust_target RUSTFLAGS='-A warnings'
 cd /workspace
 exec "$python" /RTAgent/src/rustforger_main_tracing.py --instance "$iid"
 '''
-    workspace = re.sub(r'-\d+$', '', task['instance_id']) + '__0.1'
     args += ['--entrypoint', '/bin/bash', task['image'], '-c', script, 'runner',
-             task['repo'].split('/')[1], workspace, task['instance_id'], str(PYTHON)]
-    rc, seconds = run_logged(args, folder / 'agent.log', ROOT, env)
+             task['repo'].split('/')[1], task['instance_id'], str(PYTHON)]
+    rc, seconds = run_logged(
+        args, folder / 'agent.log', ROOT, env,
+        timeout=_resolve_agent_timeout(env), container_name=container_name,
+    )
     result = folder / 'log' / f'rustforger_log_{task["instance_id"]}.json'
     if not result.exists():
         return rc, seconds, ''
@@ -311,7 +418,7 @@ def run_sweagent(task, row, folder, env, suffix):
             '--workdir', str(folder / 'work'), '--config_file', 'config/jifang-ripgrep.yaml',
             '--pre_build_all_images', 'False', '--remove_image', 'False', '--skip_existing', 'False',
             '--print_config', 'False', '--max_workers_build_image', '1', '--suffix', suffix]
-    rc, seconds = run_logged(args, folder / 'agent.log', SWE, env)
+    rc, seconds = run_logged(args, folder / 'agent.log', SWE, env, timeout=_resolve_agent_timeout(env))
     files = list((SWE / 'trajectories').glob(f'*/*__{suffix}/all_preds.jsonl'))
     if len(files) != 1:
         return rc or 1, seconds, ''
@@ -325,7 +432,7 @@ def evaluate(agent, tasks, folder, run_id, env, workers, timeout):
         return None
     if env.get('NETWORK_PROXY'):
         verify_proxy(env)  # Required immediately before each proxied evaluation.
-    if SET_NAME in ('testset', 'experimentset', 'experiment', 'moderntestset', 'hardtestset', 'validation15'):
+    if SET_NAME in CACHED_SUITES:
         env.setdefault('RUSTBENCH_CARGO_CACHE_ROOT', str(HOST_ROOT / 'cargo-cache'))
     command = [str(PYTHON), '-m', 'swebench.harness.run_evaluation',
                '--dataset_name', str(folder / 'dataset.jsonl'), '--predictions_path', str(folder / 'predictions.jsonl'),
@@ -340,21 +447,24 @@ def evaluate(agent, tasks, folder, run_id, env, workers, timeout):
 def compute_agent_source_hashes(agents):
     """Compute per-agent SHA256 digests over all relevant source and config files."""
     sources = {'swe-agent': SWE / 'sweagent', 'RustForger': AGENTS_DIR / 'rustforger/src',
-               'normal': AGENTS_DIR / 'normal', 'ACI-impr': AGENTS_DIR / 'ACI-impr',
-               'graph': AGENTS_DIR / 'graph',
-               'CKG': AGENTS_DIR / 'CKG',
-               'slice': AGENTS_DIR / 'slice',
-               'locate': AGENTS_DIR / 'locate'}
+               'normal': AGENTS_DIR / 'normal',
+               'locate': AGENTS_DIR / 'locate', 'dsh-impr': AGENTS_DIR / 'dsh-impr',
+               'single': AGENTS_DIR / 'single',
+               'openhands': AGENTS_DIR / 'openhands', 'agentless': AGENTS_DIR / 'agentless',
+               'specrover': AGENTS_DIR / 'specrover'}
     shared_paths = list((AGENTS_DIR / 'shared').rglob('*.py'))
     hashes = {}
     for agent in agents:
         digest = hashlib.sha256()
         paths = list(sources[agent].rglob('*.py'))
         if agent == 'swe-agent':
-            paths += [SWE / 'run.py', SWE / 'config/jifang-ripgrep.yaml']
+            paths += [SWE / 'run.py', SWE / 'config/jifang-ripgrep.yaml', AGENTS_DIR / 'shared/proxy_fallback.py']
         elif agent == 'RustForger':
             paths += list((AGENTS_DIR / 'rustforger/config').rglob('*'))
-            paths += [AGENTS_DIR / 'rustforger/rustforger-tracer/bin/trace_cli']
+            paths += [AGENTS_DIR / 'rustforger/rustforger-tracer/bin/trace_cli', AGENTS_DIR / 'shared/proxy_fallback.py']
+        elif agent == 'openhands':
+            paths += list((AGENTS_DIR / 'openhands/upstream_ref/prompts').rglob('*.j2'))
+            paths += shared_paths
         else:
             paths += shared_paths
         for path in sorted(p for p in paths if p.is_file()):
@@ -407,6 +517,24 @@ def _verify_resume_integrity(run_id, resume_meta, agents):
             )
 
 
+def classify_instance_verdict(iid, status, prediction, report_path, test_output_path):
+    """Determine final verdict from report.json, test_output.txt, and agent exit status."""
+    if report_path.exists():
+        result = json.loads(report_path.read_text(encoding='utf-8'))[iid]
+        if result.get('patch_successfully_applied') is False:
+            return 'unresolved'
+        if test_output_path.exists():
+            return 'error' if result.get('error') else ('resolved' if result.get('resolved') else 'unresolved')
+        if result.get('error'):
+            return 'error'
+        return 'evaluation_error'
+    if status['agent_exit_code'] != 0 or status['error']:
+        return 'agent_error'
+    if not prediction['model_patch']:
+        return 'no_patch'
+    return 'evaluation_error'
+
+
 def main(suite_dir=None, set_name=None):
     global HERE, SET_NAME
     if suite_dir is not None:
@@ -441,7 +569,16 @@ def main(suite_dir=None, set_name=None):
         tasks = [t for t in tasks if t['instance_id'] in args.instance]
     if args.list:
         for t in tasks:
-            print(f"{t['size']:6} {t['patch_changed_lines']:4} {t['instance_id']}")
+            diff = t.get('difficulty')
+            if isinstance(diff, dict):
+                m = diff.get('metrics', {})
+                print(
+                    f"{diff.get('tier', '?'):6} "
+                    f"code={m.get('clean_code_lines', 0):3d} files={m.get('rs_src_files', 0):2d} "
+                    f"{t['instance_id']}"
+                )
+            else:
+                print(f"{t['size']:6} {t['patch_changed_lines']:4} {t['instance_id']}")
         return 0
     if args.max_workers < 1 or args.timeout < 1:
         parser.error('--max-workers and --timeout must be positive')
@@ -591,15 +728,7 @@ def main(suite_dir=None, set_name=None):
             iid = status['instance_id']
             report = HARNESS / 'logs/run_evaluation' / eval_id / agent / iid / 'report.json'
             test_output = report.parent / 'test_output.txt'
-            if report.exists() and test_output.exists():
-                result = json.loads(report.read_text(encoding='utf-8'))[iid]
-                verdict = 'error' if result.get('error') else ('resolved' if result.get('resolved') else 'unresolved')
-            elif status['agent_exit_code'] != 0 or status['error']:
-                verdict = 'agent_error'
-            elif not prediction['model_patch']:
-                verdict = 'no_patch'
-            else:
-                verdict = 'evaluation_error'
+            verdict = classify_instance_verdict(iid, status, prediction, report, test_output)
             outcomes.append({**status, 'verdict': verdict, 'report': str(report) if report.exists() else None})
         counts = {key: sum(o['verdict'] == key for o in outcomes)
                   for key in ('resolved', 'unresolved', 'no_patch', 'agent_error', 'evaluation_error', 'error')}

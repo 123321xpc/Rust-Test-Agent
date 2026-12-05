@@ -1,6 +1,6 @@
 # locate: CoSIL-enhanced Multi-agent Rust repair workflow
 
-Built on the `slice` baseline (`Navigator`, `Architect`, `Fixer`, `Verifier` + CKG & dynamic slicing), `locate` adds CoSIL-style iterative code-graph search (`mod`/`use` 1-hop module subgraph, Function Structure Tree, inline `slice_text` in CKG queries, `visible_nodes` / `context_nodes` frontier tracking, Soft Pruner cache gating, `discard_node` backtracking, short-context wrap-up/Reflective Alignment, and CKG chain validation).
+Multi-agent Rust repair workflow (`Navigator`, `Architect`, `Fixer`, `Verifier`) with decoupled **CKG** (`rust_ckg.py`) and **CoSIL** (`orchestration/cosil.py`) enabled by default, paired with dynamic panic/backtrace extraction and contiguous `[WINDOW]` excerpts (`rust_slicer.py`). CoSIL-style iterative code-graph search adds `mod`/`use` 1-hop module subgraphs, Function Structure Tree in CKG queries, `visible_nodes` / `context_nodes` frontier tracking, Soft Pruner cache gating, `discard_node` backtracking, short-context wrap-up/Reflective Alignment, and CKG chain validation. CKG and CoSIL can also be disabled independently via `--no-ckg` or `--no-cosil` for ablation runs.
 
 Existing edits are retained across replanning and allow explicit checkpoint
 restores. Final QA checks affected crates and the workspace with the evaluation
@@ -11,7 +11,7 @@ while an existing failure or timeout is recorded as inconclusive. Doctest line
 shifts are reported for review; mixed code/doc hunks are not discarded solely
 because their line counts changed.
 
-`graph` is backed by a deterministic Rust Code Knowledge Graph (CKG) and compiler
+`locate` is backed by a deterministic Rust Code Knowledge Graph (CKG) and compiler
 diagnostic symbol lookup.
 
 ## Red-phase test locking, Verifier probes, and CKG impact injection
@@ -57,7 +57,9 @@ cross-layer changes reach Fixer and Verifier directly.
 ## Multi-agent pipeline architecture
 
 1. **Layer 0 — Deterministic Rust Foundations**:
-   - `rust_ckg.py` (`inspect_rust_neighborhood`): Zero-dependency token-aware Rust parser and incremental Code Knowledge Graph resolving `mod` trees, `pub use` re-export import paths, `impl Trait` / `#[derive]` relations, `enum` variants & `match` sites, call edges, and candidate fault propagation chains.
+   - `rust_lexer.py`: Pure Rust lexical tokenizer (`RustToken`, `tokenize_rust`) and skip-symbol tables shared by `rust_ckg.py` and `rust_slicer.py`.
+   - `rust_ckg.py` (`inspect_rust_neighborhood`): Zero-dependency token-aware Rust parser and incremental Code Knowledge Graph resolving `mod` trees, `pub use` re-export import paths, `impl Trait` / `#[derive]` relations, `enum` variants & `match` sites, call edges, reduced test selection `T_R` (`select_tests_for_slice`), and candidate fault propagation chains.
+   - `rust_slicer.py`: Dynamic panic/backtrace frame extraction (`extract_project_frames_from_text`, `extract_dynamic_observations`) and contiguous line-numbered `[WINDOW]` / `[VERBATIM]` excerpt builders (`render_contiguous_window`, `build_sliced_snippet_context`, `slice_shared_read_excerpt`).
    - `rust_diagnostics.py`: Classifies rustc diagnostics, surfaces `MachineApplicable` fixes, automatically enriches `E0599`, `E0425`, `E0412`, `E0405`, `E0432`, `E0433`, and `E0277` compiler errors in both `cargo_check` and `cargo_test` with symbol/re-export/trait-impl lookups, and groups multi-file cascading errors into `cross_file_cascade` summaries with missing-site source windows.
 2. **Agent 1 — Navigator & Reproducer** (`multi_agent.py`): Extracts exact requested API names/signals from the issue, maps 1–3 candidate fault propagation chains, creates a temporary regression test (`tests/test_regression_<name>.rs` or in-module `#[cfg(test)]`) to verify the Red phase, and emits a structured `LocalizationBundle`.
 3. **Adaptive Routing Gate**: Chooses **Fast Path** (localized code, cross-crate, or inherent API changes without contract coupling) or **Planned Path** (invoking Architect for breaking trait/enum/struct/`#[macro_export]` contracts, horizontal sibling/cross-binary/lifetime groups, paired templates, or multi-module/registered public APIs).
@@ -69,7 +71,7 @@ cross-layer changes reach Fixer and Verifier directly.
 
 - `_loader.py`: Idempotent sibling loader (`load_locate_module`) caching internal modules under `_locate_internal.*` across direct file imports and unit test harnesses.
 - `patching/` (`syntax_hygiene.py`, `patch_state.py`, `tool_defs.py`) + `tools.py` facade: Rust syntax/doctest/`#[cfg(test)]`-boundary conflict checks, `PatchState` baseline/snapshot/check management (including non-blocking `check_existing_tests_compile_warning` notices for untouched test fixtures), and LangChain tool definitions.
-- `orchestration/` (`facade_hooks.py`, `contracts_and_routing.py`, `context_and_handoff.py`, `qa_checks.py`, `role_tools_and_llm.py`, `prompts_and_telemetry.py`, `graph_runner.py`) + `multi_agent.py` facade: Contract/horizontal-sibling routing (`route_after_navigation` without false-positive breadth triggers), non-destructive replanning (`repair_units.py`), additive `Suggester` companion/sibling checklists propagated to `Fixer` and `Verifier`, and dynamic QA repair/fallback loops.
+- `orchestration/` (`cosil.py`, `facade_hooks.py`, `contracts_and_routing.py`, `context_and_handoff.py`, `qa_checks.py`, `role_tools_and_llm.py`, `prompts_and_telemetry.py`, `graph_runner.py`) + `multi_agent.py` facade: Decoupled CoSIL runtime (`cosil.py` for frontier tracking, Soft Pruner gating, and Reflective Alignment through structural graph-provider interfaces), contract/horizontal-sibling routing (`route_after_navigation` without false-positive breadth triggers), non-destructive replanning (`repair_units.py`), additive `Suggester` companion/sibling checklists propagated to `Fixer` and `Verifier`, and dynamic QA repair/fallback loops.
 
 ## Dependency-aware repair units
 
@@ -158,7 +160,7 @@ include `candidate_gate`, `candidate_evidence`, `candidate_comparison`,
 No additional model role, fixed parallel candidates, or global budget increase
 is introduced.
 
-`graph` solves Rust repository issues using file editing, file reversion,
+`locate` solves Rust repository issues using file editing, file reversion,
 line-based reading, code search with optional context lines, Cargo workspace
 inspection, and compiler diagnostic classification. Edits are made in an
 isolated copy; the original checkout stays unchanged. The copy excludes
@@ -232,7 +234,7 @@ macros and conditional compilation can make results incomplete or unrelated.
 Review the surrounding code before editing. `rust_error_explain` retrieves the
 full `rustc --explain` text for an error code using the checkout's toolchain.
 
-Install the dependencies with `pip install -r agents/graph/requirements.txt`.
+Install the dependencies with `pip install -r agents/locate/requirements.txt`.
 Set `API_KEY`, `MODEL`, and `BASE_URL` in the project-root `.env` (existing
 environment variables take precedence). The same `.env` may also contain `GITHUB_TOKEN`. The model endpoint must support tool
 calling. Git must be available. Check out the instance's base commit and save its
@@ -243,11 +245,16 @@ to `PATH` for the agent and its child processes. Otherwise, the existing `PATH`
 is used. Benchmark evaluation continues to use the Git in its container.
 
 ```bash
-python agents/graph/agent.py --repo /path/to/checkout \
+python agents/locate/agent.py --repo /path/to/checkout \
   --instance-id owner__repo-123 --issue-file /path/to/issue.txt \
   --dataset /path/to/tasks.jsonl \
-  --output patch/graph.jsonl
+  --output patch/locate.jsonl
 ```
+
+**Ablation flags (CKG and CoSIL are enabled by default: `ckg_enabled=True`, `cosil_enabled=True`):**
+
+- `--no-ckg`: Disable deterministic Rust CKG retrieval, routing, `T_R` reduced test selection, and impact analysis (`inspect_rust_neighborhood` is excluded from the toolset).
+- `--no-cosil`: Disable CoSIL frontier tracking (`visible_nodes`/`context_nodes`), Soft Pruner cache gating, and Reflective Alignment while keeping pure CKG graph queries and `T_R` selection active.
 
 The runner reads the selected task from the JSONL and uses the evaluation
 harness's `make_test_spec` to determine its default Rust toolchain. Use

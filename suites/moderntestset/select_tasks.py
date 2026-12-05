@@ -1,30 +1,30 @@
 #!/usr/bin/env python3
-"""Freeze the balanced 5-task modern test set."""
+"""Freeze the 5-task Hard modern test set."""
 import hashlib
+import importlib.util
 import json
 import re
-from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2]
 MODERN_TASK_COUNT = 5
-SMALL_TASK_COUNT = 1
-MEDIUM_TASK_COUNT = 2
-LARGE_TASK_COUNT = 2
 MIN_TOOLCHAIN_VERSION = (1, 50)
 SELECTION = (
-    '5 tasks from distinct repositories with Rust >= 1.50 and offline-verified Cargo cache: '
-    '1 small patch (<=15 changed lines), 2 medium patches (16-150 changed lines), '
-    'and 2 large patches (>150 changed lines)'
+    '5 Hard tasks (two_metric_v2: rs_src_files >= 3 or clean_code_lines > 80) '
+    'from distinct repositories with Rust >= 1.50 and offline-verified Cargo cache'
 )
 SELECTED_INSTANCE_IDS = (
     'async-graphql__async-graphql-1524',
-    'aya-rs__aya-90',
+    'aya-rs__aya-431',
     'bevyengine__bevy-15546',
     'biomejs__biome-2404',
     'boa-dev__boa-4047',
 )
+
+_diff_spec = importlib.util.spec_from_file_location('difficulty', ROOT / 'suites/common/difficulty.py')
+_difficulty = importlib.util.module_from_spec(_diff_spec)
+_diff_spec.loader.exec_module(_difficulty)
 
 
 def toolchain_version(task):
@@ -52,22 +52,24 @@ def select_tasks(tasks):
     if len(SELECTED_INSTANCE_IDS) != MODERN_TASK_COUNT or len(set(SELECTED_INSTANCE_IDS)) != MODERN_TASK_COUNT:
         raise ValueError(f'Frozen selection must contain {MODERN_TASK_COUNT} distinct task IDs')
 
+    dataset_path = ROOT / 'data/rustbench-all.jsonl'
+    rows = {
+        row['instance_id']: row
+        for row in (json.loads(line) for line in dataset_path.read_text(encoding='utf-8').splitlines() if line.strip())
+    }
     selected = [dict(by_id[iid]) for iid in SELECTED_INSTANCE_IDS]
     for task in selected:
+        iid = task['instance_id']
         expected_size = patch_size(task['patch_changed_lines'])
         if task['size'] != expected_size:
-            raise ValueError(f"{task['instance_id']}: size does not match changed-line count")
+            raise ValueError(f"{iid}: size does not match changed-line count")
         if toolchain_version(task) < MIN_TOOLCHAIN_VERSION:
-            raise ValueError(f"{task['instance_id']}: Rust toolchain is older than 1.50")
+            raise ValueError(f"{iid}: Rust toolchain is older than 1.50")
+        metrics = _difficulty.parse_patch_metrics(rows[iid]['patch'])
+        tier = _difficulty.classify_tier(metrics['clean_code_lines'], len(metrics['rs_src_files']))
+        if tier != 'Hard':
+            raise ValueError(f"{iid}: expected Hard difficulty, got {tier}")
 
-    counts = Counter(task['size'] for task in selected)
-    expected_counts = Counter({
-        'small': SMALL_TASK_COUNT,
-        'medium': MEDIUM_TASK_COUNT,
-        'large': LARGE_TASK_COUNT,
-    })
-    if counts != expected_counts:
-        raise ValueError(f'Expected 1 small, 2 medium, and 2 large tasks; found {dict(counts)}')
     if len({task['repo'] for task in selected}) != MODERN_TASK_COUNT:
         raise ValueError('Frozen selection must cover 5 distinct repositories')
     if len({task['image'] for task in selected}) != MODERN_TASK_COUNT:

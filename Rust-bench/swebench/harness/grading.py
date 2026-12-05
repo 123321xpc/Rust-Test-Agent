@@ -107,12 +107,96 @@ def _resolve_test_status(case: str, sm: dict[str, str]) -> str | None:
         return None
     best_tier = max(tier for tier, _k_path, _k_line, _st in shifted_matches)
     best_shifted = [entry for entry in shifted_matches if entry[0] == best_tier]
+    has_active_by_path: dict[str, bool] = {}
+    for _tier, k_path, _k_line, st in best_shifted:
+        if st != TestStatus.SKIPPED.value:
+            has_active_by_path[k_path] = True
+    filtered_shifted = [
+        entry for entry in best_shifted
+        if not has_active_by_path.get(entry[1], False) or entry[3] != TestStatus.SKIPPED.value
+    ]
     lines_by_path: dict[str, set[str]] = {}
-    for _tier, k_path, k_line, _st in best_shifted:
+    for _tier, k_path, k_line, _st in filtered_shifted:
         lines_by_path.setdefault(k_path, set()).add(k_line)
     if any(len(lines) > 1 for lines in lines_by_path.values()):
         return None
-    return _resolve_doctest_statuses([st for _tier, _k_path, _k_line, st in best_shifted])
+    return _resolve_doctest_statuses([st for _tier, _k_path, _k_line, st in filtered_shifted])
+
+
+def _build_ordered_doctest_statuses(
+    gold_results: dict[str, list[str]],
+    eval_sm: dict[str, str],
+    *,
+    include_to_fail: bool = False,
+) -> dict[str, str]:
+    """Pair multi-block named doctests 1-to-1 by line order when counts match in a unique file."""
+    buckets = [FAIL_TO_PASS, PASS_TO_PASS] + ([FAIL_TO_FAIL, PASS_TO_FAIL] if include_to_fail else [])
+    gold_groups: dict[tuple[str, str, str], dict[str, int]] = {}
+    for bucket in buckets:
+        for case in gold_results.get(bucket, ()) or ():
+            if "(line " not in case:
+                continue
+            m = _DOCTEST_KEY_RE.match(case.strip())
+            if not m:
+                continue
+            item_raw = " ".join((m.group("item") or "").split())
+            if not item_raw:
+                continue
+            key = (
+                m.group("path").replace("\\", "/").lstrip("./"),
+                _normalize_doctest_item(item_raw),
+                " ".join((m.group("tail") or "").split()),
+            )
+            gold_groups.setdefault(key, {})[case] = int(m.group("line"))
+
+    parsed_eval: list[tuple[str, str, str, str, int, str]] = []
+    for k, st in eval_sm.items():
+        if "(line " not in k:
+            continue
+        km = _DOCTEST_KEY_RE.match(k.strip())
+        if not km:
+            continue
+        k_item_raw = " ".join((km.group("item") or "").split())
+        if not k_item_raw:
+            continue
+        parsed_eval.append((
+            km.group("path").replace("\\", "/").lstrip("./"),
+            k_item_raw,
+            _normalize_doctest_item(k_item_raw),
+            " ".join((km.group("tail") or "").split()),
+            int(km.group("line")),
+            st,
+        ))
+
+    overrides: dict[str, str] = {}
+    for (case_path, item_norm, tail), case_lines in gold_groups.items():
+        if len(case_lines) < 2:
+            continue
+        cands = [
+            (k_path == case_path, k_path, k_line, st)
+            for k_path, _raw, k_item_norm, k_tail, k_line, st in parsed_eval
+            if k_tail == tail
+            and k_item_norm == item_norm
+            and (k_path == case_path or k_path.endswith("/" + case_path) or case_path.endswith("/" + k_path))
+        ]
+        if not cands:
+            continue
+        best_path_tier = max(c[0] for c in cands)
+        cands = [c for c in cands if c[0] == best_path_tier]
+        if len({c[1] for c in cands}) != 1:
+            continue
+        if any(c[3] != TestStatus.SKIPPED.value for c in cands):
+            cands = [c for c in cands if c[3] != TestStatus.SKIPPED.value]
+        if len(cands) != len(case_lines):
+            cand_by_line = {c[2]: c[3] for c in cands}
+            for gold_case, g_line in case_lines.items():
+                overrides[gold_case] = cand_by_line.get(g_line, TestStatus.FAILED.value)
+            continue
+        ordered_gold = sorted(case_lines.items(), key=lambda kv: (kv[1], kv[0]))
+        ordered_eval = sorted(cands, key=lambda c: c[2])
+        for (gold_case, _g_line), (_tier, _kp, _el, st) in zip(ordered_gold, ordered_eval):
+            overrides[gold_case] = st
+    return overrides
 
 
 # MARK: Utility functions
@@ -242,23 +326,28 @@ def get_eval_tests_report(
     - Fail-Fail (F2F) + P: Success (Extra Credit)
     - Pass-Fail (P2F) + P: Not considered
     """
+    ordered_doctest_sm = _build_ordered_doctest_statuses(
+        gold_results, eval_sm, include_to_fail=calculate_to_fail,
+    )
+    resolved_sm = {**eval_sm, **ordered_doctest_sm} if ordered_doctest_sm else eval_sm
+
     # Calculate resolution metrics
     f2p_success = []
     f2p_failure = []
     for test_case in gold_results[FAIL_TO_PASS]:
-        if test_passed(test_case, eval_sm):
+        if test_passed(test_case, resolved_sm):
             # Assume silent success for now (test case not in eval_sm)
             f2p_success.append(test_case)
-        elif test_failed(test_case, eval_sm):
+        elif test_failed(test_case, resolved_sm):
             f2p_failure.append(test_case)
 
     # Calculate maintenance metrics
     p2p_success = []
     p2p_failure = []
     for test_case in gold_results[PASS_TO_PASS]:
-        if test_passed(test_case, eval_sm):
+        if test_passed(test_case, resolved_sm):
             p2p_success.append(test_case)
-        elif test_failed(test_case, eval_sm):
+        elif test_failed(test_case, resolved_sm):
             p2p_failure.append(test_case)
 
     results = {
@@ -279,16 +368,16 @@ def get_eval_tests_report(
     if calculate_to_fail:
         # Calculate "extra credit" metrics
         for test_case in gold_results[FAIL_TO_FAIL]:
-            if test_passed(test_case, eval_sm):
+            if test_passed(test_case, resolved_sm):
                 f2f_success.append(test_case)
-            elif test_failed(test_case, eval_sm):
+            elif test_failed(test_case, resolved_sm):
                 f2f_failure.append(test_case)
 
         # Calculate not considered metrics
         for test_case in gold_results[PASS_TO_FAIL]:
-            if test_passed(test_case, eval_sm):
+            if test_passed(test_case, resolved_sm):
                 p2f_success.append(test_case)
-            elif test_failed(test_case, eval_sm):
+            elif test_failed(test_case, resolved_sm):
                 p2f_failure.append(test_case)
 
     results.update(

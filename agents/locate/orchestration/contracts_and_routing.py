@@ -452,6 +452,17 @@ def _collect_horizontal_trait_scope(
                     local_trait_names.append(str(it["name"]))
 
     issue_txt = str(issue_text or "")
+    pr_review_followup = bool(
+        re.search(r"Originally\s+posted\s+by\s+@|#pullrequestreview-|#discussion_r", issue_txt, re.I)
+        or (
+            re.search(r"(?m)^\s*>", issue_txt)
+            and re.search(
+                r"\b(?:can\s+probably\s+be\s+simplified|other\s+functions?|also\s+has\s+unused)\b",
+                issue_txt,
+                re.I,
+            )
+        )
+    )
     cleanup_wording = bool(
         signals.get("mentions_lifetime_cleanup")
         or (bundle or {}).get("is_lifetime_cleanup")
@@ -474,10 +485,12 @@ def _collect_horizontal_trait_scope(
         ) or {}
     except Exception:
         scope_info = {}
+    if pr_review_followup:
+        scope_info = {**scope_info, "pr_review_followup": True}
 
     active = bool(scope_info.get("crate_wide_lifetime_cleanup") or (localized_has_pub_trait and cleanup_wording))
     if not active:
-        return {**empty, "scope_info": scope_info}
+        return {**empty, "scope_info": scope_info, "pr_review_followup": pr_review_followup}
 
     scope_text = ""
     if hasattr(ckg, "summarize_horizontal_scope"):
@@ -488,9 +501,9 @@ def _collect_horizontal_trait_scope(
 
     trait_names = list(local_trait_names)
     trait_files: list[str] = []
-    if hasattr(ckg, "_all_parsed") and hasattr(ckg, "manifest_for_path"):
+    if (hasattr(ckg, "iter_parsed_files") or hasattr(ckg, "_all_parsed")) and hasattr(ckg, "manifest_for_path"):
         try:
-            all_prod = ckg._all_parsed(exclude_tests=True)
+            all_prod = ckg.iter_parsed_files(exclude_tests=True) if hasattr(ckg, "iter_parsed_files") else ckg._all_parsed(exclude_tests=True)
             seed_manifests = {ckg.manifest_for_path(f) for f in clean_seeds}
             for pf in all_prod:
                 if ckg.manifest_for_path(pf.rel_path) not in seed_manifests:
@@ -545,6 +558,7 @@ def _collect_horizontal_trait_scope(
     return {
         "active": True,
         "scope_info": scope_info,
+        "pr_review_followup": pr_review_followup,
         "scope_text": scope_text,
         "trait_names": trait_names[:12],
         "trait_files": trait_files[:12],
@@ -608,10 +622,11 @@ _HORIZONTAL_PLURAL_RE = re.compile(
     r"\b(?:cross[-_\s]module|(?:all|every|each|both|other|multiple)\s+(?:[A-Za-z_]\w*\s+)?"
     r"(?:subcommands?|commands?|handlers?|widgets?|lints?|rules?|loaders?|savers?|senders?|"
     r"receivers?|streams?|codecs?|parsers?|formatters?|impls?|implementations?|modules?|"
-    r"backends?|drivers?|providers?))\b",
+    r"backends?|drivers?|providers?|maps?|types?|variants?|collections?|endpoints?))\b",
     re.I,
 )
 _BARE_IMPLS_RE = re.compile(r"\bimplementations\b", re.I)
+_PLURAL_QUANT_RE = re.compile(r"\b(?:all|every|each|both|other|multiple|across)\b", re.I)
 
 
 def _collect_horizontal_sibling_candidates(
@@ -621,14 +636,24 @@ def _collect_horizontal_sibling_candidates(
     issue_txt: str,
 ) -> list[str]:
     """Find same-crate sibling files when the issue targets a plural/category component group."""
-    if ckg is None or not effective_files or not hasattr(ckg, "_all_parsed"):
+    if ckg is None or not effective_files or not (hasattr(ckg, "iter_parsed_files") or hasattr(ckg, "_all_parsed")):
         return []
-    explicit_plural = bool(_HORIZONTAL_PLURAL_RE.search(issue_txt or ""))
+    dir_tokens = {
+        part.lower().rstrip("s")
+        for f in effective_files
+        for part in Path(str(f)).parent.parts
+        if part and part not in ("src", "crates", ".")
+    }
+    dir_plural_hit = bool(
+        _PLURAL_QUANT_RE.search(issue_txt or "")
+        and any(re.search(rf"\b{re.escape(dt)}s?\b", issue_txt or "", re.I) for dt in dir_tokens if len(dt) >= 3)
+    )
+    explicit_plural = bool(_HORIZONTAL_PLURAL_RE.search(issue_txt or "")) or dir_plural_hit
     bare_impls = bool(_BARE_IMPLS_RE.search(issue_txt or ""))
     if not explicit_plural and not bare_impls:
         return []
     try:
-        all_prod = ckg._all_parsed(exclude_tests=True)
+        all_prod = ckg.iter_parsed_files(exclude_tests=True) if hasattr(ckg, "iter_parsed_files") else ckg._all_parsed(exclude_tests=True)
         seed_manifests = {ckg.manifest_for_path(f) for f in effective_files}
     except Exception:
         return []
@@ -642,11 +667,17 @@ def _collect_horizontal_sibling_candidates(
     }
     seed_traits: set[str] = set()
     pub_fn_counts: dict[str, int] = {}
+    root_dir = Path(getattr(ckg, "root", "")) if getattr(ckg, "root", None) else None
     seed_nonroot_dirs = {
         Path(f).parent.as_posix()
         for f in norm_effective
         if Path(f).parent.name not in ("src", "")
     }
+    seed_cousin_roots: set[str] = set()
+    for f in norm_effective:
+        pp = Path(f).parent.parent
+        if pp.name not in ("src", ".", "") and (root_dir is None or (root_dir / pp / "mod.rs").is_file()):
+            seed_cousin_roots.add(pp.as_posix())
     dir_affixes: dict[str, tuple[set[str], set[str]]] = {}
     for f in norm_effective:
         p_obj = Path(f)
@@ -704,9 +735,16 @@ def _collect_horizontal_sibling_candidates(
         if explicit_plural:
             p_obj = Path(rel)
             p_dir = p_obj.parent.as_posix()
+            p_parent_dir = p_obj.parent.parent.as_posix()
             stem = p_obj.stem
             prefs, suffs = dir_affixes.get(p_dir, (set(), set()))
-            if p_dir in seed_nonroot_dirs or any(stem.startswith(pr) for pr in prefs) or any(stem.endswith(sf) for sf in suffs):
+            if (
+                p_dir in seed_nonroot_dirs
+                or p_dir in seed_cousin_roots
+                or p_parent_dir in seed_cousin_roots
+                or any(stem.startswith(pr) for pr in prefs)
+                or any(stem.endswith(sf) for sf in suffs)
+            ):
                 matched_dir_affix = True
         matched_fn = bool(seed_pub_fns) and any(
             not it.get("is_test") and it.get("kind") == "fn" and str(it.get("vis") or "").startswith("pub")
@@ -728,7 +766,12 @@ def _collect_horizontal_sibling_candidates(
     return [p for p in sibling_group if p not in norm_effective] + [p for p in sibling_group if p in norm_effective]
 
 
-def route_after_navigation(blackboard: dict[str, Any], state: Any) -> tuple[str, list[str]]:
+def route_after_navigation(
+    blackboard: dict[str, Any],
+    state: Any,
+    *,
+    preload_excerpts: bool = True,
+) -> tuple[str, list[str]]:
     """Contract-driven adaptive gate: choose 'fast' vs 'planned' (Suggester)."""
     bundle = blackboard.get("localization") or {}
     contract = blackboard.get("issue_contract") or {}
@@ -749,7 +792,7 @@ def route_after_navigation(blackboard: dict[str, Any], state: Any) -> tuple[str,
 
     effective_files = root_files if root_files else distinct_files
     core_files = _filter_core_implementation_files(effective_files, chains, contract)
-    ckg = getattr(state, "ckg", None)
+    ckg = getattr(state, "ckg", None) if blackboard.get("ckg_enabled", True) else None
     distinct_crates = (
         {ckg.crate_for_path(p) for p in core_files if p}
         if ckg is not None and hasattr(ckg, "crate_for_path") and core_files
@@ -804,7 +847,7 @@ def route_after_navigation(blackboard: dict[str, Any], state: Any) -> tuple[str,
                 p for p in (surface.get("consumer_paths") or [])
                 if p not in effective_files and not _is_non_prod_path(p)
             ]
-            if extra_consumers:
+            if preload_excerpts and extra_consumers:
                 blackboard["ckg_impact_consumers"] = extra_consumers[:8]
                 _ctx_mod()._preload_consumer_excerpts(blackboard, state, surface, effective_files)
 
@@ -873,6 +916,7 @@ def route_after_navigation(blackboard: dict[str, Any], state: Any) -> tuple[str,
             if scope_info.get("cross_binary_shared_refactor"):
                 reasons.append("cross-binary issue touches shared crate/sibling subcommands")
                 blackboard["scope_audit_mode"] = "cross_binary"
+                blackboard.pop("pr_review_scope_hint", None)
                 blackboard["horizontal_scope_text"] = ckg.summarize_horizontal_scope(
                     scope_probe_files,
                     mode="cross_binary",
@@ -881,6 +925,9 @@ def route_after_navigation(blackboard: dict[str, Any], state: Any) -> tuple[str,
             elif h_scope.get("active"):
                 reasons.append("crate-wide lifetime/trait signature simplification")
                 blackboard["scope_audit_mode"] = "lifetime"
+                blackboard["pr_review_scope_hint"] = bool(
+                    h_scope.get("pr_review_followup") or scope_info.get("pr_review_followup")
+                )
                 h_txt = h_scope.get("scope_text") or ""
                 if h_scope.get("impl_summary"):
                     h_txt = (h_txt + "\n\n" + h_scope["impl_summary"]).strip()

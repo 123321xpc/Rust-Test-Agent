@@ -306,10 +306,16 @@ def _compress_history_messages(messages, keep_recent_steps=18, test_cutoff_steps
                         t_args = tc_info.get("args") or {}
                         s_l = t_args.get("start_line")
                         e_l = t_args.get("end_line")
-                        rng = f"[{s_l}, {e_l}]" if (s_l is not None or e_l is not None) else "(whole file)"
+                        r_l = t_args.get("ranges")
+                        if r_l:
+                            rng = f"ranges={r_l}"
+                        elif s_l is not None or e_l is not None:
+                            rng = f"[{s_l}, {e_l}]"
+                        else:
+                            rng = "(whole file)"
                         new_content = (
                             f"[earlier {tool_name} of '{target_p}' {rng} elided ({len(lines)} lines); "
-                            f"re-read with read_lines('{target_p}', start_line, end_line) if the exact lines are still needed]"
+                            f"re-read with read_file('{target_p}', start_line=..., end_line=...) if the exact lines are still needed]"
                         )
                     else:
                         new_content = f"[earlier {tool_name} output omitted ({len(lines)} lines): {first_line}]"
@@ -335,9 +341,9 @@ def _compress_history_messages(messages, keep_recent_steps=18, test_cutoff_steps
     return compressed
 
 
-def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_calls=150, rust_version=None, require_reproduction=False, instance_id=None):
+def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_calls=150, rust_version=None, require_reproduction=False, instance_id=None, ckg_enabled=True, cosil_enabled=True):
     configure_repair_git()
-    kwargs = {}
+    kwargs = {"enable_ckg": ckg_enabled}
     if instance_id is not None:
         kwargs["instance_id"] = instance_id
     tools, state = (
@@ -378,6 +384,8 @@ def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_ca
                 prompts_mod=_prompts,
                 role_callback_cls=RoleTraceCallback,
                 skip_initial_navigator=True,
+                ckg_enabled=ckg_enabled,
+                cosil_enabled=cosil_enabled,
             )
             if not patch and not getattr(state, "_fallback_blocked_regression", False):
                 patch = _multi_agent._relaxed_source_patch(state)
@@ -437,6 +445,10 @@ def main():
                              help="Require regression test failure before fix (paired pre-fix verification) [default: enabled]")
     repro_group.add_argument("--no-require-reproduction", dest="require_reproduction", action="store_false",
                              help="Disable pre-fix reproduction check")
+    parser.add_argument("--no-ckg", dest="ckg_enabled", action="store_false", default=True,
+                        help="Disable deterministic Rust CKG retrieval, routing, and impact analysis")
+    parser.add_argument("--no-cosil", dest="cosil_enabled", action="store_false", default=True,
+                        help="Disable CoSIL frontier tracking, Soft Pruner gating, and reflective alignment")
     rust = parser.add_mutually_exclusive_group(required=True)
     rust.add_argument("--dataset", help="Benchmark JSONL containing the selected instance")
     rust.add_argument("--rust-toolchain", help="Explicit evaluation toolchain when dataset metadata is unavailable")
@@ -485,6 +497,8 @@ def main():
             "rust_version": rust_version,
             "require_reproduction": args.require_reproduction,
             "instance_id": args.instance_id,
+            "ckg_enabled": args.ckg_enabled,
+            "cosil_enabled": args.cosil_enabled,
         }
         patch = run_agent(repo, issue, model, api_key, base_url, **run_kwargs)
         trace.record("patch", patch=patch)

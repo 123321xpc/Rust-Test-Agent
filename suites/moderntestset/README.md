@@ -1,9 +1,11 @@
 # Jifang 5任务测试集
 
-`suites/moderntestset/manifest.json` 固定了 5 个不同仓库且 Rust >= 1.50 的任务，全部来自 [suites/testset/manifest.json](../testset/manifest.json) 并预置 `offline_verified` 共享 Cargo 缓存：
-- **1 个小补丁（<= 15 行）**：`aya-rs__aya-90`（`aya-rs/aya`，Rust `1.56.0`，6 行）
-- **2 个中补丁（16–150 行）**：`boa-dev__boa-4047`（`boa-dev/boa`，Rust `1.83.0`，136 行）、`async-graphql__async-graphql-1524`（`async-graphql/async-graphql`，Rust `1.78.0`，139 行）
-- **2 个大补丁（> 150 行）**：`bevyengine__bevy-15546`（`bevyengine/bevy`，Rust `1.81.0`，299 行）、`biomejs__biome-2404`（`biomejs/biome`，Rust `1.77.2`，317 行）
+`suites/moderntestset/manifest.json` 固定了 5 个不同仓库、Rust >= 1.50 且均为 `Hard` 难度（`two_metric_v2`：`rs_src_files >= 3` 或 `clean_code_lines > 80`）的任务，全部来自 [suites/testset/manifest.json](../testset/manifest.json) 并预置 `offline_verified` 共享 Cargo 缓存：
+- `async-graphql__async-graphql-1524`（`async-graphql/async-graphql`，Rust `1.78.0`，`128` 净代码行 / `2` 文件）
+- `aya-rs__aya-431`（`aya-rs/aya`，Rust `1.67.0`，`104` 净代码行 / `11` 文件）
+- `bevyengine__bevy-15546`（`bevyengine/bevy`，Rust `1.81.0`，`230` 净代码行 / `19` 文件）
+- `biomejs__biome-2404`（`biomejs/biome`，Rust `1.77.2`，`278` 净代码行 / `5` 文件）
+- `boa-dev__boa-4047`（`boa-dev/boa`，Rust `1.83.0`，`135` 净代码行 / `4` 文件）
 
 评测阶段通过 `RUSTBENCH_CARGO_CACHE_ROOT=~/xpc/cargo-cache` 挂载共享 Cargo 缓存，使用 `--offline` 离线编译评测。
 
@@ -14,7 +16,6 @@
 
 # 默认在后台运行 5任务测试集并使用直连网络，输出 PID 和启动日志路径。
 ~/xpc/suites/moderntestset/moderntestbench --agent locate
-~/xpc/suites/moderntestset/moderntestbench --agent slice
 
 # 前台单题执行：
 ~/xpc/suites/moderntestset/moderntestbench --foreground --agent locate --instance boa-dev__boa-4047

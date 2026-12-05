@@ -238,6 +238,9 @@ class PatchState:
         self._red_observations: list[dict[str, Any]] = []
         self._issue_contract: dict[str, Any] = {}
         self._issue_text: str = ""
+        self._regression_write_attempts: int = 0
+        self._regression_compile_failures: int = 0
+        self._tdd_gate_waived_reason: str = ""
 
     def _record_red_observation(
         self,
@@ -330,7 +333,7 @@ class PatchState:
             if count >= 2:
                 return (
                     f"\n[Recovery notice: {count} consecutive edit failures on '{path_key}'. "
-                    f"Call read_lines('{path_key}', ...) to verify exact lines, "
+                    f"Call read_file('{path_key}', start_line=..., end_line=...) to verify exact lines, "
                     "or use revert_file / checkpoint(action='restore').]"
                 )
             return ""
@@ -649,9 +652,11 @@ class PatchState:
             all_targets_info = self.get_regression_targets()
             targets = sorted(all_targets_info.keys())
             if not targets:
+                if self._tdd_gate_waived_reason:
+                    return "run relevant existing cargo_test checks and call submit_for_qa"
                 return "write a temporary regression test with write_regression_test"
             parts = []
-            if self.require_reproduction:
+            if self.require_reproduction and not self._tdd_gate_waived_reason:
                 missing_repro = []
                 for manifest, name in targets:
                     key = (manifest, name)
@@ -671,6 +676,57 @@ class PatchState:
             if missing_reg:
                 parts.append("pass regression tests: " + ", ".join(missing_reg))
             return "; ".join(parts)
+
+    def prune_compile_failed_regressions(self, *, prune_all_unpassed: bool = False) -> list[str]:
+        """Remove broken temporary regression tests while preserving production source edits."""
+        with self._lock:
+            targets = self.get_regression_targets()
+            if not targets:
+                return []
+            root = self.root.resolve()
+            pruned: list[str] = []
+            for key, tinfo in list(targets.items()):
+                if key in self._passed_regressions:
+                    continue
+                is_compile_broken = (str(key[0]), key[1]) in self._compile_failed_regressions
+                if not prune_all_unpassed and not is_compile_broken:
+                    continue
+                rel_path = tinfo.get("path")
+                if rel_path is None:
+                    continue
+                fpath = root / rel_path
+                if tinfo.get("is_in_module"):
+                    if fpath.is_file():
+                        try:
+                            cur_text = fpath.read_text(encoding="utf-8", errors="replace")
+                            stripped_text = _strip_in_module_tests(cur_text)
+                            if stripped_text != cur_text:
+                                fpath.write_bytes(stripped_text.encode("utf-8"))
+                                _touch_crate_entry_mtime(root, rel_path)
+                        except OSError:
+                            continue
+                    self.in_module_regressions.pop(rel_path, None)
+                    self.regression_tests.discard(rel_path)
+                else:
+                    try:
+                        if fpath.is_file() and self.originals.get(rel_path) is None:
+                            fpath.unlink()
+                    except OSError:
+                        continue
+                    self.originals.pop(rel_path, None)
+                    self.regression_tests.discard(rel_path)
+                self._reproduced_regressions.pop(key, None)
+                self._passed_regressions.discard(key)
+                self._passed_regression_configs.pop(key, None)
+                self._regression_test_names.pop(key, None)
+                self._reproduction_notes.pop(key, None)
+                self._compile_failed_regressions.discard((str(key[0]), key[1]))
+                self._runtime_failed_regressions.pop(key, None)
+                self._locked_regressions.pop((str(key[0]), key[1]), None)
+                pruned.append(rel_path.as_posix())
+            if pruned:
+                self._revision += 1
+            return pruned
 
     def budget_notice(self) -> str | None:
         remaining = self.remaining_api_calls()
@@ -979,11 +1035,12 @@ class PatchState:
             errors = [d for d in diagnostics if d.get("level") == "error"]
             self._last_check_diagnostics = errors[:5] if exit_code != 0 else []
             if exit_code != 0 and errors:
-                has_impl_mismatch = any(
-                    "doesn't match" in str(err.get("message") or "")
-                    and "trait" in str(err.get("message") or "")
-                    for err in errors
-                )
+                has_impl_mismatch = any(_syntax.diag_is_impl_trait_mismatch(err) for err in errors)
+                edited_prod = {
+                    p.as_posix() for p in self.changed_paths()
+                    if p not in self.regression_tests and not p.as_posix().startswith("tests/")
+                }
+                root_dir = self.root.resolve()
                 for err in errors:
                     ecode = str(err.get("code") or "").strip()
                     if ecode in self._LIFETIME_ERROR_CODES and not has_impl_mismatch:
@@ -992,12 +1049,22 @@ class PatchState:
                             if isinstance(sp, dict) and sp.get("file_name")
                         ]
                         primary = [sp for sp in spans if sp.get("is_primary")] or spans[:1]
-                        span_files = [
-                            sp.get("file_name")
-                            for sp in primary
-                            if sp.get("file_name")
-                        ]
-                        self.record_lifetime_error(span_files, ecode)
+                        span_files = []
+                        for sp in primary:
+                            raw_fn = sp.get("file_name")
+                            if not raw_fn:
+                                continue
+                            norm_fn = str(raw_fn).replace("\\", "/").lstrip("./")
+                            try:
+                                p_obj = Path(str(raw_fn))
+                                if p_obj.is_absolute():
+                                    norm_fn = p_obj.resolve().relative_to(root_dir).as_posix()
+                            except (OSError, ValueError):
+                                pass
+                            if not edited_prod or norm_fn in edited_prod:
+                                span_files.append(norm_fn)
+                        if span_files:
+                            self.record_lifetime_error(span_files, ecode)
                 sig = tuple(sorted(
                     (
                         d.get("code") or "",
@@ -1093,6 +1160,9 @@ class PatchState:
                 "last_test_failure": dict(self._last_test_failure_info),
                 "executed_test_targets": [dict(x) for x in self._executed_test_targets],
                 "verified": self.verified(),
+                "regression_write_attempts": self._regression_write_attempts,
+                "regression_compile_failures": self._regression_compile_failures,
+                "tdd_gate_waived_reason": self._tdd_gate_waived_reason,
             }
 
     def _maybe_capture_compiling_snapshot(self):
@@ -1182,6 +1252,7 @@ class PatchState:
             self._verified_revision = self._revision if (snap["verified"] or (all_passed and all_repro)) else None
             self._consecutive_edit_failures.clear()
             self._last_submit_error = ""
+            self._tdd_gate_waived_reason = str(snap.get("tdd_gate_waived_reason", self._tdd_gate_waived_reason))
             self.patch = ""
 
     def save_checkpoint(self, name: str = "default") -> str:
@@ -1510,7 +1581,12 @@ class PatchState:
             + untouched_msg
         )
 
-    def _restore_non_original_git_tracked(self, root: Path | None = None) -> list[str]:
+    def _restore_non_original_git_tracked(
+        self,
+        root: Path | None = None,
+        *,
+        preserve_paths: set[str] | tuple[str, ...] | None = None,
+    ) -> list[str]:
         """Restore files dirtied outside self.originals (e.g. self-updating schema/snapshot tests)."""
         root_dir = (root or self.root).resolve()
         protected = {
@@ -1520,6 +1596,11 @@ class PatchState:
         protected.update(
             str(p).replace("\\", "/").lstrip("./")
             for p in (getattr(self, "_overlaid_lockfiles", None) or ())
+        )
+        protected.update(
+            str(p).replace("\\", "/").lstrip("./")
+            for p in (preserve_paths or ())
+            if p
         )
         if self._is_git and shutil.which("git"):
             try:
@@ -1598,6 +1679,7 @@ class PatchState:
         details_text: str = "",
         timeout: float = 90,
         strip_regressions: bool = False,
+        preserve_paths: set[str] | tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
         """Re-run a failing cargo test command on unpatched files to distinguish new regressions from pre-existing failures."""
         info: dict[str, Any] = {
@@ -1609,6 +1691,11 @@ class PatchState:
             "baseline_label": "",
         }
         failed_list = list(failed_tests or [])
+        preserve_norm = {
+            str(p).replace("\\", "/").lstrip("./")
+            for p in (preserve_paths or ())
+            if p
+        }
         has_candidate_edits = any(
             rel not in self.regression_tests or rel in self.in_module_regressions
             for rel in self.originals
@@ -1650,7 +1737,7 @@ class PatchState:
                     path.chmod(original[1])
                     os.utime(path, None)
                     _touch_crate_entry_mtime(root, rel)
-            self._restore_non_original_git_tracked(root)
+            self._restore_non_original_git_tracked(root, preserve_paths=preserve_norm)
             baseline_res = subprocess.run(
                 command, cwd=root, capture_output=True, text=True,
                 encoding="utf-8", errors="replace", timeout=max(1.0, float(timeout)), env=self.rust_env,
@@ -1710,7 +1797,7 @@ class PatchState:
             info["classification"] = "unknown"
             info["details_notes"].append(f"Baseline rerun could not execute: {exc}")
         finally:
-            self._restore_non_original_git_tracked(root)
+            self._restore_non_original_git_tracked(root, preserve_paths=preserve_norm)
             for rel, data in current_files.items():
                 path = root / rel
                 if data is None:
@@ -1908,9 +1995,14 @@ class PatchState:
                                 "(production targets verified by post-strip check; benchmark test_patch updates inline tests). "
                                 + details_msg
                             )[:600]
+                        cmd_hint_parts = [
+                            part if part != str(manifest) else manifest.relative_to(root).as_posix()
+                            for part in command
+                        ]
                         result = {
                             "manifest": str(manifest.relative_to(root)),
                             "target": target,
+                            "command_hint": " ".join(cmd_hint_parts),
                             "status": (
                                 "environment_error" if res.returncode and environment_failure
                                 else "failed" if res.returncode
@@ -2675,8 +2767,11 @@ class PatchState:
             self._last_submit_error = ""
             self._fallback_blocked_regression = False
             self.patch = ""
-            if self.ckg is not None and hasattr(self.ckg, "_rs_files_cache"):
-                self.ckg._rs_files_cache.clear()
+            if self.ckg is not None:
+                if hasattr(self.ckg, "invalidate_cache"):
+                    self.ckg.invalidate_cache()
+                elif hasattr(self.ckg, "_rs_files_cache"):
+                    self.ckg._rs_files_cache.clear()
 
     def start_test(self):
         with self._lock:
@@ -2841,6 +2936,8 @@ class PatchState:
                             err_codes = {d.get("code") for d in (compile_errors or []) if d.get("code")}
                             if clean_red and bool(err_codes & self._API_COMPILE_ERROR_CODES):
                                 compile_repro = True
+                            else:
+                                self._regression_compile_failures += 1
                         else:
                             self._compile_failed_regressions.discard((str(key[0]), key[1]))
                         if runtime_failure:

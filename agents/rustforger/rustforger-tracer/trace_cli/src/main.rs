@@ -126,6 +126,10 @@ enum Commands {
         /// Clean up after execution
         #[arg(long)]
         clean: bool,
+
+        /// Keep trace dependencies in Cargo.toml when cleaning source instrumentation
+        #[arg(long)]
+        keep_deps: bool,
         
         /// Path to the trace tool root directory
         #[arg(short, long)]
@@ -234,6 +238,7 @@ fn main() -> Result<()> {
             output,
             exec,
             clean,
+            keep_deps,
             force,
             propagate,
             max_depth,
@@ -248,6 +253,7 @@ fn main() -> Result<()> {
                 &output,
                 &exec,
                 clean,
+                keep_deps,
                 force,
                 propagate,
                 max_depth,

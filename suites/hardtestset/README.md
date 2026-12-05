@@ -21,10 +21,9 @@
 
 # 默认在后台运行 10任务测试集并使用直连网络，输出 PID 和启动日志路径。
 ~/xpc/suites/hardtestset/hardtestbench --agent locate
-~/xpc/suites/hardtestset/hardtestbench --agent slice
 
 # 前台单题执行：
-~/xpc/suites/hardtestset/hardtestbench --foreground --agent graph --instance BurntSushi__ripgrep-2209
+~/xpc/suites/hardtestset/hardtestbench --foreground --agent locate --instance BurntSushi__ripgrep-2209
 ```
 
 启动日志位于 `~/xpc/suites/hardtestset/launcher-logs/`，运行目录位于 `~/xpc/suites/hardtestset/runs/hardtestset_<时间>_<随机数>/`，评测明细位于 `~/xpc/Rust-bench/logs/run_evaluation/<run_id>_<agent_id>/<agent>/<instance>/`。`select_tasks.py` 仅用于冻结清单，已有清单时拒绝覆盖。

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
+import sys
 import threading
 import time
 
@@ -157,13 +159,45 @@ class APIRequestBudget:
             self.count += 1
 
 
+def _load_proxy_fallback():
+    if "shared_proxy_fallback" in sys.modules:
+        return sys.modules["shared_proxy_fallback"]
+    path = Path(__file__).resolve().parents[3] / "shared" / "proxy_fallback.py"
+    spec = importlib.util.spec_from_file_location("shared_proxy_fallback", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load shared proxy fallback: {path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["shared_proxy_fallback"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ProxyFallbackHelper = _load_proxy_fallback().ProxyFallbackHelper
+
+
 class BudgetHTTPClient(httpx.Client):
     SERVER_ERROR_RETRY_INTERVAL = 5.0
 
-    def __init__(self, model):
+    def __init__(self, model, *, fallback_proxy: str | None = None):
         # Avoid implicit redirect requests outside the task budget.
         super().__init__(follow_redirects=False)
         self.model = model
+        self._proxy_fallback = ProxyFallbackHelper(
+            fallback_proxy=fallback_proxy,
+            follow_redirects=False,
+            timeout=180.0,
+            on_fallback=self._log_proxy_fallback,
+        )
+
+    @staticmethod
+    def _log_proxy_fallback(proxy_url: str, exc: BaseException) -> None:
+        logger.warning("[API proxy fallback] Direct request failed (%s); switching to %s", exc, proxy_url)
+
+    def close(self):
+        try:
+            self._proxy_fallback.close()
+        finally:
+            super().close()
 
     def send(self, request, **kwargs):
         self.model.api_budget.consume()
@@ -172,15 +206,22 @@ class BudgetHTTPClient(httpx.Client):
         attempt = 0
         while True:
             try:
-                response = super().send(request, **kwargs)
+                response = self._proxy_fallback.send(
+                    request,
+                    lambda req, **kw: super(BudgetHTTPClient, self).send(req, **kw),
+                    **kwargs,
+                )
             except Exception:
                 self.model.api_budget.record_failure()
                 raise
-            if 500 <= response.status_code < 600:
+            if response.status_code == 401 or 500 <= response.status_code < 600:
                 self.model.api_budget.record_failure()
+                response.close()
                 attempt += 1
+                kind = "401" if response.status_code == 401 else "5xx"
                 logger.warning(
-                    "[API 5xx] HTTP %s; retrying in %gs (attempt %d)...",
+                    "[API %s] HTTP %s; retrying in %gs (attempt %d)...",
+                    kind,
                     response.status_code,
                     self.SERVER_ERROR_RETRY_INTERVAL,
                     attempt,

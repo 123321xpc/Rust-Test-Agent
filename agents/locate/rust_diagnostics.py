@@ -177,6 +177,8 @@ def compact_diagnostics(diagnostics, max_warnings=10, max_errors=12):
     non_summary = [d for d in diagnostics if not _is_summary_diagnostic(d)]
     items = non_summary if non_summary else list(diagnostics)
     has_errors = any(d.get("level") == "error" for d in items)
+    if has_errors:
+        items = [d for d in items if d.get("level") == "error"] + [d for d in items if d.get("level") != "error"]
     warning_budget = min(max_warnings, 5) if has_errors else max_warnings
     error_count = 0
     warning_count = 0

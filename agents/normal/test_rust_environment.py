@@ -135,3 +135,26 @@ def test_find_repo_crate_names(tmp_path):
     (repo / "crates" / "sub" / "Cargo.toml").write_text('[package]\nname = "sub_pkg"\nversion = "0.1.0"\n', encoding="utf-8")
     names = environment.find_repo_crate_names(repo)
     assert set(names) == {"root_pkg", "sub_pkg"}
+
+
+def test_configure_cargo_cache_reuses_clean_repo_target_in_container(tmp_path, monkeypatch):
+    cache_root = tmp_path / "shared_cache"
+    monkeypatch.setenv("RUSTBENCH_CARGO_CACHE_DIR", str(cache_root))
+    monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
+    repo = tmp_path / "repo"
+    (repo / "target" / "debug").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+
+    orig_is_dir = environment.Path.is_dir
+
+    def fake_is_dir(self):
+        if str(self) == "/run/task":
+            return True
+        return orig_is_dir(self)
+
+    monkeypatch.setattr(environment.Path, "is_dir", fake_is_dir)
+    env = {}
+    info = environment.configure_cargo_cache(env, repo_path=repo, instance_id="demo__pkg-1", toolchain="1.80.0")
+    assert info["cargo_target_dir"] == str(repo / "target")
+    assert info["seeded"] is True
+    assert env["CARGO_TARGET_DIR"] == str(repo / "target")

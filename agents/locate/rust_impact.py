@@ -100,10 +100,20 @@ def _changed_symbols_for_lines(ckg: Any, rel_path: str, line_numbers: list[int])
     return out
 
 
+def _iter_parsed(ckg: Any, *, exclude_tests: bool = True) -> list[Any]:
+    if ckg is None:
+        return []
+    if hasattr(ckg, "iter_parsed_files"):
+        return ckg.iter_parsed_files(exclude_tests=exclude_tests)
+    if hasattr(ckg, "_all_parsed"):
+        return ckg._all_parsed(exclude_tests=exclude_tests)
+    return []
+
+
 def _consumers_of(ckg: Any, symbol: str, exclude_paths: set[str], limit: int = 12) -> list[dict[str, Any]]:
     """Find non-test call sites that consume `symbol`."""
     try:
-        all_files = ckg._all_parsed(exclude_tests=True)
+        all_files = _iter_parsed(ckg, exclude_tests=True)
     except Exception:
         return []
     consumers: list[dict[str, Any]] = []
@@ -137,7 +147,7 @@ def _consumers_of(ckg: Any, symbol: str, exclude_paths: set[str], limit: int = 1
 def _consumer_symbols(ckg: Any, symbols: list[str], exclude_paths: set[str], limit: int = 12) -> list[dict[str, Any]]:
     """Find non-test call sites consuming any of `symbols` in one repository scan."""
     try:
-        all_files = ckg._all_parsed(exclude_tests=True)
+        all_files = _iter_parsed(ckg, exclude_tests=True)
     except Exception:
         return []
     wanted = {s for s in symbols if s}
@@ -174,7 +184,7 @@ def _consumer_symbols(ckg: Any, symbols: list[str], exclude_paths: set[str], lim
 def _trait_impl_surfaces(ckg: Any, symbol: str, limit: int = 10) -> list[dict[str, Any]]:
     """Return trait/impl blocks that mention the symbol (likely match-arm or impl sites)."""
     try:
-        all_files = ckg._all_parsed(exclude_tests=True)
+        all_files = _iter_parsed(ckg, exclude_tests=True)
     except Exception:
         return []
     out: list[dict[str, Any]] = []
@@ -199,7 +209,7 @@ def _trait_impl_surfaces(ckg: Any, symbol: str, limit: int = 10) -> list[dict[st
 def _trait_impl_surfaces_many(ckg: Any, symbols: list[str], limit: int = 10) -> list[dict[str, Any]]:
     """Return trait/impl blocks referencing any of `symbols` in one repository scan."""
     try:
-        all_files = ckg._all_parsed(exclude_tests=True)
+        all_files = _iter_parsed(ckg, exclude_tests=True)
     except Exception:
         return []
     wanted = {s for s in symbols if s}
@@ -234,7 +244,7 @@ def _enum_match_consumers(
 ) -> list[dict[str, Any]]:
     """Find cross-file `match` sites consuming edited enums or enums in edited function signatures."""
     try:
-        all_files = ckg._all_parsed(exclude_tests=True)
+        all_files = _iter_parsed(ckg, exclude_tests=True)
     except Exception:
         return []
 
@@ -344,7 +354,7 @@ def _struct_literal_consumers(
     if not target_structs:
         return []
     try:
-        all_files = ckg._all_parsed(exclude_tests=True)
+        all_files = _iter_parsed(ckg, exclude_tests=True)
     except Exception:
         return []
 
@@ -597,7 +607,7 @@ def collect_sibling_contracts(
     if not wanted:
         return {"sibling_impls": [], "test_contracts": []}
     try:
-        all_files = ckg._all_parsed(exclude_tests=False)
+        all_files = _iter_parsed(ckg, exclude_tests=False)
     except Exception:
         return {"sibling_impls": [], "test_contracts": []}
 
@@ -709,3 +719,25 @@ def format_sibling_contracts(contracts: dict[str, Any] | None, *, max_chars: int
         lines.append(f"- {t['path']}:{t['line']} test `{t['test_name']}`: {' | '.join(t['hints'])}")
     out = "\n".join(lines)
     return out[:max_chars] + ("\n... (truncated)" if len(out) > max_chars else "")
+
+
+def enum_match_consumers_for_defs(
+    ckg: Any,
+    defs: list[dict[str, Any]],
+    *,
+    exclude_paths: set[str] | None = None,
+    limit: int = 4,
+) -> list[dict[str, Any]]:
+    """Public wrapper returning cross-file `match` consumers for enum/fn definition items."""
+    if ckg is None or not defs:
+        return []
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in defs:
+        if not isinstance(item, dict):
+            continue
+        if item.get("kind") in ("enum", "fn") and item.get("path"):
+            grouped.setdefault(str(item["path"]), []).append(item)
+    if not grouped:
+        return []
+    files_arg = [{"path": p, "symbols": syms} for p, syms in grouped.items()]
+    return _enum_match_consumers(ckg, files_arg, exclude_paths=set(exclude_paths or ()), limit=limit)

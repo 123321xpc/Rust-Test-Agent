@@ -11,6 +11,49 @@ BASH_TIMEOUT_SECONDS = 600
 MAX_HEAD_LINES = 200  # Number of lines to keep from the beginning
 MAX_TAIL_LINES = 100  # Number of lines to keep from the end
 
+_TRACED_PROJECTS = set()
+
+
+def _find_cargo_project_dir(path_str: str):
+    """Walk up from a file or directory path to find its nearest Cargo.toml directory."""
+    if not path_str:
+        return None
+    current = os.path.abspath(path_str)
+    if os.path.isfile(current) or (not os.path.isdir(current) and os.path.splitext(current)[1]):
+        current = os.path.dirname(current)
+    while True:
+        if os.path.isfile(os.path.join(current, "Cargo.toml")):
+            return current
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+
+
+def _record_traced_projects(test_project: str, target_project: str, instrument_list) -> None:
+    """Track all Cargo project roots touched by trace_cli for final cleanup."""
+    candidates = [test_project, target_project]
+    for spec in instrument_list or ():
+        file_part = spec.rsplit(":", 1)[0].strip() if ":" in spec else spec.strip()
+        if file_part:
+            candidates.append(file_part)
+    for candidate in candidates:
+        project_dir = _find_cargo_project_dir(candidate)
+        if project_dir:
+            _TRACED_PROJECTS.add(project_dir)
+
+
+def _cleanup_traced_projects() -> None:
+    """Remove kept trace dependencies and instrumentation from all tracked projects."""
+    for project_dir in sorted(_TRACED_PROJECTS):
+        subprocess.run(
+            ["trace_cli", "clean", "-d", project_dir],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    _TRACED_PROJECTS.clear()
+
 def parse_api_call(call_string: str) -> dict:
     """
     Parses the custom API call string into a function name and parameters dictionary.
@@ -679,14 +722,8 @@ def api_task_report(params: dict) -> dict:
         "task_modify_files_diff": {}
     }
 
-    # clean trace config
-    process = subprocess.run(
-        f"trace_cli clean -d /workspace",
-        shell=True,
-        capture_output=True,
-        text=True,
-        check=False
-    )
+    # clean trace config and dependencies across all traced projects
+    _cleanup_traced_projects()
     
     # Get git diff for each modified file
     if task_modify_files:
@@ -734,6 +771,8 @@ def api_trace(params: dict) -> str:
         if not exec_cmd:
             return f"{result_prefix}Funtion Error: 'exec' parameter is required."
         
+        _record_traced_projects(test_project, target_project, instrument_list)
+
         # Build the trace_cli run-flow command
         cmd_parts = [
             "trace_cli", "run-flow",
@@ -749,8 +788,8 @@ def api_trace(params: dict) -> str:
         cmd_parts.extend(["--output", output])
         cmd_parts.extend(["--exec", f'"{exec_cmd}"'])
         
-        # Add clean flag
-        cmd_parts.append("--clean --force")
+        # Keep trace deps across calls to preserve Cargo build fingerprints; task_report cleans them.
+        cmd_parts.extend(["--clean", "--keep-deps"])
         cmd_parts.append("--trace-tool-path /RTAgent/rustforger-tracer")
         cmd_parts.append(f" && head -30 {output}")
         

@@ -9,7 +9,24 @@ import re
 from pathlib import Path
 from typing import Any, Literal
 
+import importlib.util
+import sys
+
 from pydantic import BaseModel, Field
+
+
+def _load_locate_module(rel_path: str):
+    loader = sys.modules.get("_locate_loader")
+    if loader is None:
+        loader_path = Path(__file__).resolve().parent / "_loader.py"
+        spec = importlib.util.spec_from_file_location("_locate_loader", loader_path)
+        loader = importlib.util.module_from_spec(spec)
+        sys.modules["_locate_loader"] = loader
+        spec.loader.exec_module(loader)
+    return loader.load_locate_module(rel_path)
+
+
+_syntax = _load_locate_module("patching/syntax_hygiene.py")
 
 
 class VerificationTarget(BaseModel):
@@ -123,22 +140,21 @@ def normalize_units(plan: dict | None, fallback_paths: list[str]) -> list[dict]:
     if explicit and required - covered:
         raise ValueError("Every non-preserve ordered_edits step must belong to a repair unit")
 
-    # Drop fixture/test-only units (e.g. permanent writes under tests/) when production units exist
-    # so the Fixer is not assigned a unit that Fixer rules prohibit modifying.
+    # Drop empty placeholder and fixture/test-only units when production units exist
+    # so the Fixer is not assigned a unit with no actionable production source files.
     if explicit and any(any(not _is_non_prod_or_lock_path(p) for p in u["paths"]) for u in units):
         dropped_ids: set[str] = set()
         kept_units: list[dict] = []
         for u in units:
             prod_paths = {p for p in u["paths"] if not _is_non_prod_or_lock_path(p)}
-            if u["paths"] and not prod_paths:
+            if not prod_paths:
                 dropped_ids |= u["members"]
                 continue
-            if prod_paths:
-                u["paths"] = prod_paths
-                u["work"] = [
-                    e for e in u["work"]
-                    if not _is_non_prod_or_lock_path(str(e.get("file") or ""))
-                ]
+            u["paths"] = prod_paths
+            u["work"] = [
+                e for e in u["work"]
+                if not _is_non_prod_or_lock_path(str(e.get("file") or ""))
+            ]
             kept_units.append(u)
         if kept_units:
             for u in kept_units:
@@ -426,15 +442,28 @@ class RepairUnitCoordinator:
 
     _LIFETIME_CODE_RE = re.compile(r"\b(E0491|E0195|E0106|E0495|E0621|E0312|E0759|E0803)\b")
 
+    @staticmethod
+    def _parse_diag_json(text: str) -> dict | None:
+        if not text or not isinstance(text, str):
+            return None
+        try:
+            parsed = json.loads(text)
+            return parsed if isinstance(parsed, dict) else None
+        except ValueError:
+            pass
+        marker = re.search(r"(?m)^\[cargo_(?:check|test)[^\n]*\]:\s*\n(\{.*)", text, re.DOTALL)
+        if marker:
+            try:
+                parsed = json.loads(marker.group(1))
+                return parsed if isinstance(parsed, dict) else None
+            except ValueError:
+                return None
+        return None
+
     def _untouched_impl_mismatch_files(self, unit: dict | None, text: str) -> list[str]:
         """Return untouched impl file paths when trait edits fail solely on unadapted `impl` signatures."""
-        if not text:
-            return []
-        try:
-            parsed = json.loads(text) if isinstance(text, str) else None
-        except ValueError:
-            return []
-        if not isinstance(parsed, dict):
+        parsed = self._parse_diag_json(text)
+        if not parsed:
             return []
         diags = [d for d in (parsed.get("diagnostics") or ()) if isinstance(d, dict) and d.get("level") == "error"]
         if not diags:
@@ -443,12 +472,11 @@ class RepairUnitCoordinator:
         mismatch_files: set[str] = set()
         lifetime_span_files: set[str] = set()
         for err in diags:
-            msg = str(err.get("message") or "")
             code = str(err.get("code") or "").strip()
             spans = [sp for sp in (err.get("spans") or ()) if isinstance(sp, dict) and sp.get("file_name")]
             primary = [sp for sp in spans if sp.get("is_primary")] or spans[:1]
             files = [str(sp["file_name"]).replace("\\", "/").lstrip("./") for sp in primary if sp.get("file_name")]
-            if "doesn't match" in msg and "trait" in msg:
+            if _syntax.diag_is_impl_trait_mismatch(err):
                 mismatch_files.update(f for f in files if f and f not in edited)
             if self._LIFETIME_CODE_RE.search(code):
                 lifetime_span_files.update(files)
@@ -469,10 +497,7 @@ class RepairUnitCoordinator:
             targets.update(p.as_posix() for p in self.delta_paths(unit))
             if unit.get("strict_scope") and len(unit.get("paths") or ()) <= 4:
                 targets.update(unit.get("paths") or ())
-        try:
-            parsed_diags = json.loads(text) if isinstance(text, str) else None
-        except ValueError:
-            parsed_diags = None
+        parsed_diags = self._parse_diag_json(text)
         if isinstance(parsed_diags, dict):
             primary_lt_files: set[str] = set()
             for err in (parsed_diags.get("diagnostics") or ()):
@@ -486,6 +511,8 @@ class RepairUnitCoordinator:
                     primary_lt_files.add(str(sp["file_name"]).replace("\\", "/").lstrip("./"))
             if primary_lt_files:
                 targets &= primary_lt_files
+        elif '"diagnostics"' in text or '"exit_code"' in text:
+            return
         if targets:
             for code in sorted(codes):
                 self.state.record_lifetime_error(sorted(targets), code)
@@ -536,6 +563,7 @@ class RepairUnitCoordinator:
             return self.all_done(), "No active unit; perform final regression and independent QA."
         unit = self._unit(self.active)
         evidence = []
+        raw_failed_outs: list[str] = []
         for target in self.targets(unit):
             evidence_id = None
             name = target["tool"]
@@ -557,6 +585,8 @@ class RepairUnitCoordinator:
                     ok = ok and result.get("tests_executed", 0) > 0 and result.get("status") == "passed"
             except (KeyError, TypeError, ValueError) as exc:
                 out, ok, behavior = str(exc), False, False
+            if not ok:
+                raw_failed_outs.append(str(out))
             evidence.append({"tool": name, "arguments": arguments, "revision": self.state._revision,
                              "candidate_evidence_id": evidence_id,
                              "ok": bool(ok), "kind": "behavior" if behavior else "compile",
@@ -564,14 +594,13 @@ class RepairUnitCoordinator:
         ok = bool(evidence) and all(e["ok"] for e in evidence)
         untouched_impls: list[str] = []
         if not ok:
-            failed_outs = [str(e.get("output") or "") for e in evidence if not e.get("ok")]
             seen_impls: set[str] = set()
-            for fo in failed_outs:
+            for fo in raw_failed_outs:
                 self._record_unit_lifetime_errors(unit, fo)
                 seen_impls.update(self._untouched_impl_mismatch_files(unit, fo))
             untouched_impls = sorted(seen_impls)
         refuted_by = "" if ok else self.detect_refutation(unit, evidence)
-        if untouched_impls and refuted_by and self._LIFETIME_CODE_RE.fullmatch(refuted_by):
+        if (untouched_impls or self.blackboard.get("scope_audit_mode") == "lifetime") and refuted_by and self._LIFETIME_CODE_RE.fullmatch(refuted_by):
             refuted_by = ""
         unit["evidence"] = evidence
         unit["completed_changes"] = [p.as_posix() for p in self.delta_paths(unit)]
@@ -661,7 +690,7 @@ class RepairUnitCoordinator:
             if active and not active.get("strict_scope"):
                 return (
                     "\n\nSingle-unit Fast Path: edit any related production file(s) needed (do not restore pre_fix), "
-                    "run cargo_check/cargo_test, and call submit_for_qa(summary)."
+                    "run edit_file(..., check=True) / cargo_test, and call submit_for_qa(summary)."
                 )
             unit_work = ("\nRepair plan work:\n" + json.dumps(active["work"], ensure_ascii=False)) if active and active.get("work") else ""
             return (

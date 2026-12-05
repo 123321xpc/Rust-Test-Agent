@@ -93,3 +93,104 @@ def test_single_regression_test_and_no_auto_red_lock(tmp_path):
         assert not (state.root / "tests" / "test_regression_first.rs").exists()
     finally:
         state.close()
+
+
+def test_unified_read_file_and_merged_check_tools(monkeypatch, tmp_path):
+    import inspect
+
+    spec = importlib.util.spec_from_file_location("tools_unified_test", Path(__file__).with_name("tools.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text(
+        "\n".join(f"pub fn f_{i}() -> i32 {{ {i} }}" for i in range(1, 451)) + "\n",
+        encoding="utf-8",
+    )
+    tlist, state = mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
+    tools = {t.name: t for t in tlist}
+    try:
+        # 1. read_file supports start_line/end_line, batch ranges, and >400-line preview points to read_file
+        preview = tools["read_file"].invoke({"path": "src/lib.rs"})
+        assert "displaying lines 1-120" in preview and "read_file('src/lib.rs', start_line=" in preview
+        assert "read_lines(" not in preview
+        single_rng = tools["read_file"].invoke({"path": "src/lib.rs", "start_line": 200, "end_line": 202})
+        assert "200: pub fn f_200()" in single_rng and "202: pub fn f_202()" in single_rng
+        batch_rng = tools["read_file"].invoke({"path": "src/lib.rs", "ranges": [[10, 11], [300, 301]]})
+        assert "10: pub fn f_10()" in batch_rng and "301: pub fn f_301()" in batch_rng and "\n---\n" in batch_rng
+
+        # 2. write_regression_test defaults run_now=True
+        sig = inspect.signature(tools["write_regression_test"].func)
+        assert sig.parameters["run_now"].default is True
+
+        # 3. cargo_test(check_only=True) and edit_file(check=True) delegate to cargo_check
+        import subprocess as _sp
+
+        seen_cmds = []
+
+        def fake_run(cmd, *a, **kw):
+            seen_cmds.append(cmd)
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        monkeypatch.setattr(_sp, "run", fake_run)
+        chk_res = json.loads(tools["cargo_test"].invoke({"check_only": True, "package": "demo"}))
+        assert chk_res["exit_code"] == 0 and any(cmd[:2] == ["cargo", "check"] for cmd in seen_cmds)
+        seen_cmds.clear()
+        edit_out = tools["edit_file"].invoke({
+            "path": "src/lib.rs",
+            "old_text": "pub fn f_1() -> i32 { 1 }",
+            "new_text": "pub fn f_1() -> i32 { 2 }",
+            "check": True,
+        })
+        assert "[cargo_check (Cargo.toml)]:" in edit_out and any(cmd[:2] == ["cargo", "check"] for cmd in seen_cmds)
+
+        # 4. verifier_probe(probe_type='assertion') runs baseline comparison and flags passed_on_baseline
+        calls = {"n": 0}
+
+        def fake_probe_run(cmd, *a, **kw):
+            calls["n"] += 1
+            return SimpleNamespace(returncode=0, stdout="test result: ok. 1 passed; 0 failed; 0 ignored;\n", stderr="")
+
+        monkeypatch.setattr(_sp, "run", fake_probe_run)
+        probe_out = json.loads(tools["verifier_probe"].invoke({
+            "probe_type": "assertion",
+            "assertion_code": "assert_eq!(1, 1);",
+        }))
+        assert calls["n"] == 2
+        assert probe_out["baseline_status"] == "passed_on_baseline"
+        assert probe_out["baseline_confirmed_red_green"] is False
+        assert not (state.root / "tests" / "test_verifier_probe_tmp.rs").exists()
+    finally:
+        state.close()
+
+
+def test_make_tools_can_disable_ckg(tmp_path):
+    repo = tmp_path / "no_ckg_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "nockg"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text("pub fn ok() -> i32 { 1 }\n", encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("test_tools_no_ckg", Path(__file__).with_name("tools.py"))
+    tools_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tools_mod)
+    tools_list, state = tools_mod.make_tools(repo, post_strip_check=False, enable_ckg=False)
+    try:
+        assert state.ckg is None
+        assert "inspect_rust_neighborhood" not in {t.name for t in tools_list}
+    finally:
+        state.close()
+
+    (repo / "src" / "long.rs").write_text(
+        "pub fn long_fn() -> i32 {\n" + "\n".join(f"    let x_{i} = {i};" for i in range(60)) + "\n    0\n}\n",
+        encoding="utf-8",
+    )
+    tools_ckg, st_ckg = tools_mod.make_tools(repo, post_strip_check=False, enable_ckg=True)
+    try:
+        assert st_ckg.ckg is not None
+        tmap = {t.name: t for t in tools_ckg}
+        res = json.loads(tmap["inspect_rust_neighborhood"].invoke({"target": "long_fn"}))
+        assert res["definitions"] and "slice_text" not in res
+    finally:
+        st_ckg.close()
+

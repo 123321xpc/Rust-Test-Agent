@@ -216,3 +216,85 @@ def test_budget_http_client_retries_5xx_every_5s_without_consuming_extra_budget(
     assert sleeps == [5.0, 5.0, 5.0, 5.0]
     assert model.api_budget.count == 1
     assert model.api_budget.failed_requests == 4
+
+
+def test_budget_http_client_retries_401_and_5xx_every_5s_without_consuming_extra_budget(monkeypatch):
+    import httpx
+    from sweagent.agent.models import BudgetHTTPClient
+
+    monkeypatch.setenv("MODEL", "custom-model")
+    monkeypatch.setenv("API_KEY", "test-key")
+    monkeypatch.setenv("BASE_URL", "https://example.com/v1")
+    monkeypatch.setenv("API_LIMIT", "3")
+    with patch("sweagent.agent.models.OpenAI"):
+        model = get_model(ModelArguments("configured"))
+
+    sleeps = []
+    monkeypatch.setattr("sweagent.agent.models.time.sleep", sleeps.append)
+    client = BudgetHTTPClient(model)
+    responses = iter([
+        httpx.Response(401, json={"error": {"message": "Encountered invalidated oauth token for user, failing request"}}),
+        httpx.Response(401, json={"error": {"message": "Encountered invalidated oauth token for user, failing request"}}),
+        httpx.Response(401, json={"error": {"message": "unauthorized"}}),
+        httpx.Response(401, json={"error": {"message": "unauthorized"}}),
+        httpx.Response(503, json={"error": "unavailable"}),
+        httpx.Response(200, json={"ok": True}),
+    ])
+    client._transport = httpx.MockTransport(lambda request: next(responses))
+    client._mounts = {}
+    try:
+        res = client.post("https://example.com/v1/chat/completions", json={})
+        assert res.status_code == 200
+        assert res.json() == {"ok": True}
+    finally:
+        client.close()
+    assert sleeps == [5.0, 5.0, 5.0, 5.0, 5.0]
+    assert model.api_budget.count == 1
+    assert model.api_budget.failed_requests == 5
+
+
+def test_budget_http_client_sticky_fallback_on_transport_error(monkeypatch):
+    import httpx
+    from sweagent.agent.models import BudgetHTTPClient
+
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RUSTBENCH_FALLBACK_PROXY", "http://127.0.0.1:11322")
+    monkeypatch.setenv("MODEL", "custom-model")
+    monkeypatch.setenv("API_KEY", "test-key")
+    monkeypatch.setenv("BASE_URL", "https://example.com/v1")
+    monkeypatch.setenv("API_LIMIT", "5")
+    with patch("sweagent.agent.models.OpenAI"):
+        model = get_model(ModelArguments("configured"))
+
+    direct_calls = []
+    proxy_calls = []
+
+    class FakeProxyClient:
+        def send(self, request, **kwargs):
+            proxy_calls.append(request.url.path)
+            return httpx.Response(200, request=request, json={"ok": len(proxy_calls)})
+
+        def close(self):
+            pass
+
+    client = BudgetHTTPClient(model)
+    client._proxy_fallback._proxy_client_factory = lambda **kw: FakeProxyClient()
+    client._transport = httpx.MockTransport(
+        lambda req: (
+            direct_calls.append(req.url.path)
+            or (_ for _ in ()).throw(httpx.ConnectError("direct down", request=req))
+        )
+    )
+    client._mounts = {}
+    try:
+        r1 = client.post("https://example.com/v1/chat/completions", json={"turn": 1})
+        r2 = client.post("https://example.com/v1/chat/completions", json={"turn": 2})
+        assert r1.json() == {"ok": 1}
+        assert r2.json() == {"ok": 2}
+    finally:
+        client.close()
+    assert len(direct_calls) == 1
+    assert proxy_calls == ["/v1/chat/completions", "/v1/chat/completions"]
+    assert model.api_budget.count == 2
+    assert model.api_budget.failed_requests == 0

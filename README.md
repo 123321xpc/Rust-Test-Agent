@@ -31,13 +31,10 @@ This repository contains the official dataset, evaluation harness, agent framewo
 - [Agents & Baselines](#-agents--baselines)
   - [SWE-agent (`agents/swe_agent`)](#swe-agent-agentsswe_agent)
   - [Normal Baseline (`agents/normal`)](#normal-baseline-agentsnormal)
-  - [ACI-impr (`agents/ACI-impr`)](#aci-impr-agentsaci-impr)
-  - [Graph Multi-Agent (`agents/graph`)](#graph-multi-agent-agentsgraph)
-  - [CKG Semantic Graph (`agents/CKG`)](#ckg-semantic-graph-agentsckg)
-- [Benchmark Suites (`suites/testset` & `suites/experimentset`)](#-benchmark-suites-suitestestset--suitesexperimentset)
+  - [Locate Multi-Agent (`agents/locate`)](#locate-multi-agent-agentslocate)
+- [Benchmark Suites (`suites/moderntestset`, `suites/hardtestset`, `suites/testset`, `suites/testset_v2` & `suites/experimentset`)](#-benchmark-suites-suitesmoderntestset-suiteshardtestset-suitestestset-suitestestset_v2--suitesexperimentset)
 - [Reproduction Suites](#-reproduction-suites)
-  - [1. Trajectory Replay (`reproduce/reproduction-replay`)](#1-trajectory-replay-reproducereproduction-replay)
-  - [2. ACR & Agentless (`agents/acr_agentless`)](#2-acr--agentless-agentsacr_agentless)
+  - [Trajectory Replay (`reproduce/reproduction-replay`)](#trajectory-replay-reproducereproduction-replay)
 - [Study Materials & Evaluation Artifacts](#-study-materials--evaluation-artifacts)
 - [Citation](#-citation)
 
@@ -60,8 +57,8 @@ To bridge the gap between LLM agents and the Rust ecosystem, this project provid
 ```text
 Rust-SWE-Bench/
 ├── data/                        # Shared canonical datasets (neutral center)
-│   ├── rustbench-all.jsonl      # 500 benchmark tasks & metadata
-│   └── rb_all_bug_report.json   # Bug reports (624 entries)
+│   ├── rustbench-all.jsonl      # 497 benchmark tasks & metadata (33 repositories)
+│   └── rb_all_bug_report.json   # Bug reports (621 entries)
 │
 ├── Rust-bench/                  # Core evaluation harness (forked from SWE-bench for Rust)
 │   ├── swebench/
@@ -71,24 +68,25 @@ Rust-SWE-Bench/
 │   └── setup.py                 # Installs the `swebench` python package
 │
 ├── agents/                      # All evaluated & developed agent systems as equal peers
-│   ├── shared/                  # Deduplicated shared modules (trace, symbols, error hints, candidates)
+│   ├── shared/                  # Deduplicated shared modules (trace, symbols, parser, baseline runtime, candidates)
 │   ├── normal/                  # Generic LangChain ReAct baseline
-│   ├── ACI-impr/                # Rust ACI single-agent baseline
-│   ├── graph/                   # LangGraph StateGraph multi-agent workflow
-│   ├── CKG/                     # Graph + compiler-precise rustdoc JSON definition graph
+│   ├── locate/                  # Multi-agent workflow with decoupled CKG & CoSIL (`--no-ckg`, `--no-cosil`)
+│   ├── single/                  # Single-stage locate variant (`skip_initial_navigator=True`)
 │   ├── rustforger/              # ICSE'26 RustForger dynamic tracing agent & `rustforger-tracer`
 │   ├── swe_agent/               # SWE-agent adapted for Rust projects
-│   └── acr_agentless/           # AutoCodeRover & Agentless prompt-driven workflows
+│   ├── openhands/               # ICLR'25 OpenHands CodeActAgent adapted for Rust projects
+│   ├── agentless/               # FSE'25 Agentless 3-phase pipeline adapted for Rust projects
+│   └── specrover/               # ICSE'25 SpecRover (AutoCodeRover-v2) multi-agent baseline adapted for Rust projects
 │
 ├── suites/                      # Frozen benchmark suites & shared execution orchestrator
-│   ├── common/                  # Shared runner (`runner.py`) & Cargo offline cache (`cache_cargo.py`)
+│   ├── common/                  # Shared runner (`runner.py`), difficulty scorer (`difficulty.py`) & Cargo offline cache (`cache_cargo.py`)
 │   ├── moderntestset/           # 5-task modern test set (`manifest.json`, `moderntestbench`)
-│   ├── hardtestset/             # 10-task hard test set (`manifest.json`, `hardtestbench`)
+│   ├── hardtestset/             # 8-task hard test set (`manifest.json`, `hardtestbench`)
 │   ├── testset/                 # 50-task balanced test set (`manifest.json`, `testbench`)
+│   ├── testset_v2/              # 50-task Easy/Medium/Hard re-stratified test set (`manifest.json`, `testbench_v2`, `reclassify_runs.py`)
 │   └── experimentset/           # 100-task experiment set (`manifest.json`, `experimentbench`)
 │
 ├── reproduce/                   # Trajectory replay suite (`reproduction-replay`)
-├── analysis/                    # Saved experimental summaries & analysis scripts
 ├── material/                    # Experimental data, manual review sheets, and sample logs
 ├── figures/                     # Publication figures & plotting scripts
 ├── pyproject.toml               # Root project anchor & pytest configuration
@@ -114,6 +112,11 @@ API_KEY=your_api_key_here
 MODEL=claude-3-7-sonnet-20250219
 GITHUB_TOKEN=your_github_token_here
 API_LIMIT=150
+# Optional overrides for non-Jifang environments:
+# RUSTBENCH_ROOT=
+# RUSTBENCH_HOST_ROOT=
+# RUSTBENCH_DATA_DIR=
+# RUSTBENCH_PROXY=
 ```
 
 - **`BASE_URL`**: OpenAI-compatible API endpoint URL (supports official OpenAI, Anthropic via proxy, Azure, Ollama, etc.).
@@ -121,6 +124,7 @@ API_LIMIT=150
 - **`MODEL`**: Target model identifier (e.g., `claude-3-7-sonnet-20250219`, `gpt-4o-2024-05-13`, `o4-mini`).
 - **`GITHUB_TOKEN`**: Personal access token used for cloning repositories and fetching metadata.
 - **`API_LIMIT`**: Positive integer setting the maximum model HTTP requests allowed per repair attempt (defaults to `150`).
+- **Named API Profiles**: `agents/` runners and `suites/common/runner.py` also support `--api {yj,ollama1,ollama2}` using `YJ_*`, `OLLAMA_1_*`, or `OLLAMA_2_*` variables (`*_BASE_URL`, `*_API_KEY`, `*_MODEL`) when generic `API_KEY`/`MODEL` are unset.
 
 *Note: Environment variables exported in your current shell take precedence over `.env`.*
 
@@ -269,7 +273,7 @@ The resulting `rustforger_predictions.jsonl` can be evaluated directly with the 
 ### Repair Records & Traces
 
 - **RustForger:** Logs are saved in `agents/rustforger/log/rustforger_log_<instance_id>.json` and `agents/rustforger/log/runs/<run_id>/trace.jsonl`.
-- **normal / ACI-impr / graph / CKG:** Traces are saved in `traces/<run-id>.jsonl` beside the prediction file, or in `--trace-dir`.
+- **normal / locate / openhands / agentless / specrover:** Traces are saved in `traces/<run-id>.jsonl` beside the prediction file, or in `--trace-dir`.
 - **SWE-agent:** Trajectories are stored in `agents/swe_agent/trajectories/<user>/<run-name>/attempts/<instance_id>/`.
 
 ---
@@ -317,49 +321,43 @@ python agents/normal/agent.py \
 
 *See [agents/normal/README.md](agents/normal/README.md) for full options and tool documentation.*
 
-### ACI-impr (`agents/ACI-impr`)
+### Locate Multi-Agent (`agents/locate`)
 
-Single-agent Rust ACI baseline adding `read_lines`, `search_code`, `cargo_workspace`, `cargo_check`, `cargo_test`, `rust_symbols`, `rust_error_explain`, `checkpoint`, write-time syntax guardrails, and Red–Green paired verification:
+Multi-agent workflow organized into modular `orchestration/` and `patching/` packages, with **CKG** (`rust_ckg.py`) and **CoSIL** (`orchestration/cosil.py`) decoupled and **enabled by default**, paired with dynamic panic/backtrace extraction and contiguous `[WINDOW]` excerpts (`rust_slicer.py`, sharing lexical tables via `rust_lexer.py`):
 
-```bash
-pip install -r agents/ACI-impr/requirements.txt
-python agents/ACI-impr/agent.py --repo /path/to/target_checkout --instance-id owner__repo-123 --issue-file /path/to/issue.txt --dataset data/rustbench-all.jsonl --output patch/ACI-impr.jsonl
-```
-
-*See [agents/ACI-impr/README.md](agents/ACI-impr/README.md) for details.*
-
-### Graph Multi-Agent (`agents/graph`)
-
-LangGraph `StateGraph` + `Command` four-role workflow (`Navigator`, `Architect`, `Fixer`, `Verifier`) backed by the token-aware Rust Code Knowledge Graph (`rust_ckg.py`), cross-file & wildcard-`match` impact analysis (`rust_impact.py`), `cross_file_cascade` diagnostics (`rust_diagnostics.py`), atomic cross-file `edit_file(edits=[...])`, dependency-aware `repair_units`, Red-phase test locking, and `verifier_probe`:
+- **Deterministic Pre-Loading + Hybrid Code-Graph Search**: Before waking `Navigator`, pre-computes CatCoder BM25+RRF hints, 1-hop Type Context, and a `mod`/`use` 1-hop module call subgraph (`build_module_call_subgraph`) to seed the frontier (`visible_nodes`). Rather than splitting into two separate LLM phases, `inspect_rust_neighborhood` unifies file-level (`structure_tree` Function Structure Tree) and function-level (`callers`/`callees`) views, paired with Soft Pruner cache gating, `discard_node` backtracking, clean short-context wrap-up, Reflective Alignment, and CKG chain alignment.
+- **Decoupled Ablation Controls (enabled by default)**: `agents/locate/agent.py` supports `--no-ckg` (disables deterministic Rust CKG retrieval, routing, `T_R` test selection, and impact analysis) and `--no-cosil` (disables CoSIL frontier tracking, Soft Pruner gating, and Reflective Alignment while retaining pure CKG graph queries).
+- **Adaptive Routing & Guarded Repair**: Routes localized edits on the Fast Path and trait/enum/macro/cross-binary/lifetime contract changes to `Architect`/`Suggester` (additive scope expansion, dependency-aware `repair_units`, demand-driven `CandidatePolicy`). `Fixer` applies minimal edits with write-time Rust syntax and `#[cfg(test)]`/doctest isolation guardrails, Red-phase test locking, CKG downstream impact notices, and compiler-diagnostic symbol/re-export/trait lookups.
+- **Deterministic QA & Evidence-Backed Verifier**: Runs paired Red–Green checks, post-strip compilation checks (compared against the unpatched baseline), targeted `T_R`/existing-test smoke, and doctest line-shift checks; bypasses LLM review on cleanly verified runs or invokes `Verifier` with read-only `verifier_probe` (`existing_test`, `assertion`, `snapshot`), with best-verified snapshot and degraded fallback recovery.
 
 ```bash
-pip install -r agents/graph/requirements.txt
-python agents/graph/agent.py --repo /path/to/target_checkout --instance-id owner__repo-123 --issue-file /path/to/issue.txt --dataset data/rustbench-all.jsonl --output patch/graph.jsonl
+pip install -r agents/locate/requirements.txt
+python agents/locate/agent.py --repo /path/to/target_checkout --instance-id owner__repo-123 --issue-file /path/to/issue.txt --dataset data/rustbench-all.jsonl --output patch/locate.jsonl
+# Optional ablation flags (CKG and CoSIL are enabled by default):
+# python agents/locate/agent.py ... --no-ckg --no-cosil
 ```
 
-*See [agents/graph/README.md](agents/graph/README.md) for architecture and workflow details.*
+*See [agents/locate/README.md](agents/locate/README.md) for detailed mechanism and CLI documentation.*
 
-### CKG Semantic Graph (`agents/CKG`)
+### OpenHands (`agents/openhands`), Agentless (`agents/agentless`), and SpecRover (`agents/specrover`)
 
-Extends `agents/graph` with `rust_semantics.py` compiler-backed `rustdoc` JSON definition/impl graphs, `cargo check`/`rustc` call binding resolution, and MIR def-use `dataflow_slice` in `inspect_rust_neighborhood`:
+Integrated Rust-adapted external baselines sharing the standard `agent.py` CLI (`--repo`, `--instance-id`, `--issue-file`, `--dataset`/`--rust-toolchain`, `--output`) and `suites/common/runner.py` execution harness:
 
-```bash
-pip install -r agents/CKG/requirements.txt
-python agents/CKG/agent.py --repo /path/to/target_checkout --instance-id owner__repo-123 --issue-file /path/to/issue.txt --dataset data/rustbench-all.jsonl --output patch/CKG.jsonl
-```
-
-*See [agents/CKG/README.md](agents/CKG/README.md) for compiler-semantic details.*
+- **OpenHands (`agents/openhands`)**: CodeActAgent (`execute_bash`, `str_replace_editor`, `think`, `finish`) reproducing OpenHands v0.62.0 (`ICLR 2025`). See [agents/openhands/README.md](agents/openhands/README.md).
+- **Agentless (`agents/agentless`)**: 3-phase non-agentic pipeline (`FSE 2025`) with Rust skeleton compression, BM25 + LLM localization, *SEARCH/REPLACE* sampling repair, and `cargo test` reproduction/regression reranking. See [agents/agentless/README.md](agents/agentless/README.md).
+- **SpecRover (`agents/specrover`)**: AutoCodeRover-v2 (`ICSE 2025`) with Rust structure-aware 8-API `RustSearchBackend`, `intended_behavior` inference, `cargo test` reproducer, `ReviewerAgent`, and `SelectAgent`. See [agents/specrover/README.md](agents/specrover/README.md).
 
 ---
 
-## 📦 Benchmark Suites (`suites/moderntestset`, `suites/hardtestset`, `suites/testset` & `suites/experimentset`)
+## 📦 Benchmark Suites (`suites/moderntestset`, `suites/hardtestset`, `suites/testset`, `suites/testset_v2` & `suites/experimentset`)
 
-Four frozen suites share the orchestrator in [suites/common/runner.py](suites/common/runner.py) and offline Cargo dependency caching in [suites/common/cache_cargo.py](suites/common/cache_cargo.py):
+Five frozen suites share the orchestrator in [suites/common/runner.py](suites/common/runner.py) and offline Cargo dependency caching in [suites/common/cache_cargo.py](suites/common/cache_cargo.py):
 
 - **`suites/moderntestset/` (`suites/moderntestset/manifest.json`)**: 5 tasks from distinct repositories (1 small <= 15 changed lines, 2 medium 16–150 changed lines, 2 large > 150 changed lines; Rust 1.50+). See [suites/moderntestset/README.md](suites/moderntestset/README.md).
-- **`suites/hardtestset/` (`suites/hardtestset/manifest.json`)**: 10 tasks from distinct repositories (6 medium 16–150 changed lines, 4 large > 150 changed lines; Rust 1.50+). See [suites/hardtestset/README.md](suites/hardtestset/README.md).
-- **`suites/testset/` (`suites/testset/manifest.json`)**: 50 balanced tasks (25 small <= 15 changed lines, 20 medium 16–150 changed lines, 5 large > 150 changed lines; Rust 1.40+). See [suites/testset/README.md](suites/testset/README.md).
-- **`suites/experimentset/` (`suites/experimentset/manifest.json`)**: 100 tasks (40 small, 55 medium, 5 large > 150 lines, encompassing all 50 `testset` tasks). See [suites/experimentset/README.md](suites/experimentset/README.md).
+- **`suites/hardtestset/` (`suites/hardtestset/manifest.json`)**: 8 tasks from distinct repositories (6 medium 16–150 changed lines, 2 large > 150 changed lines; Rust 1.50+). See [suites/hardtestset/README.md](suites/hardtestset/README.md).
+- **`suites/testset/` (`suites/testset/manifest.json`)**: 50 balanced tasks (24 small <= 15 changed lines, 20 medium 16–150 changed lines, 6 large > 150 changed lines; Rust 1.40+). See [suites/testset/README.md](suites/testset/README.md).
+- **`suites/testset_v2/` (`suites/testset_v2/manifest.json`)**: Isolated re-stratification of the same 50 `testset` tasks under the two-metric `Easy/Medium/Hard` difficulty scheme (`27 Easy`, `10 Medium`, `13 Hard`), with read-only historical run re-aggregation (`reclassify_runs.py`). See [suites/testset_v2/README.md](suites/testset_v2/README.md).
+- **`suites/experimentset/` (`suites/experimentset/manifest.json`)**: 100 tasks (48 small, 43 medium, 9 large > 150 lines, encompassing all 50 `testset` tasks). See [suites/experimentset/README.md](suites/experimentset/README.md).
 
 Run the following commands **on Jifang** (from `~/xpc`, where Docker images, `~/xpc/cargo-cache/`, and `~/xpc/.env` are configured):
 
@@ -368,25 +366,27 @@ Run the following commands **on Jifang** (from `~/xpc`, where Docker images, `~/
 ~/xpc/suites/moderntestset/moderntestbench --agent all --list
 ~/xpc/suites/hardtestset/hardtestbench --agent all --list
 ~/xpc/suites/testset/testbench --agent all --list
+~/xpc/suites/testset_v2/testbench_v2 --agent locate --list
 ~/xpc/suites/testset/testbench --agent all --dry-run
+~/xpc/suites/testset_v2/testbench_v2 --agent locate --dry-run
 
 # Generate patches and evaluate an agent (background by default)
-~/xpc/suites/moderntestset/moderntestbench --agent CKG
-~/xpc/suites/hardtestset/hardtestbench --agent CKG
-~/xpc/suites/testset/testbench --agent CKG
+~/xpc/suites/moderntestset/moderntestbench --agent locate
+~/xpc/suites/hardtestset/hardtestbench --agent locate
+~/xpc/suites/testset/testbench --agent locate
 ~/xpc/suites/experimentset/experimentbench --agent all --max-workers 2 --timeout 1800
 
 # Restrict a foreground run to one instance
-~/xpc/suites/testset/testbench --foreground --agent graph --instance BurntSushi__ripgrep-2209
+~/xpc/suites/testset/testbench --foreground --agent locate --instance BurntSushi__ripgrep-2209
 ```
 
-`--agent` accepts `swe-agent`, `RustForger`, `normal`, `ACI-impr`, `graph`, `CKG`, or `all`. Runs default to background execution with direct network access (`--foreground` for interactive output, `--network proxy` for SSH reverse proxy tunnel). Results are written under `suites/<suite>/runs/<run_id>/` (predictions, logs, metadata, and `summary.json`) and evaluated via `Rust-bench/logs/run_evaluation/`. Remember to synchronize local workspace edits to `~/xpc/agents/` on Jifang before running.
+`--agent` accepts `swe-agent`, `RustForger`, `normal`, `locate`, `single`, `openhands`, `agentless`, `specrover`, or `all`. Runs default to background execution with direct network access (`--foreground` for interactive output, `--network proxy` for SSH reverse proxy tunnel). Results are written under `suites/<suite>/runs/<run_id>/` (predictions, logs, metadata, and `summary.json`) and evaluated via `Rust-bench/logs/run_evaluation/`. Remember to synchronize local workspace edits to `~/xpc/agents/` on Jifang before running.
 
 ---
 
 ## 🔄 Reproduction Suites
 
-### 1. Trajectory Replay (`reproduce/reproduction-replay`)
+### Trajectory Replay (`reproduce/reproduction-replay`)
 
 Replays execution trajectories recorded by SWE-agent or other agents inside Docker containers to capture command stdout, stderr, and return codes:
 
@@ -411,19 +411,6 @@ python -m replay.run \
   --command "cargo test"
 ```
 *Outputs are saved under `<save-dir>/<method>/<model>/<instance-id>/`.*
-
-### 2. ACR & Agentless (`agents/acr_agentless`)
-
-Reproduces AutoCodeRover and Agentless workflows on Rust-SWE-bench instances:
-
-```bash
-cd agents/acr_agentless
-
-# Run reproduction for a specific instance
-python src/rta_main.py --model gpt-4o-2024-08-06 --instance clap-rs__clap-2587
-```
-
-Outputs and conversation histories are recorded under `agents/acr_agentless/log/`.
 
 ---
 

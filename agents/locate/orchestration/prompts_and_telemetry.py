@@ -445,8 +445,7 @@ def _repair_progress_signature(state: Any) -> tuple:
 
 
 _VERIFIER_TOOLS = (
-    "read_lines", "read_file", "search_code", "rust_symbols",
-    "inspect_rust_neighborhood", "verifier_probe",
+    "read_file", "search_code", "rust_symbols", "verifier_probe",
 )
 
 
@@ -516,6 +515,22 @@ def _is_valid_external_unreproduced_reason(
     if matched_ui and any(t in evidence_low for t in (*interactive_markers, "isatty", "termios", "crossterm", "ratatui", "stdin")):
         return True
 
+    allocator_markers = (
+        "allocator", "system allocator", "jemalloc", "miri", "layout mismatch",
+        "dealloc", "undefined behavior", "ub ",
+    )
+    if any(m in low for m in allocator_markers) and any(
+        t in evidence_low for t in ("alloc", "layout", "dealloc", "vec", "unsafe", "vtable", "rebuild_vec", "capacity")
+    ):
+        return True
+
+    refactor_markers = ("lifetime", "elision", "rpitit", "trait signature", "signature cleanup")
+    if any(m in low for m in refactor_markers) and (
+        (blackboard or {}).get("scope_audit_mode") == "lifetime"
+        or any(t in evidence_low for t in ("lifetime", "rpitit", "impl future", "impl trait", "<'"))
+    ):
+        return True
+
     return False
 
 
@@ -555,6 +570,7 @@ def _build_impact_prompt_block(
     selected: list[Path] | None = None,
     *,
     chains: list[dict[str, Any]] | None = None,
+    ckg_enabled: bool = True,
 ) -> str:
     """Build the CKG-derived producer->consumer impact surface for the current patch."""
     paths = selected if selected is not None else _call_extract_selected(state)
@@ -565,7 +581,7 @@ def _build_impact_prompt_block(
         except Exception:
             rels = []
     changed_by_file = _changed_lines_by_file(state, rels)
-    ckg = getattr(state, "ckg", None)
+    ckg = getattr(state, "ckg", None) if ckg_enabled else None
     impact_lines = changed_by_file
     if not impact_lines and chains and ckg is not None and rels:
         try:
@@ -670,7 +686,21 @@ def _build_verifier_prompt(
     repro_contents = _collect_regression_test_contents(state, max_chars=1500)
     verifier_plan = blackboard.get("repair_plan")
     qa_history = blackboard.get("qa_history") or []
-    verifier_patch = (hygiene.get("patch") or state.build_patch(selected))[:6000]
+    raw_patch = hygiene.get("patch") or state.build_patch(selected) or ""
+    patch_cap = 12000 if len(selected) >= 4 else 6000
+    verifier_patch = raw_patch[:patch_cap]
+    diff_header_tag = "complete"
+    if len(raw_patch) > patch_cap:
+        unshown = [
+            p.as_posix() for p in selected
+            if f"diff --git a/{p.as_posix()} " not in verifier_patch
+        ]
+        hint_files = f" (unshown files: {unshown})" if unshown else ""
+        verifier_patch += (
+            f"\n... [diff truncated at {patch_cap}/{len(raw_patch)} chars{hint_files}; "
+            "inspect remaining hunks with read_file(path, start_line=..., end_line=...) — do NOT REJECT solely due to diff truncation]"
+        )
+        diff_header_tag = f"truncated at {patch_cap}/{len(raw_patch)} chars"
     passed_orig_banner = (
         " [CRITICAL: temporary regression test PASSED on the unpatched original checkout]"
         if det_qa.get("passed_on_original") else ""
@@ -679,7 +709,9 @@ def _build_verifier_prompt(
         f"Previous Verifier Decisions (most recent 2):\n{json.dumps(qa_history[-2:], ensure_ascii=False, indent=2)}\n\n"
         if qa_history else ""
     )
-    impact_block = _build_impact_prompt_block(state, selected)[:1200]
+    impact_block = _build_impact_prompt_block(
+        state, selected, ckg_enabled=bool(blackboard.get("ckg_enabled", True)),
+    )[:1200]
     red_lock_block = _build_red_lock_prompt_block(state)
     sibling_block = (blackboard.get("sibling_contracts_text") or "").strip()[:800]
     sibling_section = f"{sibling_block}\n\n" if sibling_block else ""
@@ -694,8 +726,10 @@ def _build_verifier_prompt(
     suspect_note = (
         f" Flagged [suspect] RPITIT pub trait file(s): {suspect_list}. Note: `-> impl Trait` / `async fn` implicitly "
         "captures elided input lifetimes, so shared `'a` on `&'a self`/params over-constrains callers (do NOT accept "
-        "claims that `'a` is needed to bind opaque future borrows); unless concrete compiler counterevidence or a non-ref "
-        "generic param (e.g. `Type<'a, _>`) makes elision illegal, REJECT and name those trait files in missing_requirements."
+        "claims that `'a` is needed to bind opaque future borrows); unless concrete compiler counterevidence, a non-ref "
+        "generic param (e.g. `Type<'a, _>`), or an explicit `'a` boxed-future return (e.g. `-> BoxedFuture<'a, ...>`, "
+        "`StackFuture<'a, ...>`, `dyn Future + 'a`) makes elision illegal, REJECT and name those trait files in "
+        "missing_requirements. Conversely, do NOT demand eliding `'a` on object-safe traits whose return type explicitly carries `'a`."
         if suspect_list else ""
     )
     if dispute:
@@ -755,11 +789,27 @@ def _build_verifier_prompt(
         f"Untouched Candidate & Sibling Checklist (verify against Issue Contract; REJECT and list in missing_requirements if any requires updates or pub use re-export): "
         f"{untouched_candidates[:10] if untouched_candidates else 'None'}\n\n"
     )
+    sibling_hits_present = bool(
+        (det_qa.get("sibling_pattern_matches") or []) or (det_qa.get("sibling_dir_pattern_matches") or [])
+    )
+    nudge_note_val = blackboard.get("nudge_resolution_note") or ""
+    nudge_note_line = (
+        f"- Unverified Fixer Excuse (diff UNCHANGED after sibling warning; inspect flagged line(s) independently and REJECT unless proven inapplicable): {nudge_note_val}\n"
+        if (nudge_note_val and sibling_hits_present)
+        else f"- Fixer Sibling-Pattern Explanation: {nudge_note_val or 'None'}\n"
+    )
+    proc_macro_note = (
+        f"- Proc-Macro Producer vs Consumer Warning: diff does not modify workspace proc-macro crate(s) "
+        f"{det_qa.get('proc_macro_crates') or []}; verify the bug is not an invalid generated string/expansion in the proc-macro crate rather than a consumer parser workaround.\n"
+        if det_qa.get("unverified_proc_macro_producer")
+        else ""
+    )
     return (
         f"Issue:\n{issue}\n\n"
         f"Deterministic Checks:\n"
         f"- Reproduction evidence: {det_qa.get('reproduction')}{passed_orig_banner}; "
         f"passed_on_original={bool(det_qa.get('passed_on_original'))}; "
+        f"tdd_waived={bool(det_qa.get('tdd_waived'))} ({det_qa.get('tdd_waiver_reason') or 'none'}); "
         f"reason: {det_qa.get('unreproduced_reason') or '(none)'}\n"
         f"- Post-strip cargo check (--tests + workspace dependents): {det_qa.get('post_strip_status', 'not_run')}\n"
         f"- Observed Existing Repository Test Failures (check observed_revision): {json.dumps(existing_failures, ensure_ascii=False) if existing_failures else 'None observed'}\n"
@@ -774,6 +824,7 @@ def _build_verifier_prompt(
         f"- Existing Tests Referencing Modified Symbols (prefer verifier_probe(probe_type='existing_test', ...) over custom assertions): {det_qa.get('related_existing_tests') or 'None'}\n"
         f"{reduced_tests_inline}"
         f"- Issue-Referenced Source Files Untouched by Diff: {det_qa.get('untouched_referenced_files') or 'None'}\n"
+        f"{proc_macro_note}"
         f"- Static Cargo.toml-Only Regression Test Warning: {det_qa.get('static_manifest_tests') or 'None'}\n"
         f"- Inline #[cfg(test)]/#[test] Blocks Added to Source Diff: {added_inline_tests or 'None'}\n"
         f"- Pre-existing Inline mod tests Modified in Source Diff: {det_qa.get('modified_inline_tests') or 'None'} "
@@ -781,8 +832,9 @@ def _build_verifier_prompt(
         f"- Missing Requested APIs Heuristic: {missing_apis or 'None detected'}\n"
         f"- Wrapper / Ad-hoc Adapter Warnings: {det_qa.get('wrapper_workarounds') or 'None'}\n"
         f"- Same-File / Same-Dir Sibling Pattern Warnings: {((det_qa.get('sibling_pattern_matches') or []) + (det_qa.get('sibling_dir_pattern_matches') or [])) or 'None'}\n"
+        f"{nudge_note_line}"
         f"- In-File Test Scope / Top-Level Import Gaps (inline `#[cfg(test)] mod tests {{ use super::*; }}` needs top-level `use` for these symbols): {det_qa.get('mod_test_import_gaps') or 'None'}\n"
-        f"- Dropped Companion Files / Untouched Paired Siblings: {(det_qa.get('dropped_nav_companions') or []) + (det_qa.get('untouched_paired_siblings') or []) or 'None'}\n"
+        f"- Dropped Companion Files / Untouched Paired Siblings: {(det_qa.get('dropped_nav_companions') or []) + (det_qa.get('untouched_paired_siblings') or []) + (det_qa.get('untouched_paired_methods') or []) or 'None'}\n"
         f"- Diff Conflict / Bloat Risks: {(det_qa.get('diff_conflict_risks') or []) + (det_qa.get('diff_conflict_warnings') or []) or 'None'}\n"
         f"- Doctest Line-Shift Info (informational only; do NOT reject solely for shifted doc lines): {hygiene.get('doctest_shifts') or 'None'}\n"
         f"- Doc-test Check Status: {det_qa.get('doctest_status')}\n\n"
@@ -795,13 +847,13 @@ def _build_verifier_prompt(
         f"{qa_hist_block}"
         f"{plan_anchor_block}"
         f"{untouched_checklist_block}"
-        f"Candidate Unified Diff (complete):\n{verifier_patch}\n\n"
+        f"Candidate Unified Diff ({diff_header_tag}):\n{verifier_patch}\n\n"
         "Check explicit forbidden_edits violations, missing issue-contract targets, and whether any file in Untouched Candidate & Sibling Checklist needs updates or crate-root pub use re-export. "
         "If reporting plan_consistency='conflict', include an explanation grounded in the issue contract plus concrete "
         "test, caller, API, compile, or runtime evidence. "
         "If the issue contract is satisfied and deterministic/probe tests pass, APPROVE even if the implementation "
         "deviates from the advisory RepairPlan (set plan_consistency='conflict' with explanation rather than REJECT). "
-        "Audit the issue and tests (using search_code/read_file/read_lines as needed to check sibling impls and consumer match arms), then call submit_qa_decision."
+        "Audit the issue and tests (using search_code/read_file as needed to check sibling impls and consumer match arms), then call submit_qa_decision."
     )
 
 

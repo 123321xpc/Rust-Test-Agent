@@ -246,3 +246,251 @@ def test_eval_script_offline_git_identity_and_lock_guard(tmp_path, monkeypatch):
     for fn in (test_spec.make_eval_script_list, test_spec.make_eval_script_list_wo_features):
         cmds = fn(ast_instance, {}, "testbed", "/testbed", "deadbeef", "diff --git a/a.rs b/a.rs\n", [], 0)
         assert any("rm -rf /testbed/osdk/my-first-os" in cmd for cmd in cmds)
+
+
+def test_build_container_applies_resource_limits_and_offline_cache_isolation(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from swebench.harness import docker_build
+
+    cache_root = tmp_path / "cargo-cache"
+    for sub in ("registry/cache", "registry/src", "git", "lockfiles"):
+        (cache_root / sub).mkdir(parents=True)
+
+    monkeypatch.setenv("RUSTBENCH_CARGO_CACHE_ROOT", str(cache_root))
+    for var in (
+        "RUSTBENCH_EVAL_CPUS",
+        "RUSTBENCH_EVAL_MEMORY",
+        "RUSTBENCH_EVAL_MEMORY_SWAP",
+        "RUSTBENCH_EVAL_PIDS_LIMIT",
+        "RUSTBENCH_EVAL_CARGO_BUILD_JOBS",
+        "RUSTBENCH_EVAL_TMPFS_SIZE",
+        "RUSTBENCH_EVAL_NETWORK_MODE",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    created = []
+
+    class DummyClient:
+        class containers:
+            @staticmethod
+            def create(**kwargs):
+                created.append(kwargs)
+                return SimpleNamespace(id="cid-1", name=kwargs["name"])
+
+    monkeypatch.setattr(docker_build, "build_instance_image", lambda *a, **kw: None)
+    spec = SimpleNamespace(
+        instance_id="org__repo-1",
+        repo="org/repo",
+        version="0.1",
+        instance_image_key="rustbench/org__repo:pr-1",
+        platform="linux/x86_64",
+        get_instance_container_name=lambda run_id: f"rustb.eval.org__repo-1.{run_id}",
+    )
+
+    docker_build.build_container(spec, DummyClient(), "run1", logger=SimpleNamespace(info=lambda *a: None, error=lambda *a: None), nocache=False)
+    kwargs = created[-1]
+    assert "tmpfs" not in kwargs
+    assert kwargs["init"] is True
+    assert kwargs["mem_limit"] == "16g"
+    assert kwargs["memswap_limit"] == "16g"
+    assert kwargs["nano_cpus"] == 8_000_000_000
+    assert kwargs["pids_limit"] == 2048
+    assert kwargs["network_mode"] == "none"
+    assert kwargs["environment"] == {"CARGO_BUILD_JOBS": "4", "CARGO_NET_OFFLINE": "true"}
+    assert kwargs["volumes"][f"{cache_root}/registry/cache"] == {"bind": "/root/.cargo/registry/cache", "mode": "ro"}
+    assert kwargs["volumes"][f"{cache_root}/.package-cache"] == {"bind": "/root/.cargo/.package-cache", "mode": "rw"}
+    assert kwargs["volumes"][f"{cache_root}/.package-cache-mutate"] == {"bind": "/root/.cargo/.package-cache-mutate", "mode": "rw"}
+    assert (cache_root / ".package-cache").is_file()
+    assert (cache_root / ".package-cache-mutate").is_file()
+
+    monkeypatch.setenv("RUSTBENCH_EVAL_TMPFS_SIZE", "12g")
+    monkeypatch.setenv("RUSTBENCH_EVAL_MEMORY", "0")
+    monkeypatch.setenv("RUSTBENCH_EVAL_CPUS", "0")
+    monkeypatch.setenv("RUSTBENCH_EVAL_PIDS_LIMIT", "0")
+    monkeypatch.setenv("RUSTBENCH_EVAL_CARGO_BUILD_JOBS", "0")
+    docker_build.build_container(spec, DummyClient(), "run2", logger=SimpleNamespace(info=lambda *a: None, error=lambda *a: None), nocache=False)
+    disabled = created[-1]
+    assert disabled["tmpfs"] == {"/workspace": "size=12g,exec"}
+    for key in ("mem_limit", "memswap_limit", "nano_cpus", "pids_limit"):
+        assert key not in disabled
+    assert "CARGO_BUILD_JOBS" not in disabled["environment"]
+
+
+def test_exec_run_with_timeout_caps_bytes_decodes_utf8_and_kills_on_timeout():
+    import time
+    from types import SimpleNamespace
+    from swebench.harness import docker_utils
+
+    class DummyContainer:
+        def __init__(self, chunks, exit_code=0, delay=0.0):
+            self.id = "cid"
+            self.exec_calls = []
+            self.closed = False
+            self._chunks = chunks
+            self._exit_code = exit_code
+            self._delay = delay
+            self.client = SimpleNamespace(api=self)
+
+        def exec_create(self, cid, cmd):
+            return {"Id": "eid"}
+
+        def exec_start(self, eid, stream=True):
+            outer = self
+
+            class Stream:
+                def __iter__(self_inner):
+                    for chunk in outer._chunks:
+                        if outer._delay:
+                            time.sleep(outer._delay)
+                        if outer.closed:
+                            break
+                        yield chunk
+
+                def close(self_inner):
+                    outer.closed = True
+
+            return Stream()
+
+        def exec_inspect(self, eid):
+            return {"ExitCode": self._exit_code, "Pid": 999999}
+
+        def exec_run(self, cmd, detach=False):
+            self.exec_calls.append((cmd, detach))
+
+    c_trunc = DummyContainer([b"\xff\xfehello ", b"world", b"!" * 20])
+    out, timed_out, _, exit_code = docker_utils.exec_run_with_timeout(c_trunc, "/bin/bash /eval.sh", timeout=5, max_bytes=10)
+    assert not timed_out
+    assert exit_code == 0
+    assert "hello" in out
+    assert "[Output truncated at 10 bytes]" in out
+
+    c_hang = DummyContainer([b"start\n", b"hang\n"], delay=0.2)
+    _, timed_out2, _, _ = docker_utils.exec_run_with_timeout(c_hang, "/bin/bash /eval.sh", timeout=0.05)
+    assert timed_out2
+    assert c_hang.closed
+    assert any("/proc/[0-9]*" in str(cmd) for cmd, _ in c_hang.exec_calls)
+
+
+def test_eval_script_preserves_signal_137_across_reset(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    from swebench.harness import test_spec
+
+    cmd_dir = tmp_path / "org__repo"
+    cmd_dir.mkdir()
+    (cmd_dir / "org__repo-1.json").write_text(json.dumps(["cargo test"]), encoding="utf-8")
+    monkeypatch.setattr(test_spec, "TEST_COMMANDS_DIR", str(tmp_path))
+    monkeypatch.delenv("RUSTBENCH_CARGO_CACHE_ROOT", raising=False)
+
+    cmds = test_spec.make_eval_script_list(
+        {"repo": "org/repo", "instance_id": "org__repo-1"}, {}, "testbed", "/testbed", "abc", "", [], 0
+    )
+    script = "\n".join(cmds)
+    assert "mkdir -p /workspace" in script
+    assert "_eval_fatal_rc=0" in script
+    assert "_eval_fatal_rc=$_rc" in script
+
+    # Verify guard behavior directly in bash: rc=101 passes through to reset (exit 0), rc=137 exits 137 after reset.
+    guarded_101 = "\n".join(["set -uxo pipefail", *test_spec._guard_eval_test_commands(["(exit 101)"]), "echo RESET_RAN", 'if (( ${_eval_fatal_rc:-0} != 0 )); then exit "$_eval_fatal_rc"; fi'])
+    res_101 = subprocess.run(["bash", "-c", guarded_101], capture_output=True, text=True)
+    assert res_101.returncode == 0
+    assert "RESET_RAN" in res_101.stdout
+
+    guarded_137 = "\n".join(["set -uxo pipefail", *test_spec._guard_eval_test_commands(["(exit 137)"]), "echo RESET_RAN", 'if (( ${_eval_fatal_rc:-0} != 0 )); then exit "$_eval_fatal_rc"; fi'])
+    res_137 = subprocess.run(["bash", "-c", guarded_137], capture_output=True, text=True)
+    assert res_137.returncode == 137
+    assert "RESET_RAN" in res_137.stdout
+
+
+def test_run_instance_detects_oom_and_resets_before_tier4_repaired_patch(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from swebench.harness import constants, run_evaluation
+
+    monkeypatch.setattr(run_evaluation, "RUN_EVALUATION_LOG_DIR", tmp_path / "logs")
+    monkeypatch.setattr(run_evaluation, "INSTANCE_IMAGE_BUILD_DIR", tmp_path / "build")
+    monkeypatch.setattr(run_evaluation, "copy_to_container", lambda *a, **kw: None)
+    monkeypatch.setattr(run_evaluation, "cleanup_container", lambda *a, **kw: None)
+
+    class FakeClient:
+        def __init__(self, oom_killed):
+            self.oom_killed = oom_killed
+            self.api = self
+
+        def inspect_container(self, cid):
+            return {"State": {"OOMKilled": self.oom_killed}}
+
+    class FakeContainer:
+        def __init__(self):
+            self.id = "cid"
+            self.name = "cname"
+            self.cmds = []
+
+        def start(self):
+            pass
+
+        def exec_run(self, cmd, **kwargs):
+            self.cmds.append(cmd)
+            if "patch --batch --fuzz=5 -p1 -i /tmp/patch.diff" in cmd:
+                return SimpleNamespace(exit_code=1, output=b"Hunk FAILED")
+            if "patch --batch --fuzz=5 -p1 -i /tmp/patch_repaired.diff" in cmd:
+                return SimpleNamespace(exit_code=0, output=b"patched")
+            if cmd.startswith("git apply"):
+                return SimpleNamespace(exit_code=1, output=b"failed")
+            return SimpleNamespace(exit_code=0, output=b"")
+
+    spec = SimpleNamespace(
+        instance_id="org__repo-1",
+        instance_image_key="rustbench/org__repo:pr-1",
+        eval_script="#!/bin/bash\necho ok\n",
+        FAIL_TO_PASS=[],
+        PASS_TO_PASS=[],
+    )
+    pred = {
+        "instance_id": "org__repo-1",
+        "model_name_or_path": "m",
+        "model_patch": (
+            "diff --git a/src/lib.rs b/src/lib.rs\n"
+            "--- a/src/lib.rs\n"
+            "+++ b/src/lib.rs\n"
+            "@@ -1,9 +1,9 @@\n"
+            " l1\n"
+            " l2\n"
+            " l3\n"
+            " l4\n"
+            "-c\n"
+            "+d\n"
+            " l6\n"
+            " l7\n"
+            " l8\n"
+            " l9\n"
+        ),
+    }
+
+    container = FakeContainer()
+    monkeypatch.setattr(run_evaluation, "build_container", lambda *a, **kw: container)
+    monkeypatch.setattr(run_evaluation, "exec_run_with_timeout", lambda *a, **kw: ("test a ... ok\n", False, 1.0, 0))
+    _, report = run_evaluation.run_instance(spec, pred, False, False, FakeClient(oom_killed=True), "r1", timeout=60)
+    assert report["org__repo-1"]["resolved"] is False
+    assert "OOMKilled=True" in report["org__repo-1"]["error"]
+    assert "git checkout -- . && git clean -fd" in container.cmds
+    # Verify reset happened between failed patch.diff and repaired patch_repaired.diff
+    idx_first = next(i for i, c in enumerate(container.cmds) if "/tmp/patch.diff" in c and c.startswith("patch "))
+    idx_reset = next(i for i, c in enumerate(container.cmds) if c == "git checkout -- . && git clean -fd")
+    idx_second = next(i for i, c in enumerate(container.cmds) if "/tmp/patch_repaired.diff" in c and c.startswith("patch "))
+    assert idx_first < idx_reset < idx_second
+
+
+def test_parse_log_cargo_prefers_failure_and_escapes_ellipsis():
+    from swebench.harness.log_parsers import parse_log_cargo
+
+    log = "\n".join([
+        "test foo::bar ... FAILED",
+        "test foo::bar ... ok",
+        "test fake::name XXX ok",
+        "test skip::later_ok ... ignored",
+        "test skip::later_ok ... ok",
+    ])
+    sm = parse_log_cargo(log)
+    assert sm["foo::bar"] == "FAILED"
+    assert "fake::name" not in sm
+    assert sm["skip::later_ok"] == "PASSED"

@@ -1,13 +1,34 @@
 """Append model requests, responses, and agent tool events to a run trace."""
 
+import importlib.util
 import json
+import sys
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 from langchain_core.callbacks import BaseCallbackHandler
+
+
+def _load_proxy_fallback():
+    if "shared_proxy_fallback" in sys.modules:
+        return sys.modules["shared_proxy_fallback"]
+    shared_dir = Path(__file__).resolve().parents[1] / "shared"
+    path = shared_dir / "proxy_fallback.py"
+    spec = importlib.util.spec_from_file_location("shared_proxy_fallback", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load shared proxy fallback: {path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["shared_proxy_fallback"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_PROXY_FALLBACK = _load_proxy_fallback()
+ProxyFallbackHelper = _PROXY_FALLBACK.ProxyFallbackHelper
 
 
 class TraceRecorder(BaseCallbackHandler):
@@ -148,6 +169,7 @@ class TraceHTTPClient(httpx.Client):
         server_error_retry_interval=DEFAULT_SERVER_ERROR_RETRY_INTERVAL,
         auth_error_retries=DEFAULT_AUTH_ERROR_RETRIES,
         transport_error_retries=DEFAULT_TRANSPORT_ERROR_RETRIES,
+        fallback_proxy=None,
     ):
         super().__init__(timeout=180, follow_redirects=True)
         self.recorder = recorder
@@ -160,6 +182,31 @@ class TraceHTTPClient(httpx.Client):
         self._transient_failures = 0
         self._retried_server_errors = 0
         self._calls_lock = threading.Lock()
+        self._active_request_id = threading.local()
+        self._proxy_fallback = ProxyFallbackHelper(
+            fallback_proxy=fallback_proxy,
+            follow_redirects=True,
+            timeout=180,
+            on_fallback=self._record_proxy_fallback,
+        )
+
+    def _record_proxy_fallback(self, proxy_url, exc):
+        request_id = getattr(self._active_request_id, "value", None)
+        clean_err = self.recorder._clean(str(exc)) if self.recorder else str(exc)
+        if self.recorder:
+            self.recorder.record(
+                'api_proxy_fallback',
+                request_id=request_id,
+                proxy=proxy_url,
+                error=clean_err,
+            )
+        print(f"[API proxy fallback] Direct request failed ({clean_err}); switching to {proxy_url}", flush=True)
+
+    def close(self):
+        try:
+            self._proxy_fallback.close()
+        finally:
+            super().close()
 
     def _wait_for_retry(self, request_id, retry_kind, status_code, retry_idx, retry_max, *, error=None):
         with self._calls_lock:
@@ -222,8 +269,18 @@ class TraceHTTPClient(httpx.Client):
             if self.recorder:
                 self.recorder.record('api_request', request_id=request_id, method=request.method,
                                      path=request.url.path, body=_body(request.content))
+            def _send_direct(req, **kw):
+                resp = super(TraceHTTPClient, self).send(req, **kw)
+                try:
+                    resp.read()
+                except Exception:
+                    resp.close()
+                    raise
+                return resp
+
+            self._active_request_id.value = request_id
             try:
-                response = super().send(request, **kwargs)
+                response = self._proxy_fallback.send(request, _send_direct, **kwargs)
                 response.read()
             except Exception as exc:
                 transient = isinstance(exc, httpx.TransportError)

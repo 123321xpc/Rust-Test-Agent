@@ -60,45 +60,58 @@ def _format_file_match_summary(
     return "\n".join(lines)
 
 
+def read_numbered_lines(
+    root: Path,
+    resolve_path,
+    path: str,
+    start_line: int = 1,
+    end_line: int | None = None,
+    *,
+    default_window: int = 100,
+) -> str:
+    """Read a UTF-8 file with 1-based inclusive line numbers (clamped to 500 lines)."""
+    if start_line < 1:
+        raise ValueError("start_line must be at least 1")
+    if end_line is None:
+        end_line = start_line + max(1, default_window) - 1
+    if end_line < start_line:
+        raise ValueError("end_line must be greater than or equal to start_line")
+    clamped_notice = ""
+    if end_line - start_line >= 500:
+        end_line = start_line + 499
+        clamped_notice = f"\n[Notice: requested range exceeded 500 lines; clamped to {start_line}-{end_line}]"
+    target = resolve_path(path)
+    if target.is_dir():
+        return "\n".join(p.name + ("/" if p.is_dir() else "") for p in sorted(target.iterdir()) if p.name != ".git") or "(empty directory)"
+    rel_posix = target.relative_to(root).as_posix()
+    lines = []
+    total_lines = 0
+    with target.open(encoding="utf-8") as stream:
+        for number, line in enumerate(stream, 1):
+            total_lines = number
+            if start_line <= number <= end_line:
+                lines.append(f"{number}: {line.rstrip(chr(10)).rstrip(chr(13))}")
+    parts = [f"[File: {rel_posix} ({total_lines} lines total)]"]
+    if total_lines == 0:
+        parts.append("(empty file)")
+    elif not lines:
+        parts.append("(no lines in range)")
+    else:
+        if start_line > 1:
+            parts.append(f"({min(start_line - 1, total_lines)} lines above)")
+        parts.extend(lines)
+        actual_end = start_line + len(lines) - 1
+        if actual_end < total_lines:
+            parts.append(f"({total_lines - actual_end} lines below)")
+    return "\n".join(parts) + clamped_notice
+
+
 def make_rust_tools(root, resolve_path, env=None):
     @tool
     def read_lines(path: str, start_line: int = 1, end_line: int | None = None) -> str:
         """Read a UTF-8 file with 1-based inclusive line numbers (defaults to a 100-line window; at most 500 lines)."""
         try:
-            if start_line < 1:
-                raise ValueError("start_line must be at least 1")
-            if end_line is None:
-                end_line = start_line + 99
-            if end_line < start_line:
-                raise ValueError("end_line must be greater than or equal to start_line")
-            clamped_notice = ""
-            if end_line - start_line >= 500:
-                end_line = start_line + 499
-                clamped_notice = f"\n[Notice: requested range exceeded 500 lines; clamped to {start_line}-{end_line}]"
-            target = resolve_path(path)
-            if target.is_dir():
-                return "\n".join(p.name + ("/" if p.is_dir() else "") for p in sorted(target.iterdir()) if p.name != ".git") or "(empty directory)"
-            rel_posix = target.relative_to(root).as_posix()
-            lines = []
-            total_lines = 0
-            with target.open(encoding="utf-8") as stream:
-                for number, line in enumerate(stream, 1):
-                    total_lines = number
-                    if start_line <= number <= end_line:
-                        lines.append(f"{number}: {line.rstrip(chr(10)).rstrip(chr(13))}")
-            parts = [f"[File: {rel_posix} ({total_lines} lines total)]"]
-            if total_lines == 0:
-                parts.append("(empty file)")
-            elif not lines:
-                parts.append("(no lines in range)")
-            else:
-                if start_line > 1:
-                    parts.append(f"({min(start_line - 1, total_lines)} lines above)")
-                parts.extend(lines)
-                actual_end = start_line + len(lines) - 1
-                if actual_end < total_lines:
-                    parts.append(f"({total_lines - actual_end} lines below)")
-            return "\n".join(parts) + clamped_notice
+            return read_numbered_lines(root, resolve_path, path, start_line=start_line, end_line=end_line, default_window=100)
         except (OSError, UnicodeError, ValueError) as exc:
             return f"Error reading lines: {exc}"
 

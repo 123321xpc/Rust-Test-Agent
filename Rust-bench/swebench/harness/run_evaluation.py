@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import docker
 import json
+import os
 import resource
 import traceback
 
@@ -34,7 +35,7 @@ from swebench.harness.docker_build import (
     close_logger,
     setup_logger,
 )
-from swebench.harness.grading import get_eval_report, classify_detailed_status
+from swebench.harness.grading import get_eval_report, classify_detailed_status, has_rust_compile_error
 from swebench.harness.constants import DetailedResolvedStatus
 from swebench.harness.test_spec import make_test_spec, TestSpec, make_nightly_test_spec, make_test_spec_wo_features, make_test_spec_nightly_wo_feature
 from swebench.harness.utils import load_swebench_dataset, sanitize_model_patch, str2bool, extract_minimal_patch
@@ -182,33 +183,39 @@ def run_instance(
 
         # Tier 4: Fallback to GNU patch with fuzz matching (tolerant to line drifts)
         if val.exit_code != 0:
-            logger.info("Git apply steps failed, trying GNU patch --batch --fuzz=5 fallback...")
+            patch_fuzz = os.environ.get("RUSTBENCH_PATCH_FUZZ", "5").strip() or "5"
+            logger.info(f"Git apply steps failed, trying GNU patch --batch --fuzz={patch_fuzz} fallback...")
             val = container.exec_run(
-                "patch --batch --fuzz=5 -p1 -i /tmp/patch.diff",
+                f"patch --batch --fuzz={patch_fuzz} -p1 -i /tmp/patch.diff",
                 workdir="/testbed",
                 user="root",
             )
-            apply_method = "patch --batch --fuzz=5"
+            apply_method = f"patch --batch --fuzz={patch_fuzz}"
 
-            # If original patch fails with fuzz, also try repaired patch with fuzz if available
+            # If original patch fails with fuzz, reset partial edits before trying repaired patch
             if val.exit_code != 0 and (log_dir / "patch_repaired.diff").exists():
-                logger.info("Trying GNU patch --batch --fuzz=5 on auto-repaired patch...")
+                container.exec_run("git checkout -- . && git clean -fd", workdir="/testbed", user="root")
+                logger.info(f"Trying GNU patch --batch --fuzz={patch_fuzz} on auto-repaired patch...")
                 val = container.exec_run(
-                    "patch --batch --fuzz=5 -p1 -i /tmp/patch_repaired.diff",
+                    f"patch --batch --fuzz={patch_fuzz} -p1 -i /tmp/patch_repaired.diff",
                     workdir="/testbed",
                     user="root",
                 )
-                apply_method = "patch --batch --fuzz=5 (auto-repaired patch)"
+                apply_method = f"patch --batch --fuzz={patch_fuzz} (auto-repaired patch)"
+
+            if val.exit_code != 0:
+                container.exec_run("git checkout -- . && git clean -fd", workdir="/testbed", user="root")
 
         if val.exit_code != 0:
-            logger.info(f"{APPLY_PATCH_FAIL}:\n{val.output.decode('utf-8')}")
+            err_out = val.output.decode("utf-8", errors="replace")
+            logger.info(f"{APPLY_PATCH_FAIL}:\n{err_out}")
             raise EvaluationError(
                 instance_id,
-                f"{APPLY_PATCH_FAIL}:\n{val.output.decode('utf-8')}",
+                f"{APPLY_PATCH_FAIL}:\n{err_out}",
                 logger,
             )
         else:
-            logger.info(f"{APPLY_PATCH_PASS} via {apply_method}:\n{val.output.decode('utf-8')}")
+            logger.info(f"{APPLY_PATCH_PASS} via {apply_method}:\n{val.output.decode('utf-8', errors='replace')}")
 
         # Get git diff before running eval script
         git_diff_output_before = (
@@ -225,9 +232,15 @@ def run_instance(
 
         # Run eval script, write output to logs
         test_output, timed_out, total_runtime, exit_code = exec_run_with_timeout(container, "/bin/bash /eval.sh", timeout)
+        oom_killed = False
+        try:
+            c_state = client.api.inspect_container(container.id).get("State") or {}
+            oom_killed = bool(c_state.get("OOMKilled"))
+        except Exception:
+            pass
         test_output_path = log_dir / "test_output.txt"
         logger.info(f'Test runtime: {total_runtime:_.2f} seconds')
-        with open(test_output_path, "w") as f:
+        with open(test_output_path, "w", encoding="utf-8", errors="replace") as f:
             f.write(test_output)
             logger.info(f"Test output for {instance_id} written to {test_output_path}")
             if timed_out:
@@ -237,15 +250,30 @@ def run_instance(
                     f"Test timed out after {timeout} seconds.",
                     logger,
                 )
-            if exit_code != 0:
-                failure_reason = (
-                    "Test patch failed to apply."
-                    if "ERROR: failed to apply test patch" in test_output
-                    else f"Evaluation script exited with status {exit_code}."
+            if oom_killed or exit_code == 137:
+                raise EvaluationError(
+                    instance_id,
+                    f"Evaluation container killed (OOMKilled={oom_killed}, exit_code={exit_code}).",
+                    logger,
                 )
+            if exit_code != 0:
+                if "ERROR: failed to apply test patch" in test_output:
+                    failure_reason = "Test patch failed to apply."
+                elif "No space left on device" in test_output:
+                    failure_reason = "Disk space exhausted during evaluation (No space left on device)."
+                else:
+                    failure_reason = f"Evaluation script exited with status {exit_code}."
                 raise EvaluationError(
                     instance_id,
                     failure_reason,
+                    logger,
+                )
+            if "No space left on device" in test_output and (
+                has_rust_compile_error(test_output_path) or "test result:" not in test_output
+            ):
+                raise EvaluationError(
+                    instance_id,
+                    "Disk space exhausted during evaluation (No space left on device).",
                     logger,
                 )
 
@@ -281,12 +309,18 @@ def run_instance(
         error_msg = traceback.format_exc()
         logger.info(error_msg)
         print(e)
+        patch_applied = APPLY_PATCH_FAIL not in str(e)
         error_report = {
             instance_id: {
                 "patch_is_None": False,
                 "patch_exists": bool(pred.get("model_patch")),
-                "patch_successfully_applied": APPLY_PATCH_FAIL not in str(e),
+                "patch_successfully_applied": patch_applied,
                 "resolved": False,
+                "detailed_status": (
+                    DetailedResolvedStatus.NO_OP.value
+                    if patch_applied
+                    else DetailedResolvedStatus.PATCH_APPLY_FAIL.value
+                ),
                 "error": str(e),
             }
         }
@@ -335,7 +369,7 @@ def run_instances(
         run_id (str): Run ID
         timeout (int): Timeout for running tests
     """
-    client = get_docker_client(timeout=None)
+    client = get_docker_client(timeout=300)
 
     def make_test_spec_config(instances, configs):
         test_specs = []
@@ -359,6 +393,7 @@ def run_instances(
                 print(f"Instance {instance[KEY_INSTANCE_ID]} is in nightly_wo_features config")
             elif instance[KEY_INSTANCE_ID] in configs["all_failed"]:
                 print(f"Error: Instance {instance[KEY_INSTANCE_ID]} is in all_failed config")
+                continue
             else:
                 raise ValueError(f"Instance {instance[KEY_INSTANCE_ID]} not found in any config")
             test_specs.append(test_spec)

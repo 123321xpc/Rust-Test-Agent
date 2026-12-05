@@ -45,17 +45,18 @@ _is_non_prod_path = _contracts._is_non_prod_path
 _is_shared_lib_path = _contracts._is_shared_lib_path
 _read_overlaps_cached = _contracts._read_overlaps_cached
 _ctx = _load_locate_module("orchestration/context_and_handoff.py")
-_apply_nav_discard = _ctx._apply_nav_discard
+_cosil = _load_locate_module("orchestration/cosil.py")
+_apply_nav_discard = _cosil._apply_nav_discard
 _extract_suspect_rpitit_trait_files = _ctx._extract_suspect_rpitit_trait_files
 _extract_trait_files_from_scope = _ctx._extract_trait_files_from_scope
 _find_covering_read = _ctx._find_covering_read
 _invalidate_cached_path = _ctx._invalidate_cached_path
 _lifetime_counterevidence_files = _ctx._lifetime_counterevidence_files
-_norm_locate_node = _ctx._norm_locate_node
+_norm_locate_node = _cosil._norm_locate_node
 _priority_paths_from_blackboard = _ctx._priority_paths_from_blackboard
 _record_read_range = _ctx._record_read_range
 _store_excerpt_with_priority = _ctx._store_excerpt_with_priority
-_update_nav_frontier = _ctx._update_nav_frontier
+_update_nav_frontier = _cosil._update_nav_frontier
 _validate_and_align_chains = _ctx._validate_and_align_chains
 _qa = _load_locate_module("orchestration/qa_checks.py")
 _activity_inspected_paths = _qa._activity_inspected_paths
@@ -217,6 +218,10 @@ def _make_handoff_tools(
             reg_targets_now = state.get_regression_targets() if (state is not None and hasattr(state, "get_regression_targets")) else {}
             is_docs_issue = norm_task_kind == "docs_only"
             rem_stage = int(activity.get("calls_remaining_in_stage", 0) or 0)
+            is_lifetime_nav = (
+                blackboard.get("scope_audit_mode") == "lifetime"
+                or ((blackboard.get("issue_contract") or {}).get("signals") or {}).get("mentions_lifetime_cleanup")
+            )
             if (
                 getattr(state, "require_reproduction", False)
                 and has_explored
@@ -225,6 +230,7 @@ def _make_handoff_tools(
                 and not activity.get("_nav_repro_nudge_shown")
                 and not blackboard.get("environment_blocker")
                 and not is_docs_issue
+                and not is_lifetime_nav
                 and rem_stage >= 3
             ):
                 activity["_nav_repro_nudge_shown"] = True
@@ -276,7 +282,7 @@ def _make_handoff_tools(
                             parts_nudge.append(f"workspace impl file(s): {missing_impls[:5]}")
                         return (
                             "Horizontal Scope Notice: Issue involves trait/lifetime cleanup beyond the named struct. "
-                            "Inspect " + "; ".join(parts_nudge) + " with search_code/read_lines and include any "
+                            "Inspect " + "; ".join(parts_nudge) + " with search_code/read_file and include any "
                             "matching traits and workspace impls in candidate_chains before re-calling submit_localization_bundle."
                         )
             if not chains_dict and ckg_nav is not None:
@@ -400,6 +406,7 @@ def _make_handoff_tools(
             scope_needs_nudge = False
             scope_focus_hint: list[str] = []
             missing_suspect_traits: list[str] = []
+            unread_focus: list[str] = []
             if scope_mode:
                 scope_txt = str(blackboard.get("horizontal_scope_text") or "")
                 trait_files = _extract_trait_files_from_scope(scope_txt)
@@ -443,11 +450,50 @@ def _make_handoff_tools(
                     if scope_mode == "lifetime" and len([f for f in suspect_trait_files if f not in lt_exempt]) >= 2
                     else []
                 )
+                unit_missing_impls: list[str] = []
+                if scope_mode == "lifetime":
+                    trait_to_impls: dict[str, set[str]] = {}
+                    trait_file_names: dict[str, set[str]] = {}
+                    for ln in scope_txt.splitlines():
+                        m_tr = re.match(r"^\s*-\s+([^\s:]+):\d+\s+\[suspect\]\s+\[(?:trait|fn)\]\s+.*?\bpub(?:\([^)]*\))?\s+trait\s+([A-Za-z_]\w*)", ln)
+                        if m_tr:
+                            tf_rel = m_tr.group(1).replace("\\", "/").lstrip("./")
+                            trait_file_names.setdefault(tf_rel, set()).add(m_tr.group(2))
+                    for ln in scope_txt.splitlines():
+                        m_im = re.match(r"^\s*-\s+([^\s:]+):\d+\s+impl\s+([A-Za-z0-9_:<>]+)\s+for\s+", ln)
+                        if m_im:
+                            im_rel = m_im.group(1).replace("\\", "/").lstrip("./")
+                            tr_leaf = m_im.group(2).split("::")[-1].split("<")[0].strip()
+                            if tr_leaf and not _is_non_prod_path(im_rel):
+                                trait_to_impls.setdefault(tr_leaf, set()).add(im_rel)
+                    ckg_obj = getattr(state, "ckg", None)
+                    all_trait_names = sorted({t for ts in trait_file_names.values() for t in ts})
+                    if ckg_obj is not None and all_trait_names:
+                        try:
+                            for surf in _contracts._rust_impact._trait_impl_surfaces_many(ckg_obj, all_trait_names[:12], limit=24):
+                                im_rel = str(surf.get("path") or "").replace("\\", "/").lstrip("./")
+                                tr_leaf = str(surf.get("trait") or "").split("::")[-1].split("<")[0].strip()
+                                if im_rel and tr_leaf and not _is_non_prod_path(im_rel):
+                                    trait_to_impls.setdefault(tr_leaf, set()).add(im_rel)
+                        except Exception:
+                            pass
+                    for u in normalized_units:
+                        u_paths = {str(p).replace("\\", "/").lstrip("./") for p in (u.get("paths") or ())}
+                        for tf in suspect_trait_files:
+                            if tf in lt_exempt or tf not in u_paths:
+                                continue
+                            expected_impls = {
+                                imp for tn in trait_file_names.get(tf, ())
+                                for imp in trait_to_impls.get(tn, ())
+                                if imp != tf and imp not in u_paths and imp not in lt_exempt
+                            }
+                            if expected_impls:
+                                unit_missing_impls.append(f"{u['unit_id']} ({tf}) missing impls {sorted(expected_impls)[:4]}")
                 if scope_needs_nudge:
                     if unread_focus:
                         gate_issues.append(
                             f"Scope Check Gate ({scope_mode}): unread flagged candidate(s) {unread_focus} "
-                            f"(from {required_reads}). Inspect them with read_lines or inspect_rust_neighborhood "
+                            f"(from {required_reads}). Inspect them with read_file "
                             "to include needed edits/shared helpers in ordered_edits or confirm no change is needed."
                         )
                     if scope_mode == "lifetime" and missing_suspect_traits:
@@ -457,7 +503,7 @@ def _make_handoff_tools(
                             "ALL elided input lifetimes, so explicit `'a` on `&'a self`/parameters is NOT needed to bind borrows "
                             "to the opaque future (it over-constrains callers). Include EACH of "
                             f"{missing_suspect_traits[:4]} (and its direct workspace `impl`s) in `ordered_edits` using "
-                            "separate per-trait `repair_units`, unless `cargo_check` failed with E0491/E0106/E0700 or `'lt` "
+                            "separate per-trait `repair_units`, unless `cargo_test(check_only=True)` failed with E0491/E0106/E0700 or `'lt` "
                             "appears inside a non-reference generic type argument (e.g. `SavedAsset<'a, _>`)."
                         )
                     if not unread_focus and not missing_suspect_traits:
@@ -482,6 +528,12 @@ def _make_handoff_tools(
                         f"Scope Check Gate (lifetime units): repair_unit(s) {bundled_units} bundle multiple "
                         "[suspect] RPITIT pub trait files together. Split EACH `[suspect]` pub trait file (with its "
                         "direct workspace `impl`s) into its OWN independent `repair_unit` with disjoint dependencies."
+                    )
+                if unit_missing_impls:
+                    gate_issues.append(
+                        f"Scope Check Gate (lifetime impls): {unit_missing_impls}. Keep each `[suspect]` RPITIT "
+                        "`pub trait` file TOGETHER with its direct workspace `impl` files in the SAME `repair_unit` "
+                        "so trait and impl signatures compile atomically without transient E0195/E0491 mismatches."
                     )
 
             all_plan_paths = {str(e.file).replace("\\", "/").lstrip("./") for e in ordered_edits if e.file}
@@ -522,7 +574,12 @@ def _make_handoff_tools(
                     "Inspect them before dropping: either add them to ordered_edits (modify/add) or include explicit action='preserve' steps with rationale."
                 )
 
-            if gate_issues and can_nudge and not activity.get("_plan_gate_nudged"):
+            can_nudge_now = can_nudge or (
+                not unread_focus
+                and not unread_comp
+                and (rem_calls is None or rem_calls >= 1)
+            )
+            if gate_issues and can_nudge_now and not activity.get("_plan_gate_nudged"):
                 activity["_plan_gate_nudged"] = True
                 return "\n".join(gate_issues) + "\nResolve all item(s) above and re-call submit_repair_plan."
 
@@ -687,6 +744,41 @@ def _make_handoff_tools(
                     "Cannot submit for QA: no source code changes detected in src/. "
                     "Edit the target production file with edit_file before calling submit_for_qa."
                 )
+            pending_nudge = blackboard.get("_pending_det_qa_nudge") if isinstance(blackboard, dict) else None
+            if isinstance(pending_nudge, dict) and pending_nudge.get("items"):
+                cur_patch = state.build_patch(selected) or ""
+                cur_sha = hashlib.sha256(cur_patch.encode("utf-8", errors="replace")).hexdigest()
+                rem_fix = activity.get("calls_remaining_in_stage")
+                if cur_sha == pending_nudge.get("patch_sha256") and (rem_fix is None or rem_fix > 1):
+                    nudge_items = pending_nudge["items"]
+                    rev_now = getattr(state, "_revision", 0)
+                    read_ranges = activity.get("_session_read_ranges")
+                    unread_labels = []
+                    for it in nudge_items:
+                        cov = _find_covering_read(read_ranges, it["path"], it["line"], it["line"], rev_now)
+                        if cov is None or cov[3] <= 0:
+                            unread_labels.append(it["label"])
+                    sum_low = (summary or "").strip().lower()
+                    mentions_target = any(
+                        tok.lower() in sum_low
+                        for it in nudge_items
+                        for tok in (it.get("tokens") or ())
+                        if tok
+                    )
+                    if unread_labels or not mentions_target or len((summary or "").strip()) < 30:
+                        labels_txt = ", ".join(it["label"] for it in nudge_items[:4])
+                        return (
+                            f"Error: deterministic QA flagged matching sibling pattern(s) ({labels_txt}) and your diff is unchanged. "
+                            "Use read_file on those exact line(s) and either update them too or explicitly explain in "
+                            "submit_for_qa(summary=...) referencing the flagged file/line/symbol why they must NOT be changed."
+                        )
+                    blackboard["nudge_resolution_note"] = summary.strip()[:600]
+                    blackboard["_nudge_diff_unchanged"] = True
+                elif isinstance(blackboard, dict):
+                    blackboard.pop("_nudge_diff_unchanged", None)
+                blackboard.pop("_pending_det_qa_nudge", None)
+            elif isinstance(blackboard, dict):
+                blackboard.pop("_nudge_diff_unchanged", None)
             activity["no_edit_qa_attempts"] = 0
             holder["done"] = True
             holder["payload"] = {"action": "qa", "summary": summary,
@@ -771,6 +863,25 @@ def _make_handoff_tools(
                     p.get("status") == "failed" or int(p.get("tests_failed") or 0) > 0
                     for p in probes
                 )
+                selected_norm = {
+                    p.as_posix() if hasattr(p, "as_posix") else str(p).replace("\\", "/").lstrip("./")
+                    for p in (det_qa_now.get("selected") or _call_extract_selected(state) or ())
+                }
+                inspected_modified = bool(selected_norm & ver_read)
+                rej_blob = " ".join(
+                    [str(summary or "")]
+                    + [str(x) for x in (missing_requirements or ())]
+                    + [str(x) for x in (objections or ())]
+                )
+                cites_concrete_source = bool(
+                    any(Path(sp).name in rej_blob or sp in rej_blob for sp in selected_norm)
+                    or re.search(r"`[A-Za-z_][A-Za-z0-9_:]{2,}`|[A-Za-z0-9_./-]+\.rs\b", rej_blob)
+                )
+                grounded_source_rejection = (
+                    inspected_modified
+                    and cites_concrete_source
+                    and (bool(probes) or bool(activity.get("_reject_probe_nudged")))
+                )
                 scope_file_cited = bool(blackboard.get("scope_audit_mode")) and any(
                     re.search(r"[A-Za-z0-9_./-]+\.rs\b", str(txt))
                     for txt in list(missing_requirements or ()) + list(objections or ())
@@ -782,6 +893,8 @@ def _make_handoff_tools(
                     or bool(det_qa_now.get("passed_on_original"))
                     or bool(det_qa_now.get("added_inline_tests") or det_qa_now.get("modified_inline_tests"))
                     or bool(det_qa_now.get("untouched_paired_siblings"))
+                    or bool(det_qa_now.get("sibling_pattern_matches"))
+                    or bool(det_qa_now.get("sibling_dir_pattern_matches"))
                     or bool(blackboard.get("scope_dispute"))
                     or scope_file_cited
                     or consistency == "conflict"
@@ -789,12 +902,14 @@ def _make_handoff_tools(
                 if (
                     not is_hard_static_defect
                     and not has_failed_probe
+                    and not grounded_source_rejection
                     and (rem_calls is None or rem_calls > 1)
                 ):
+                    activity["_reject_probe_nudged"] = True
                     return (
                         "Error: deterministic checks passed cleanly without test/API regressions. "
-                        "Run verifier_probe to demonstrate a concrete failing test/assertion before calling REJECT, "
-                        "or call submit_qa_decision('APPROVE', ...)."
+                        "Inspect the modified source file(s) and run verifier_probe to demonstrate a failing assertion if feasible, "
+                        "or cite concrete file/symbol evidence after probing before calling REJECT."
                     )
             if norm == "APPROVE" and state is not None:
                 def _reject_approve(msg: str, missing: list[str] | tuple[str, ...] = ()) -> str:
@@ -814,29 +929,57 @@ def _make_handoff_tools(
                     if unread_paired and (rem_calls is None or rem_calls > 2):
                         return _reject_approve(
                             f"Error: Untouched paired sibling file(s) {unread_paired} exist beside edited template/script files. "
-                            f"Use read_lines on {unread_paired} to inspect them directly (ignoring identifier casing differences) before calling APPROVE.",
+                            f"Use read_file on {unread_paired} to inspect them directly (ignoring identifier casing differences) before calling APPROVE.",
                             unread_paired,
                         )
+                ver_ranges = activity.get("_session_read_ranges")
+                ver_rev = getattr(state, "_revision", 0)
                 dir_sib_items = [
                     it for it in (det_qa_now.get("sibling_dir_pattern_matches") or ())
                     if isinstance(it, dict) and it.get("sibling")
                 ]
-                unread_dir_sibs = sorted({
-                    str(it["sibling"]).replace("\\", "/").lstrip("./")
-                    for it in dir_sib_items
-                    if str(it["sibling"]).replace("\\", "/").lstrip("./") not in ver_read
-                })
-                if unread_dir_sibs:
+                unread_dir_items = []
+                for it in dir_sib_items:
+                    sp = str(it["sibling"]).replace("\\", "/").lstrip("./")
+                    sl = int(it.get("line") or 1)
+                    if isinstance(ver_ranges, list) and ver_ranges:
+                        if _find_covering_read(ver_ranges, sp, sl, sl, ver_rev) is None:
+                            unread_dir_items.append((it, sp, sl))
+                    elif sp not in ver_read:
+                        unread_dir_items.append((it, sp, sl))
+                if unread_dir_items:
+                    unread_dir_sibs = sorted({sp for _, sp, _ in unread_dir_items})
                     sib_refs = "; ".join(
                         f"{it['sibling']}:{it.get('line', 1)} ({it.get('pattern', '')})"
-                        for it in dir_sib_items[:4]
+                        for it, _, _ in unread_dir_items[:4]
                     )
                     return _reject_approve(
                         f"Error: Same-directory sibling file(s) {unread_dir_sibs} contain matching error/edge branches ({sib_refs}) "
-                        "that Fixer did not inspect/update. Use read_lines on those exact line(s) to verify whether they must also be fixed "
+                        "that Fixer did not inspect/update. Use read_file on those exact line(s) to verify whether they must also be fixed "
                         "or call submit_qa_decision('REJECT', ..., missing_requirements=...) so Fixer updates them.",
                         unread_dir_sibs,
                     )
+                same_fn_items = [
+                    it for it in (det_qa_now.get("sibling_pattern_matches") or ())
+                    if isinstance(it, dict) and it.get("same_enclosing_fn") and it.get("path")
+                ]
+                if same_fn_items and (rem_calls is None or rem_calls > 1):
+                    unread_same_fn = []
+                    for it in same_fn_items:
+                        sp = str(it["path"]).replace("\\", "/").lstrip("./")
+                        sl = int(it.get("line") or 1)
+                        if isinstance(ver_ranges, list) and ver_ranges:
+                            if _find_covering_read(ver_ranges, sp, sl, sl, ver_rev) is None:
+                                unread_same_fn.append(f"{sp}:{sl}")
+                        elif sp not in ver_read:
+                            unread_same_fn.append(f"{sp}:{sl}")
+                    if unread_same_fn:
+                        return _reject_approve(
+                            f"Error: Same-function sibling pattern(s) at {unread_same_fn} remain unedited. "
+                            "Use read_file covering those exact line(s) to verify whether they must also be fixed "
+                            "or call submit_qa_decision('REJECT', ..., missing_requirements=...) so Fixer updates them.",
+                            unread_same_fn,
+                        )
                 probes = activity.get("probe_results") or []
                 failing_reg_probes = [
                     p for p in probes
@@ -899,25 +1042,98 @@ def _make_handoff_tools(
                     isinstance(item, dict) and item.get("status") == "passed"
                     for item in (det_qa_now.get("existing_test_smoke") or [])
                 )
+                selected_for_probe = det_qa_now.get("selected") or _call_extract_selected(state)
+                affected_manifests: set[str] = set()
+                affected_pkgs: set[str] = set()
+                if selected_for_probe and getattr(state, "root", None):
+                    root_p = Path(state.root).resolve()
+                    for sel_rel in selected_for_probe:
+                        cur_dir = (root_p / sel_rel).parent
+                        while cur_dir != root_p.parent:
+                            mf = cur_dir / "Cargo.toml"
+                            if mf.is_file():
+                                affected_manifests.add(mf.relative_to(root_p).as_posix())
+                                try:
+                                    m_pkg = re.search(r'(?m)^\s*name\s*=\s*"([^"]+)"', mf.read_text(encoding="utf-8", errors="replace")[:4000])
+                                    if m_pkg:
+                                        affected_pkgs.add(m_pkg.group(1).strip())
+                                except OSError:
+                                    pass
+                                break
+                            cur_dir = cur_dir.parent
+
+                def _probe_matches_modified_crate(p: dict[str, Any]) -> bool:
+                    if p.get("probe_type") == "assertion":
+                        return True
+                    if not p.get("targeted"):
+                        return False
+                    pm = str(p.get("manifest_path") or "").replace("\\", "/").lstrip("./")
+                    ppkg = str(p.get("package") or "").strip()
+                    if not pm and not ppkg:
+                        return True
+                    if affected_manifests and pm in affected_manifests:
+                        return True
+                    if affected_pkgs and ppkg in affected_pkgs:
+                        return True
+                    ptarget = str(p.get("test_target") or "").strip()
+                    related_tests = {str(t) for t in (det_qa_now.get("related_existing_tests") or ())}
+                    return bool(ptarget and ptarget in related_tests)
+
                 probe_passed_now = any(
-                    p.get("status") == "passed" and int(p.get("tests_passed") or 0) > 0
+                    p.get("status") == "passed"
+                    and int(p.get("tests_passed") or 0) > 0
+                    and p.get("baseline_status") != "passed_on_baseline"
+                    and _probe_matches_modified_crate(p)
                     for p in probes
+                )
+                untested_targets_now = [
+                    str(x).strip() for x in (det_qa_now.get("untested_integration_targets") or ()) if str(x).strip()
+                ]
+                related_tests_now = [str(t) for t in (det_qa_now.get("related_existing_tests") or ())]
+                related_stems = {Path(rt.split("::", 1)[0]).stem for rt in related_tests_now if "::" in rt}
+                high_signal_untested = [
+                    ut for ut in untested_targets_now
+                    if (ut.rsplit(":", 1)[-1] in related_stems)
+                    or re.search(r":(?:spec_tests|.*snapshot.*|test)$", ut, re.I)
+                ]
+                if high_signal_untested and not smoke_ok_now and (rem_calls is None or rem_calls > 2):
+                    probed_targets = {str(p.get("test_target") or "").strip() for p in probes if p.get("status") == "passed"}
+                    still_unprobed = [
+                        ut for ut in high_signal_untested
+                        if ut.rsplit(":", 1)[-1] not in probed_targets
+                    ]
+                    if still_unprobed:
+                        return _reject_approve(
+                            f"Error: cannot APPROVE while related/snapshot integration test target(s) {still_unprobed[:4]} "
+                            "in modified crate(s) have not been executed. Run verifier_probe(probe_type='existing_test' or 'snapshot', "
+                            "test_target=...) on the relevant target before calling APPROVE.",
+                            still_unprobed[:4],
+                        )
+                refactor_clean = (
+                    repro_kind == "not_applicable_refactor"
+                    and (
+                        det_qa_now.get("post_strip_status") in ("passed", "not_run")
+                        or (det_qa_now.get("post_strip_status") == "inconclusive" and (smoke_ok_now or probe_passed_now))
+                    )
+                )
+                needs_probe_audit = (
+                    repro_kind in ("waived_tdd_cap", "unverified", "unreproduced_original_passed")
+                    or bool(det_qa_now.get("passed_on_original"))
+                    or (repro_kind == "waived_existing_tests" and not smoke_ok_now)
                 )
                 if (
                     getattr(state, "require_reproduction", False)
-                    and repro_kind != "not_applicable_documentation"
+                    and repro_kind not in ("not_applicable_documentation",)
+                    and not refactor_clean
                     and not env_blocked
                     and not probe_passed_now
-                    and (
-                        det_qa_now.get("passed_on_original")
-                        or repro_kind == "unreproduced_original_passed"
-                        or (repro_kind == "unverified" and not smoke_ok_now)
-                    )
+                    and (rem_calls is None or rem_calls > 1)
+                    and needs_probe_audit
                 ):
                     return _reject_approve(
-                        "Error: cannot APPROVE an unverified or unreproduced patch without at least one passing "
-                        "verifier_probe verifying the issue contract. Run verifier_probe first or call "
-                        "submit_qa_decision('REJECT', ...)."
+                        "Error: cannot APPROVE an unverified or TDD-waived patch without a passing targeted verifier_probe "
+                        "(probe_type='assertion' confirming Red->Green vs baseline, or targeted existing_test/snapshot with test_filter/test_target). "
+                        "Run verifier_probe first or call submit_qa_decision('REJECT', ...)."
                     )
                 mod_gaps = det_qa_now.get("mod_test_import_gaps") or []
                 if (
@@ -985,6 +1201,23 @@ def _clone_tool_with_func(t_obj: Any, new_func: Any) -> Any:
     return cloned
 
 
+def _attach_discard_arg_schema(t_obj: Any) -> Any:
+    """Extend a cloned Navigator graph tool with CoSIL's optional `discard_node` parameter."""
+    schema = getattr(t_obj, "args_schema", None)
+    if schema is None or not hasattr(t_obj, "model_copy"):
+        return t_obj
+    try:
+        from pydantic import create_model
+        extended = create_model(
+            f"{getattr(schema, '__name__', 'ToolArgs')}WithDiscard",
+            __base__=schema,
+            discard_node=(str, Field(default="", description="Optional node or path to prune from CoSIL search frontier.")),
+        )
+        return t_obj.model_copy(update={"args_schema": extended})
+    except Exception:
+        return t_obj
+
+
 _READ_ONLY_BROWSE_TOOLS = frozenset({
     "read_file", "read_lines", "search_code", "cargo_workspace",
     "rust_symbols", "inspect_rust_neighborhood", "rust_error_explain",
@@ -1008,11 +1241,19 @@ def _wrap_tools_for_role(
     activity: dict[str, Any],
     auto_escalate_on_stuck: bool = False,
     blackboard: dict[str, Any] | None = None,
+    cosil_enabled: bool | None = None,
 ):
     activity.setdefault("read_excerpts", {})
     activity.setdefault("ckg_notes", {})
     activity.setdefault("files_inspected", [])
     activity.setdefault("last_passed_reg_count", len(getattr(state, "_passed_regressions", set())))
+    if cosil_enabled is not None:
+        cosil_flag = bool(cosil_enabled)
+    elif isinstance(blackboard, dict) and "cosil_enabled" in blackboard:
+        cosil_flag = bool(blackboard["cosil_enabled"])
+    else:
+        cosil_flag = bool(activity.get("cosil_enabled", True))
+    ckg_flag = True if not isinstance(blackboard, dict) else bool(blackboard.get("ckg_enabled", True))
     selected = []
     for name in allowed_names:
         t_obj = tools_by_name.get(name)
@@ -1050,13 +1291,26 @@ def _wrap_tools_for_role(
                     if r_key in cached_reads or str(p) in cached_reads or _read_overlaps_cached(cached_reads, str(p), s_l, e_l):
                         stats["duplicate_reads"] = int(stats.get("duplicate_reads", 0)) + 1
             elif __tname == "inspect_rust_neighborhood":
-                if role == "navigator":
+                if role == "navigator" and cosil_flag:
                     discard_val = kwargs.pop("discard_node", "")
                     if discard_val:
                         _apply_nav_discard(activity, blackboard, str(discard_val))
+                else:
+                    kwargs.pop("discard_node", None)
                 tgt = kwargs.get("target") or (args[0] if args else "")
                 if tgt and tgt not in activity["symbols_queried"]:
                     activity["symbols_queried"].append(str(tgt))
+            elif __tname == "rust_symbols":
+                if role == "navigator" and cosil_flag:
+                    discard_val = kwargs.pop("discard_node", "")
+                    if discard_val:
+                        _apply_nav_discard(activity, blackboard, str(discard_val))
+                else:
+                    kwargs.pop("discard_node", None)
+                if role == "navigator":
+                    sym = kwargs.get("name") or (args[0] if args else "")
+                    if sym and sym not in activity["symbols_queried"]:
+                        activity["symbols_queried"].append(str(sym))
 
             session_cache = activity.setdefault("_session_read_cache", {})
             seq_now = activity.get("_session_tool_seq", 0) + 1
@@ -1082,7 +1336,26 @@ def _wrap_tools_for_role(
                 req_path = _norm_locate_node(str(kwargs.get("path") or (args[0] if args else "")))
                 req_start = kwargs.get("start_line")
                 req_end = kwargs.get("end_line")
-                if req_path:
+                req_ranges = kwargs.get("ranges")
+                if req_path and isinstance(req_ranges, list) and req_ranges:
+                    parsed_ranges = []
+                    for item in req_ranges[:8]:
+                        if isinstance(item, (list, tuple)) and len(item) == 2:
+                            try:
+                                parsed_ranges.append((int(item[0]), int(item[1]) if item[1] is not None else None))
+                            except (TypeError, ValueError):
+                                parsed_ranges = []
+                                break
+                    if parsed_ranges and all(
+                        _find_covering_read(activity.get("_session_read_ranges"), req_path, s, e, revision_before) is not None
+                        for s, e in parsed_ranges
+                    ):
+                        cache_hit = True
+                        out = (
+                            f"[Duplicate call skipped — all requested ranges {parsed_ranges} of {req_path} "
+                            f"are already in your context at revision {revision_before}.]"
+                        )
+                elif req_path:
                     covered = _find_covering_read(
                         activity.get("_session_read_ranges"), req_path, req_start, req_end, revision_before
                     )
@@ -1139,21 +1412,55 @@ def _wrap_tools_for_role(
             if isinstance(out, str):
                 if __tname in ("read_lines", "read_file"):
                     p = str(kwargs.get("path") or (args[0] if args else ""))
+                    req_ranges = kwargs.get("ranges")
                     if not cache_hit and p and not out.startswith("Error"):
-                        _record_read_range(
-                            activity, p, kwargs.get("start_line"), kwargs.get("end_line"),
-                            revision_before, seq_now,
+                        if __tname == "read_file" and hasattr(state, "_lock"):
+                            with state._lock:
+                                state._read_only_calls += 1
+                        if isinstance(req_ranges, list) and req_ranges:
+                            for item in req_ranges[:8]:
+                                if isinstance(item, (list, tuple)) and len(item) == 2:
+                                    _record_read_range(activity, p, item[0], item[1], revision_before, seq_now)
+                        elif __tname == "read_file" and kwargs.get("start_line") is None and kwargs.get("end_line") is None and "displaying lines 1-120 and " in out:
+                            _record_read_range(activity, p, 1, 120, revision_before, seq_now)
+                        else:
+                            _record_read_range(
+                                activity, p, kwargs.get("start_line"), kwargs.get("end_line"),
+                                revision_before, seq_now,
+                            )
+                    is_file_read = bool(
+                        not cache_hit
+                        and p
+                        and not out.startswith(("Error", "[Duplicate call skipped"))
+                        and out != "(empty directory)"
+                        and (
+                            "1: " in out[:40]
+                            or "[File: " in out[:20]
+                            or (":" in out[:12] and "\n" in out)
+                            or (getattr(state, "root", None) is not None and (Path(state.root) / p).is_file())
                         )
-                    if not cache_hit and p and not p.startswith("tests/") and "/tests/" not in p and not out.startswith("Error") and ("1: " in out[:40] or (":" in out[:12] and "\n" in out)):
+                    )
+                    if is_file_read and not cache_hit and not p.startswith("tests/") and "/tests/" not in p:
+                        activity.setdefault("_genuine_ro_files", set()).add(p)
+                    if is_file_read and not p.startswith("tests/") and "/tests/" not in p:
                         keep_shared = True
+                        nav_hint = ""
                         if role == "navigator":
-                            keep_shared, _ = _update_nav_frontier(
-                                activity, blackboard, state, __tname, p, p, out, cache_hit,
+                            graph_provider = getattr(state, "ckg", None) if ckg_flag else None
+                            keep_shared, nav_hint = _cosil.observe_navigation_tool(
+                                __tname, args, kwargs, out,
+                                activity=activity, blackboard=blackboard, state=state,
+                                cache_hit=cache_hit, graph_provider=graph_provider, cosil_enabled=cosil_flag,
                             )
                         if keep_shared:
                             s_l = kwargs.get("start_line")
                             e_l = kwargs.get("end_line")
-                            key = f"{p}:{s_l}-{e_l}" if (s_l is not None or e_l is not None) else p
+                            if isinstance(req_ranges, list) and req_ranges and isinstance(req_ranges[0], (list, tuple)) and len(req_ranges[0]) == 2:
+                                key = f"{p}:{req_ranges[0][0]}-{req_ranges[-1][1]}"
+                            elif s_l is not None or e_l is not None:
+                                key = f"{p}:{s_l}-{e_l}"
+                            else:
+                                key = p
                             _store_excerpt_with_priority(
                                 activity["read_excerpts"],
                                 key,
@@ -1161,6 +1468,18 @@ def _wrap_tools_for_role(
                                 limit=10,
                                 priority_paths=_priority_paths_from_blackboard(blackboard),
                             )
+                        if nav_hint:
+                            out += nav_hint
+                elif __tname in ("rust_symbols", "search_code") and role == "navigator":
+                    if not cache_hit and not out.startswith("Error"):
+                        graph_provider = getattr(state, "ckg", None) if ckg_flag else None
+                        _, nav_hint = _cosil.observe_navigation_tool(
+                            __tname, args, kwargs, out,
+                            activity=activity, blackboard=blackboard, state=state,
+                            cache_hit=cache_hit, graph_provider=graph_provider, cosil_enabled=cosil_flag,
+                        )
+                        if nav_hint:
+                            out += nav_hint
                 elif __tname == "inspect_rust_neighborhood":
                     tgt = str(kwargs.get("target") or (args[0] if args else ""))
                     if not cache_hit and tgt and '"error"' not in out[:60]:
@@ -1170,12 +1489,14 @@ def _wrap_tools_for_role(
                         keep_shared = True
                         nav_hint = ""
                         if role == "navigator":
-                            keep_shared, nav_hint = _update_nav_frontier(
-                                activity, blackboard, state, __tname, "", tgt, out, cache_hit,
+                            graph_provider = getattr(state, "ckg", None) if ckg_flag else None
+                            keep_shared, nav_hint = _cosil.observe_navigation_tool(
+                                __tname, args, kwargs, out,
+                                activity=activity, blackboard=blackboard, state=state,
+                                cache_hit=cache_hit, graph_provider=graph_provider, cosil_enabled=cosil_flag,
                             )
                         if keep_shared:
-                            note_cap = 2200 if '"slice_text"' in out else 1200
-                            activity["ckg_notes"][tgt] = out[:note_cap]
+                            activity["ckg_notes"][tgt] = out[:1200]
                         if nav_hint:
                             out += nav_hint
                 elif __tname in ("edit_file", "write_file", "revert_file", "write_regression_test"):
@@ -1255,11 +1576,14 @@ def _wrap_tools_for_role(
                         if _call_extract_selected(state):
                             activity["reg_write_streak"] = 0
                         if not coordinator:
-                            activity["edits_since_check"] = activity.get("edits_since_check", 0) + 1
+                            if __tname == "edit_file" and kwargs.get("check") and "[cargo_check (" in out:
+                                activity["edits_since_check"] = 0
+                            else:
+                                activity["edits_since_check"] = activity.get("edits_since_check", 0) + 1
                             if activity["edits_since_check"] >= 4:
                                 out += (
-                                    "\n[Pacing notice: 4+ source edits made without running cargo_check or cargo_test. "
-                                    "Run cargo_check or cargo_test now to catch compiler/test errors early.]"
+                                    "\n[Pacing notice: 4+ source edits made without running a check or test. "
+                                    "Pass edit_file(..., check=True) or run cargo_test now to catch compiler/test errors early.]"
                                 )
                     elif __tname in ("cargo_check", "cargo_test"):
                         if not coordinator:
@@ -1293,7 +1617,7 @@ def _wrap_tools_for_role(
                     if __tname in _READ_ONLY_BROWSE_TOOLS and (ro_turns >= warn_turns or streak >= warn_streak):
                         out += (
                             f"\n[Pacing warning: {ro_turns} consecutive read-only turn(s) ({streak} browse calls) without edits or Cargo checks. "
-                            "Apply a concrete edit, run cargo_check/cargo_test, or submit now.]"
+                            "Apply a concrete edit (with check=True), run cargo_test, or submit now.]"
                         )
 
             if auto_escalate_on_stuck and role == "fixer":
@@ -1306,8 +1630,9 @@ def _wrap_tools_for_role(
                     and not (blackboard or {}).get("escalations")
                     and not (blackboard or {}).get("qa_history")
                 )
-                ro_limit = 15 if direct_initial else (10 if no_plan else 8)
-                streak_limit = 30 if direct_initial else 24
+                genuine_files_cnt = len(activity.get("_genuine_ro_files") or ())
+                ro_limit = 15 if direct_initial else (14 if (no_plan and genuine_files_cnt >= 4) else (10 if no_plan else 8))
+                streak_limit = 30 if direct_initial else (28 if (no_plan and genuine_files_cnt >= 4) else 24)
                 if (ro_turns >= ro_limit or streak >= streak_limit) and int((blackboard or {}).get("replan_count") or 0) < 1:
                     raise _AutoEscalate(
                         f"Fixer read-only exploration stalled ({ro_turns} consecutive read-only turns, {streak} browse calls without edits or Cargo checks); synthesize a concrete minimal edit step",
@@ -1320,7 +1645,10 @@ def _wrap_tools_for_role(
                         f"Repeated temporary regression test rewrites without progress ({reg_streak} attempts)",
                         {"reg_write_streak": reg_streak, "has_source_edits": not no_src_edits},
                     )
-            if auto_escalate_on_stuck and __tname in ("cargo_check", "cargo_test"):
+            if auto_escalate_on_stuck and (
+                __tname in ("cargo_check", "cargo_test")
+                or (__tname == "edit_file" and kwargs.get("check") and "[cargo_check (" in out)
+            ):
                 stuck = state.stuck_status()
                 if stuck["compile_repeats"] >= 3 or stuck["test_repeats"] >= 3:
                     raise _AutoEscalate(
@@ -1329,7 +1657,10 @@ def _wrap_tools_for_role(
                     )
             return out
 
-        selected.append(_clone_tool_with_func(t_obj, _wrapped))
+        cloned = _clone_tool_with_func(t_obj, _wrapped)
+        if role == "navigator" and name in ("inspect_rust_neighborhood", "rust_symbols") and cosil_flag:
+            cloned = _attach_discard_arg_schema(cloned)
+        selected.append(cloned)
 
     selected.extend(handoff_tools)
     return selected

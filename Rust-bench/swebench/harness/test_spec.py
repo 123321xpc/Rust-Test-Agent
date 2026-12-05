@@ -167,7 +167,53 @@ RUST_RELEASE_DATES.extend([
     ("2025-01-09", "1.84.0"),
     ("2025-01-30", "1.84.1"),
     ("2025-02-20", "1.85.0"),
+    ("2025-03-23", "1.85.1"),
+    ("2025-04-03", "1.86.0"),
+    ("2025-05-15", "1.87.0"),
+    ("2025-06-26", "1.88.0"),
+    ("2025-08-07", "1.89.0"),
+    ("2025-09-18", "1.90.0"),
+    ("2025-10-30", "1.91.0"),
+    ("2025-11-10", "1.91.1"),
+    ("2025-12-11", "1.92.0"),
+    ("2026-01-22", "1.93.0"),
+    ("2026-02-12", "1.93.1"),
+    ("2026-03-05", "1.94.0"),
+    ("2026-03-26", "1.94.1"),
+    ("2026-04-16", "1.95.0"),
+    ("2026-05-28", "1.96.0"),
+    ("2026-07-05", "1.96.1"),
+    ("2026-07-09", "1.97.0"),
+    ("2026-07-16", "1.97.1"),
+    ("2026-08-20", "1.98.0"),
+    ("2026-09-03", "1.98.1"),
+    ("2026-10-01", "1.99.0"),
+    ("2026-10-16", "1.99.1"),
+    ("2026-11-12", "1.100.0"),
+    ("2026-11-27", "1.100.1"),
 ])
+
+ARCHIVE_SNAPSHOT_CUTOFF = "2026-11-02"
+
+
+def _append_cargo_lts_commands(setup_commands: list[str], time: str) -> None:
+    """Configure Cargo index snapshot for `time`, or online sparse update for dates after archive cutoff."""
+    if time <= ARCHIVE_SNAPSHOT_CUTOFF:
+        setup_commands.append(f"cargo lts {time}")
+        setup_commands.append("cargo update")
+        return
+
+    setup_commands.append(
+        "mkdir -p /root/.cargo && printf '%s\\n' "
+        "'[source.crates-io]' "
+        "\"replace-with = 'rsproxy-sparse'\" "
+        "'[source.rsproxy-sparse]' "
+        "'registry = \"sparse+https://rsproxy.cn/index/\"' "
+        "'[net]' "
+        "'git-fetch-with-cli = true' "
+        "> /root/.cargo/config"
+    )
+    setup_commands.append("cargo update")
 
 def get_rust_version_for_date(target_date: str) -> str:
     """
@@ -355,8 +401,7 @@ def make_repo_script_list(specs, repo, repo_directory, base_commit, env_name,tim
     setup_commands.append("rustc --version")
 
     if repo != "asterinas/asterinas":
-        setup_commands.append(f"cargo lts {time}")
-        setup_commands.append("cargo update")
+        _append_cargo_lts_commands(setup_commands, time)
 
     if repo in MAP_REPO_TO_INSTALL:
         setup_commands.append(MAP_REPO_TO_INSTALL[repo])
@@ -441,17 +486,24 @@ def _make_offline_test_commands(test_commands: list[str]) -> list[str]:
         if "cargo test" not in command:
             updated.append(command)
             continue
-        cmd = command.replace("--frozen", "--offline").replace(" --locked", "")
-        if "--offline" not in cmd:
-            cmd = cmd.replace("cargo test", "cargo test --offline", 1)
-        updated.append(cmd)
+        cmd_compat = (
+            command.replace(" --frozen", "")
+            .replace(" --offline", "")
+            .replace(" --locked", "")
+        )
+        cmd_offline = cmd_compat.replace("cargo test", "cargo test --offline", 1)
+        updated.append(
+            f'if cargo test --help 2>&1 | grep -F -- "--offline" >/dev/null 2>&1; '
+            f'then {cmd_offline}; else {cmd_compat}; fi'
+        )
     return updated
 
 
 def _workspace_setup_commands(repo_directory: str) -> list[str]:
     """Initialize /workspace git identity, USER, and offline cargo config."""
     return [
-        f"cp -r {repo_directory}/. /workspace",
+        "mkdir -p /workspace",
+        f"cp -r {repo_directory}/. /workspace || {{ echo 'ERROR: failed to copy repository to /workspace'; exit 1; }}",
         "git config --global --add safe.directory /workspace",  # for nonroot user
         "cd /workspace",
         'export USER="${USER:-root}"',
@@ -460,6 +512,25 @@ def _workspace_setup_commands(repo_directory: str) -> list[str]:
         'if [[ -z "$(git config --global --get user.name || true)" ]]; then git config --global user.name "${GIT_AUTHOR_NAME:-RustBench}"; fi',
         "if [[ ! -f /workspace/.cargo/config && ! -f /workspace/.cargo/config.toml && -f /root/.cargo/config ]]; then mkdir -p /workspace/.cargo && cp /root/.cargo/config /workspace/.cargo/config; fi",
     ]
+
+
+def _guard_eval_test_commands(test_commands: list[str]) -> list[str]:
+    """Preserve fatal signal exit codes (>=128) across final git reset cleanup."""
+    guarded = ["_eval_fatal_rc=0"]
+    for command in test_commands:
+        stripped = command.strip()
+        if not stripped or (
+            stripped.startswith(("cd ", "export "))
+            and "&&" not in stripped
+            and ";" not in stripped
+            and "\n" not in stripped
+        ):
+            guarded.append(command)
+        else:
+            guarded.append(
+                f"{{\n{stripped}\n}} || {{ _rc=$?; if (( _rc >= 128 )); then _eval_fatal_rc=$_rc; fi; }}"
+            )
+    return guarded
 
 
 def make_eval_script_list(instance, specs, env_name, repo_directory, base_commit, test_patch, tests_changed,time):
@@ -516,9 +587,10 @@ def make_eval_script_list(instance, specs, env_name, repo_directory, base_commit
         apply_test_patch_command,
         # git_status_cmd,
         # diff_cmd,
-        *(test_commands),
+        *_guard_eval_test_commands(test_commands),
         # git_status_cmd,
-        *(reset_tests_command)
+        *(reset_tests_command),
+        'if (( ${_eval_fatal_rc:-0} != 0 )); then exit "$_eval_fatal_rc"; fi',
     ]
     return eval_commands
 
@@ -592,8 +664,7 @@ def make_nightly_repo_script_list(specs, repo, repo_directory, base_commit, env_
     setup_commands.append("rustc --version")
 
     if repo != "asterinas/asterinas":
-        setup_commands.append(f"cargo lts {time}")
-        setup_commands.append("cargo update")
+        _append_cargo_lts_commands(setup_commands, time)
 
     if repo in MAP_REPO_TO_INSTALL:
         setup_commands.append(MAP_REPO_TO_INSTALL[repo])
@@ -659,9 +730,10 @@ def make_eval_script_list_wo_features(instance, specs, env_name, repo_directory,
         apply_test_patch_command,
         git_status_cmd,
         diff_cmd,
-        *(test_commands),
+        *_guard_eval_test_commands(test_commands),
         git_status_cmd,
-        *(reset_tests_command)
+        *(reset_tests_command),
+        'if (( ${_eval_fatal_rc:-0} != 0 )); then exit "$_eval_fatal_rc"; fi',
     ]
     return eval_commands
 

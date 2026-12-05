@@ -261,10 +261,13 @@ def test_cargo_cache_config_mounts_shared_registry_when_root_set(tmp_path, monke
     env_vars, volumes, cli_args = _cargo_cache_config("rustbench/tokio-rs__bytes:pr-253-rust-1.33.0")
     assert env_vars["CARGO_TARGET_DIR"] == "/cargo_cache/target"
     assert env_vars["CARGO_NET_OFFLINE"] == "true"
-    assert volumes[str(shared_root / "registry/cache")] == {"bind": "/root/.cargo/registry/cache", "mode": "rw"}
+    assert volumes[str(shared_root / "registry/cache")] == {"bind": "/root/.cargo/registry/cache", "mode": "ro"}
     assert volumes[str(shared_root / "registry/src")] == {"bind": "/root/.cargo/registry/src", "mode": "rw"}
     assert volumes[str(shared_root / "git")] == {"bind": "/root/.cargo/git", "mode": "rw"}
-    assert f"{shared_root / 'registry/cache'}:/root/.cargo/registry/cache:rw" in cli_args
+    assert volumes[str(shared_root / ".package-cache")] == {"bind": "/root/.cargo/.package-cache", "mode": "rw"}
+    assert volumes[str(shared_root / ".package-cache-mutate")] == {"bind": "/root/.cargo/.package-cache-mutate", "mode": "rw"}
+    assert f"{shared_root / 'registry/cache'}:/root/.cargo/registry/cache:ro" in cli_args
+    assert f"{shared_root / '.package-cache'}:/root/.cargo/.package-cache:rw" in cli_args
     assert (
         specify_languages(
             "/home/xupeicai/xpc/suites/hardtestset/runs/r1/swe-agent/biomejs__biome-2404/task.jsonl"
@@ -314,3 +317,61 @@ def test_image_exists_uses_direct_lookup_and_timeout(monkeypatch):
     assert image_exists("rustbench/test:latest") is True
     assert seen == {"timeout": 600, "get": "rustbench/test:latest"}
     assert image_exists("missing") is False
+
+
+def test_sweagent_containers_enforce_resource_limits_and_drop_privileged_by_default(monkeypatch):
+    from types import SimpleNamespace
+    import sweagent.environment.utils as env_utils
+
+    for var in (
+        "RUSTBENCH_DOCKER_CPUS",
+        "RUSTBENCH_DOCKER_MEMORY",
+        "RUSTBENCH_DOCKER_MEMORY_SWAP",
+        "RUSTBENCH_DOCKER_PIDS_LIMIT",
+        "RUSTBENCH_CARGO_BUILD_JOBS",
+        "SWE_AGENT_PRIVILEGED",
+        "RUSTBENCH_CARGO_CACHE_ROOT",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    popen_cmds = []
+
+    class DummyPopen:
+        def __init__(self, cmd, **kwargs):
+            popen_cmds.append(cmd)
+            self.stdout = None
+
+    monkeypatch.setattr(env_utils.subprocess, "Popen", DummyPopen)
+    monkeypatch.setattr(env_utils.time, "sleep", lambda *_: None)
+    monkeypatch.setattr(env_utils, "read_with_timeout", lambda *a, **kw: "")
+
+    env_utils._get_non_persistent_container("ctr-nonp", "rustbench/demo:latest")
+    cmd = popen_cmds[-1]
+    assert "--privileged" not in cmd
+    assert cmd[cmd.index("--cpus") + 1] == "16"
+    assert cmd[cmd.index("--memory") + 1] == "32g"
+    assert cmd[cmd.index("--memory-swap") + 1] == "32g"
+    assert cmd[cmd.index("--pids-limit") + 1] == "2048"
+    assert "CARGO_BUILD_JOBS=8" in cmd
+
+    run_calls = []
+
+    class DummyContainers:
+        def list(self, **kwargs):
+            return []
+
+        def run(self, image, **kwargs):
+            run_calls.append((image, kwargs))
+            return SimpleNamespace(start=lambda: None)
+
+    monkeypatch.setattr(env_utils, "_docker_client", lambda: SimpleNamespace(containers=DummyContainers()))
+    monkeypatch.setattr(env_utils, "get_background_pids", lambda *_: ([("10", "bash")], []))
+    env_utils._get_persistent_container("ctr-pers", "rustbench/demo:latest", persistent=True)
+    _, run_kwargs = run_calls[-1]
+    assert "privileged" not in run_kwargs
+    assert run_kwargs["nano_cpus"] == 16_000_000_000
+    assert run_kwargs["mem_limit"] == "32g"
+    assert run_kwargs["memswap_limit"] == "32g"
+    assert run_kwargs["pids_limit"] == 2048
+    assert run_kwargs["environment"]["CARGO_BUILD_JOBS"] == "8"
+    assert "--privileged" not in popen_cmds[-1]

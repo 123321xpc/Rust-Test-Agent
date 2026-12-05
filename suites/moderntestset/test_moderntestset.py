@@ -11,7 +11,7 @@ spec.loader.exec_module(selector)
 
 
 class ModernTestSetTests(unittest.TestCase):
-    def test_frozen_set_is_distinct_modern_and_balanced(self):
+    def test_frozen_set_is_distinct_modern_and_hard(self):
         manifest = json.loads((HERE / 'manifest.json').read_text(encoding='utf-8'))
         tasks = manifest['tasks']
         ids = {task['instance_id'] for task in tasks}
@@ -19,9 +19,11 @@ class ModernTestSetTests(unittest.TestCase):
         images = {task['image'] for task in tasks}
 
         self.assertEqual((len(tasks), len(ids), len(repos), len(images)), (5, 5, 5, 5))
-        self.assertEqual(Counter(task['size'] for task in tasks), {'small': 1, 'medium': 2, 'large': 2})
         self.assertTrue(all(selector.toolchain_version(task) >= selector.MIN_TOOLCHAIN_VERSION for task in tasks))
         self.assertTrue(all(selector.patch_size(task['patch_changed_lines']) == task['size'] for task in tasks))
+        v2 = json.loads((HERE.parent / 'testset_v2/manifest.json').read_text(encoding='utf-8'))
+        v2_by_id = {task['instance_id']: task for task in v2['tasks']}
+        self.assertTrue(all(v2_by_id[task['instance_id']]['difficulty']['tier'] == 'Hard' for task in tasks))
 
     def test_frozen_set_matches_testset_and_reproduces(self):
         manifest = json.loads((HERE / 'manifest.json').read_text(encoding='utf-8'))

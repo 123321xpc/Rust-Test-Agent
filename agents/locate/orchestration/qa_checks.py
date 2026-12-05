@@ -37,6 +37,7 @@ _is_env_dependency_blocker = _tools_helpers.is_env_dependency_blocker
 _find_unmodified_sibling_patterns = _tools_helpers.find_unmodified_sibling_patterns
 _syntax_hygiene = _load_locate_module("patching/syntax_hygiene.py")
 _contract_allows_untouched_inline_test_break = _syntax_hygiene._contract_allows_untouched_inline_test_break
+_resolve_in_module_test_target = _syntax_hygiene._resolve_in_module_test_target
 
 
 def _call_extract_selected(state: Any) -> list[Path]:
@@ -388,7 +389,12 @@ def _detect_same_dir_sibling_patterns(state: Any, selected: list[Path]) -> list[
         phrases = [ph for ph in removed_phrases if ph not in added_joined or ph in wrapped_phrases][:4]
         if not phrases:
             continue
-        sib_files = sorted(cur_path.parent.glob("*.rs"))[:12]
+        sib_cands = list(cur_path.parent.glob("*.rs"))
+        mod_parent = cur_path.parent.parent
+        if mod_parent != root.parent and mod_parent.name not in ("src", "") and (mod_parent / "mod.rs").is_file():
+            sib_cands.extend(mod_parent.glob("*.rs"))
+            sib_cands.extend(mod_parent.glob("*/*.rs"))
+        sib_files = sorted(dict.fromkeys(sib_cands))[:16]
         for sib in sib_files:
             if sib == cur_path or not sib.is_file():
                 continue
@@ -587,6 +593,84 @@ def _detect_untouched_paired_methods(patch_text: str, state: Any) -> list[str]:
                     touched = next(iter(touched_sides))
                     missing = "le" if touched == "be" else "be"
                     findings.append(f"{path}: modified macro `{mac_name}` (`{touched}` arm) while paired `{missing}` arm is untouched")
+        # Flag macro-invocation edits adding a modified variant (e.g. `HashMap` + `LruHashMap`) when a sibling entry has an untouched paired variant in the same file.
+        added_blob = "\n".join(
+            ln[1:] for ln in chunk.splitlines()
+            if ln.startswith("+") and not ln.startswith("+++") and not ln[1:].lstrip().startswith("//")
+        )
+        if edited_lns and added_blob:
+            def _camel_words(ident: str) -> tuple[str, ...]:
+                return tuple(re.findall(r"[A-Z][a-z0-9]*", ident))
+
+            def _inserted_words(short_w: tuple[str, ...], long_w: tuple[str, ...]) -> tuple[str, ...] | None:
+                if len(short_w) < 2 or not (1 <= len(long_w) - len(short_w) <= 2):
+                    return None
+                idx = 0
+                extra: list[str] = []
+                for w in long_w:
+                    if idx < len(short_w) and w == short_w[idx]:
+                        idx += 1
+                    else:
+                        extra.append(w)
+                return tuple(extra) if idx == len(short_w) and extra else None
+
+            added_pascals = sorted({t for t in re.findall(r"\b[A-Z][A-Za-z0-9_]{3,}\b", added_blob) if len(_camel_words(t)) >= 2})
+            src_masked = re.sub(r"//[^\n]*", "", _tools_helpers._strip_in_module_tests(src_txt))
+            src_pascals = sorted({t for t in re.findall(r"\b[A-Z][A-Za-z0-9_]{3,}\b", src_masked) if len(_camel_words(t)) >= 2})
+            macro_def_spans = _find_macro_rules_spans(src_lines) if "macro_rules!" in src_txt else []
+            inv_spans = _syntax_hygiene._extract_brace_spans(
+                src_lines, r"^\s*([a-z_][a-z0-9_]*)!\s*[\(\{\[]", header_mode="macro",
+            )
+            inv_spans = [
+                (nm, s_ln, e_ln)
+                for nm, s_ln, e_ln in inv_spans
+                if not any(ds <= s_ln <= de for ds, de, _ in macro_def_spans)
+            ]
+            edited_set = set(edited_lns)
+            for _inv_nm, inv_s, inv_e in inv_spans:
+                if not any(inv_s <= ln <= inv_e for ln in edited_lns):
+                    continue
+                edited_inv_pascals = {
+                    t for ln in edited_lns if inv_s <= ln <= inv_e
+                    for t in re.findall(r"\b[A-Z][A-Za-z0-9_]{3,}\b", src_lines[ln - 1])
+                    if len(_camel_words(t)) >= 2
+                }
+                if not edited_inv_pascals:
+                    continue
+                pairs_with_mods: list[tuple[str, str, tuple[str, ...]]] = []
+                for eb in sorted(edited_inv_pascals):
+                    ew = _camel_words(eb)
+                    for ab in added_pascals:
+                        ins = _inserted_words(ew, _camel_words(ab))
+                        if ins is not None:
+                            pairs_with_mods.append((eb, ab, ins))
+                if not pairs_with_mods:
+                    continue
+                untouched_inv_pascals = sorted({
+                    t for ln_i in range(inv_s, inv_e + 1)
+                    if ln_i not in edited_set and not src_lines[ln_i - 1].lstrip().startswith("//")
+                    for t in re.findall(r"\b[A-Z][A-Za-z0-9_]{3,}\b", src_lines[ln_i - 1])
+                    if len(_camel_words(t)) >= 2
+                })
+                for ob in untouched_inv_pascals:
+                    if ob in edited_inv_pascals:
+                        continue
+                    ow = _camel_words(ob)
+                    for eb, ab, ins in pairs_with_mods:
+                        if not any(w in ow for w in _camel_words(eb)):
+                            continue
+                        ob_mod = next(
+                            (sp for sp in src_pascals if sp != ob and _inserted_words(ow, _camel_words(sp)) == ins),
+                            None,
+                        )
+                        if ob_mod and not re.search(rf"\b{re.escape(ob_mod)}\b", added_blob):
+                            findings.append(
+                                f"{path}: modified `{eb}` (paired `{ab}`) while sibling macro entry `{ob}` "
+                                f"(paired `{ob_mod}` declared in `{path}`) is untouched"
+                            )
+                            break
+                    if len(findings) >= 4:
+                        break
     return findings[:4]
 
 
@@ -1101,6 +1185,9 @@ def _smoke_gate_report(state: Any, smoke_results: list[dict[str, Any]] | None = 
         baseline_label = str(item.get("baseline_label") or "")
         if baseline_label:
             message += f" [{baseline_label}]"
+        cmd_hint = str(item.get("command_hint") or "").strip()
+        if cmd_hint:
+            message += f" [cmd: {cmd_hint}]"
         compile_failure = bool(item.get("compile_errors")) or bool(re.search(
             r"error\[E\d+\]|could not compile", str(item.get("details") or ""), re.IGNORECASE
         ))
@@ -1108,6 +1195,25 @@ def _smoke_gate_report(state: Any, smoke_results: list[dict[str, Any]] | None = 
             baseline == "passed" or (baseline == "failed" and new_failures)
         ):
             prefix = "New compilation failure: " if compile_failure else "New existing-test regression: "
+            if not compile_failure:
+                if "schema was not up-to-date" in detail.lower():
+                    message += (
+                        " (Schema/SDL snapshot changed for an existing test; inspect export_sdl/schema "
+                        "filtering so existing schemas without the new feature remain unchanged.)"
+                    )
+                reg_targets = set(state.get_regression_targets().keys()) if hasattr(state, "get_regression_targets") else set()
+                paired_rg = bool(
+                    reg_targets
+                    and hasattr(state, "reproduced_cleanly")
+                    and state.reproduced_cleanly()
+                    and reg_targets <= (getattr(state, "_passed_regressions", None) or set())
+                )
+                if not paired_rg:
+                    message += (
+                        " (If this failing existing test asserts the OLD buggy behavior targeted by the issue, "
+                        "create and run a Paired Red-Green test via write_regression_test(run_now=True) confirming "
+                        "failure before the fix and pass after it so QA/fallback will not discard your patch.)"
+                    )
             blocking.append(prefix + message)
         elif status == "failed" and classification == "snapshot_diff":
             warnings.append("Smoke snapshot diff (non-blocking; requires Verifier review): " + message)
@@ -1630,10 +1736,32 @@ def _detect_static_manifest_tests(state: Any) -> list[str]:
     return flagged
 
 
-def _find_untested_integration_targets(state: Any, selected: list[Path]) -> list[str]:
+def _find_untested_integration_targets(
+    state: Any,
+    selected: list[Path],
+    *,
+    smoke_results: list[dict[str, Any]] | None = None,
+) -> list[str]:
     root = state.root.resolve()
     executed = getattr(state, "_executed_test_targets", []) or []
-    ran_targets = {(x.get("manifest"), x.get("target")) for x in executed}
+    ran_targets: set[tuple[Any, Any]] = set()
+    for x in executed:
+        mf_x = x.get("manifest")
+        tgt_x = str(x.get("target") or "")
+        ran_targets.add((mf_x, tgt_x))
+        if tgt_x.startswith("test:") and len(tgt_x) > 5:
+            ran_targets.add((mf_x, tgt_x[5:]))
+    smoke_items = (
+        smoke_results
+        if smoke_results is not None
+        else ((getattr(state, "_existing_test_smoke_cache", None) or (None, []))[1] or [])
+    )
+    for item in smoke_items:
+        if not isinstance(item, dict) or item.get("status") not in ("passed", "failed"):
+            continue
+        tgt_s = str(item.get("target") or "")
+        if tgt_s.startswith("test:") and len(tgt_s) > 5:
+            ran_targets.add((item.get("manifest"), tgt_s[5:]))
     untested: list[str] = []
     seen_manifests: set[Path] = set()
     for sel in selected:
@@ -1847,10 +1975,15 @@ def _try_degraded_patch_fallback(
         if trace:
             trace.record("degraded_fallback_rejected", reason="unverified_benchmark_test_conflict")
         return ""
-    if hygiene_conflicts and _detect_non_substantive_patch(patch_text, selected, issue_contract):
+    if _detect_non_substantive_patch(patch_text, selected, issue_contract):
+        if not hygiene_conflicts:
+            setattr(state, "_fallback_blocked_regression", True)
         state.patch = ""
         if trace:
-            trace.record("degraded_fallback_rejected", reason="hygiene_or_test_isolation_conflict")
+            trace.record(
+                "degraded_fallback_rejected",
+                reason="hygiene_or_test_isolation_conflict" if hygiene_conflicts else "non_substantive_patch",
+            )
         return ""
 
     qa_hist = (blackboard or {}).get("qa_history") or []
@@ -1918,7 +2051,11 @@ def _detect_uncompiled_struct_field_errors(
 
     deref_structs: set[str] = set()
     crate_struct_defs: dict[str, list[tuple[str, set[str]]]] = {}
-    all_pfs = ckg._all_parsed(exclude_tests=True) if hasattr(ckg, "_all_parsed") else list(parsed_by_rel.values())
+    all_pfs = (
+        ckg.iter_parsed_files(exclude_tests=True)
+        if hasattr(ckg, "iter_parsed_files")
+        else (ckg._all_parsed(exclude_tests=True) if hasattr(ckg, "_all_parsed") else list(parsed_by_rel.values()))
+    )
     for pf in all_pfs:
         for ib in getattr(pf, "impl_blocks", ()) or ():
             if ib.get("trait") in ("Deref", "DerefMut") and ib.get("for_type"):
@@ -2097,9 +2234,14 @@ def _detect_mod_test_import_gaps(
 
     struct_type_refs: dict[str, set[str]] = {}
     ckg_obj = getattr(state, "ckg", None)
-    if reg_constructed_imports and ckg_obj is not None and hasattr(ckg_obj, "_all_parsed"):
+    if reg_constructed_imports and ckg_obj is not None and (hasattr(ckg_obj, "iter_parsed_files") or hasattr(ckg_obj, "_all_parsed")):
         try:
-            for pf in (ckg_obj._all_parsed(exclude_tests=True) or ()):
+            all_pfs = (
+                ckg_obj.iter_parsed_files(exclude_tests=True)
+                if hasattr(ckg_obj, "iter_parsed_files")
+                else ckg_obj._all_parsed(exclude_tests=True)
+            )
+            for pf in (all_pfs or ()):
                 for it in (getattr(pf, "items", ()) or ()):
                     if not it.get("is_test") and it.get("kind") in ("struct", "enum") and it.get("name"):
                         refs = {str(t).removeprefix("r#") for t in (it.get("type_refs") or ()) if str(t)[:1].isupper()}
@@ -2181,9 +2323,121 @@ def _detect_mod_test_import_gaps(
     return findings
 
 
+def _is_bin_only_selection(state: Any, selected: list[Path]) -> bool:
+    """Return True when every edited production file belongs to a binary-only Cargo crate."""
+    root_attr = getattr(state, "root", None)
+    if root_attr is None or not selected:
+        return False
+    root = Path(root_attr).resolve()
+    manifests: list[Path] = []
+    for rel in selected:
+        cur = (root / rel).parent
+        found = None
+        while cur != root.parent:
+            mf = cur / "Cargo.toml"
+            if mf.is_file():
+                found = mf
+                break
+            cur = cur.parent
+        if found is None:
+            return False
+        if found not in manifests:
+            manifests.append(found)
+    if not manifests:
+        return False
+    return all(_resolve_in_module_test_target(mf)[0] == "bin" for mf in manifests)
+
+
+def _classify_tdd_waiver(
+    state: Any,
+    issue_contract: dict[str, Any],
+    selected: list[Path],
+    *,
+    blackboard: dict[str, Any] | None = None,
+    smoke_results: list[dict[str, Any]] | None = None,
+    unreproduced_reason: str = "",
+    has_runtime_red: bool = False,
+    post_strip_status: str = "not_run",
+) -> tuple[bool, str, str]:
+    """Decide whether missing/broken temporary regression tests may be waived to Verifier."""
+    if has_runtime_red or post_strip_status == "failed":
+        return False, "", ""
+
+    bb = blackboard or {}
+    signals = (issue_contract or {}).get("signals") or {}
+    if bb.get("scope_audit_mode") == "lifetime" or signals.get("mentions_lifetime_cleanup"):
+        return (
+            True,
+            "not_applicable_refactor",
+            "Lifetime/signature cleanup task waived from mandatory Red-Green temporary test.",
+        )
+
+    if post_strip_status not in ("passed", "not_run"):
+        return False, "", ""
+
+    smoke_passed = sum(
+        1 for item in (smoke_results or ())
+        if isinstance(item, dict) and item.get("status") == "passed"
+    )
+    if smoke_passed > 0:
+        if _is_bin_only_selection(state, selected):
+            return (
+                True,
+                "waived_existing_tests",
+                "Binary-only crate changes verified by existing smoke tests; temporary test waived.",
+            )
+        reason_txt = str(unreproduced_reason or "").strip()
+        if reason_txt:
+            try:
+                _pt_mod = _load_locate_module("orchestration/prompts_and_telemetry.py")
+                is_valid_fn = getattr(_pt_mod, "_is_valid_external_unreproduced_reason", None)
+                if callable(is_valid_fn) and is_valid_fn(
+                    reason_txt,
+                    issue_contract,
+                    state=state,
+                    blackboard=bb,
+                    issue_text=str(getattr(state, "_issue_text", "") or ""),
+                ):
+                    return (
+                        True,
+                        "waived_existing_tests",
+                        f"Unreproduced external/observability constraint backed by smoke tests: {reason_txt[:140]}",
+                    )
+            except Exception:
+                pass
+
+    compile_fails = int(getattr(state, "_regression_compile_failures", 0) or 0)
+    write_attempts = int(getattr(state, "_regression_write_attempts", 0) or 0)
+    targets = set(state.get_regression_targets().keys()) if hasattr(state, "get_regression_targets") else set()
+    passed_regs = getattr(state, "_passed_regressions", set()) or set()
+    all_targets_passed = bool(targets) and (targets <= passed_regs)
+    repro_notes = getattr(state, "_reproduction_notes", {}) or {}
+    has_passed_on_original = bool(targets) and any(
+        repro_notes.get(k) == "passed on unpatched original code"
+        for k in targets
+    )
+    if has_passed_on_original:
+        return False, "", ""
+
+    if compile_fails >= 2:
+        return (
+            True,
+            "waived_tdd_cap",
+            f"Temporary regression test failed to compile {compile_fails} time(s); waived to Verifier.",
+        )
+    if write_attempts >= 3 and compile_fails >= 1 and not all_targets_passed:
+        return (
+            True,
+            "waived_tdd_cap",
+            f"Temporary regression test authoring reached {write_attempts} attempts ({compile_fails} compile failure(s)) without passing; waived to Verifier.",
+        )
+    return False, "", ""
+
+
 def run_deterministic_qa_checks(
     state: Any, issue_contract: dict[str, Any], run_doctest_on_shift: bool = True,
     unreproduced_reason: str = "", repair_plan: dict[str, Any] | None = None,
+    blackboard: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Collect verification findings without blocking a non-empty source patch."""
     _prune_invalid_regression_targets(state)
@@ -2198,6 +2452,8 @@ def run_deterministic_qa_checks(
     if not targets and not documentation_only:
         warnings.append("No temporary regression test was created via write_regression_test.")
 
+    runtime_red_targets: list[str] = []
+
     if targets and not (targets <= state._passed_regressions):
         compile_failed_regs = getattr(state, "_compile_failed_regressions", set()) or set()
         rt_failed_regs = getattr(state, "_runtime_failed_regressions", {}) or {}
@@ -2207,7 +2463,6 @@ def run_deterministic_qa_checks(
         env_blocked_qa = _is_env_dependency_blocker(unreproduced_reason) or any(
             _is_env_dependency_blocker(str(v or "")) for v in repro_notes_chk.values()
         )
-        runtime_red_targets: list[str] = []
         if not documentation_only and not env_blocked_qa:
             pending_regs = sorted(targets - (getattr(state, "_passed_regressions", set()) or set()))
             for k in pending_regs:
@@ -2243,8 +2498,15 @@ def run_deterministic_qa_checks(
             }
         warnings.append(f"Pending regression verification: {state.missing_verification_steps()}")
 
+    bb_now = blackboard or {}
+    targets_all_passed = bool(targets) and (targets <= state._passed_regressions)
+    pre_waive_repro = (
+        bb_now.get("scope_audit_mode") == "lifetime"
+        or ((issue_contract or {}).get("signals") or {}).get("mentions_lifetime_cleanup")
+        or (not targets_all_passed and int(getattr(state, "_regression_compile_failures", 0) or 0) >= 2)
+    )
     repro_exc: Exception | None = None
-    if targets and not documentation_only and state.require_reproduction and not state.reproduced_cleanly():
+    if targets and not documentation_only and not pre_waive_repro and state.require_reproduction and not state.reproduced_cleanly():
         try:
             state.verify_pre_fix_reproduction(targets)
         except Exception as exc:
@@ -2318,39 +2580,98 @@ def run_deterministic_qa_checks(
     env_blocked_repro = _is_env_dependency_blocker(unreproduced_reason) or any(
         _is_env_dependency_blocker(str(v or "")) for v in repro_notes.values()
     )
+    tdd_waived = False
+    tdd_waiver_label = ""
+    tdd_waiver_reason = ""
+    already_paired_green = bool(
+        targets
+        and (targets <= state._passed_regressions)
+        and (not getattr(state, "require_reproduction", False) or state.reproduced_cleanly())
+    )
+    if (
+        bb_now.get("_det_qa_exhausted_audit")
+        and post_strip_status != "failed"
+        and not documentation_only
+    ):
+        if hasattr(state, "prune_compile_failed_regressions"):
+            pruned_unpassed = state.prune_compile_failed_regressions(prune_all_unpassed=True)
+            if pruned_unpassed:
+                selected = _call_extract_selected(state)
+                hygiene = state.diff_hygiene_report(selected)
+                patch_text = hygiene.get("patch", "")
+                if not selected or not patch_text:
+                    return {"ok": False, "reason": "No production source changes were made."}
+                targets = set(state.get_regression_targets().keys())
+                warnings.append(f"Pruned unverified temporary regression test(s) for Verifier audit: {pruned_unpassed}")
+        if hasattr(state, "_tdd_gate_waived_reason"):
+            state._tdd_gate_waived_reason = ""
+        if (
+            getattr(state, "require_reproduction", False)
+            and not env_blocked_repro
+            and not already_paired_green
+        ):
+            warnings.append("Temporary regression verification exhausted retries; routed to Verifier audit.")
     if (
         getattr(state, "require_reproduction", False)
         and not documentation_only
         and not env_blocked_repro
+        and not already_paired_green
+        and not bb_now.get("_det_qa_exhausted_audit")
         and (rem_calls_gate is None or rem_calls_gate > 4)
     ):
-        if not targets:
-            return {
-                "ok": False,
-                "reason": (
-                    "No temporary regression test was created via write_regression_test. "
-                    "Write a failing regression test reproducing the issue (or target_src='src/...' for binary/private code), "
-                    "verify it passes with cargo_test after your fix, and call submit_for_qa."
-                ),
-            }
-        if not (targets <= state._passed_regressions):
-            return {
-                "ok": False,
-                "reason": (
-                    "Temporary regression test(s) must compile and pass after the final edit: "
-                    f"{state.missing_verification_steps()}"
-                ),
-            }
-        if not unreproduced_allowed and not state.reproduced_cleanly():
-            return {
-                "ok": False,
-                "reason": (
-                    str(repro_exc)
-                    if repro_exc is not None
-                    else "Paired Red-phase reproduction was not confirmed on the unpatched original code. "
-                    "Update the temporary regression test assertions so it fails on the buggy code and passes with your fix."
-                ),
-            }
+        tdd_waived, tdd_waiver_label, tdd_waiver_reason = _classify_tdd_waiver(
+            state,
+            issue_contract,
+            selected,
+            blackboard=blackboard,
+            smoke_results=smoke_results,
+            unreproduced_reason=unreproduced_reason,
+            has_runtime_red=bool(runtime_red_targets),
+            post_strip_status=post_strip_status,
+        )
+        if tdd_waived:
+            if hasattr(state, "prune_compile_failed_regressions"):
+                pruned_broken = state.prune_compile_failed_regressions(
+                    prune_all_unpassed=(tdd_waiver_label in ("waived_tdd_cap", "not_applicable_refactor"))
+                )
+                if pruned_broken:
+                    selected = _call_extract_selected(state)
+                    hygiene = state.diff_hygiene_report(selected)
+                    patch_text = hygiene.get("patch", "")
+                    if not selected or not patch_text:
+                        return {"ok": False, "reason": "No production source changes were made."}
+                    targets = set(state.get_regression_targets().keys())
+                    warnings.append(f"Pruned broken temporary regression test(s): {pruned_broken}")
+            state._tdd_gate_waived_reason = tdd_waiver_reason
+            warnings.append(f"TDD gate waived ({tdd_waiver_label}): {tdd_waiver_reason}")
+        else:
+            if not targets:
+                return {
+                    "ok": False,
+                    "reason": (
+                        "No temporary regression test was created via write_regression_test. "
+                        "Write a failing regression test reproducing the issue (or target_src='src/...' for binary/private code), "
+                        "verify it passes with cargo_test after your fix, and call submit_for_qa."
+                    ),
+                }
+            if not (targets <= state._passed_regressions):
+                return {
+                    "ok": False,
+                    "reason": (
+                        "Temporary regression test(s) must compile and pass after the final edit: "
+                        f"{state.missing_verification_steps()}"
+                    ),
+                }
+            if not unreproduced_allowed and not state.reproduced_cleanly():
+                return {
+                    "ok": False,
+                    "reason": (
+                        str(repro_exc)
+                        if repro_exc is not None
+                        else "Paired Red-phase reproduction was not confirmed on the unpatched original code. "
+                        "Update the temporary regression test assertions so it fails on the buggy code and passes with your fix."
+                    ),
+                }
 
     comment_shifts = _detect_comment_only_doctest_shifts(patch_text, state, selected) if hygiene.get("doctest_shifts") else []
 
@@ -2376,7 +2697,7 @@ def run_deterministic_qa_checks(
         if rf not in selected_set and (root_res / rf).is_file()
     ]
     static_manifest_tests = _detect_static_manifest_tests(state)
-    untested_integration_targets = _find_untested_integration_targets(state, selected)
+    untested_integration_targets = _find_untested_integration_targets(state, selected, smoke_results=smoke_results)
     related_existing_tests = _find_related_existing_tests(state, patch_text)
 
     doctest_status = "not_run"
@@ -2441,7 +2762,10 @@ def run_deterministic_qa_checks(
         ],
         "reproduction": ("not_applicable_documentation" if documentation_only else
                          "paired_red_green" if targets and state.reproduced_cleanly() and state.verified() else
+                         tdd_waiver_label if tdd_waived and tdd_waiver_label else
                          "unreproduced_original_passed" if (unreproduced_allowed or passed_on_original) else "unverified"),
+        "tdd_waived": bool(tdd_waived),
+        "tdd_waiver_reason": tdd_waiver_reason,
         "passed_on_original": passed_on_original,
         "unreproduced_reason": unreproduced_reason,
         "post_strip_status": post_strip_status,

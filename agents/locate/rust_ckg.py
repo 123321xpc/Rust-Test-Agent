@@ -9,45 +9,46 @@ Supports:
 - Multi-chain candidate fault propagation paths along call/trait/re-export edges
 """
 
-import bisect
-from collections import Counter
 import importlib.util
 import json
 import math
 import os
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import tool
 
 
-class RustToken:
-    __slots__ = ("kind", "text", "start", "end", "line")
+def _load_sibling(filename: str):
+    loader = sys.modules.get("_locate_loader")
+    if loader is not None and hasattr(loader, "load_locate_module"):
+        return loader.load_locate_module(filename)
+    mod_key = f"_locate_sibling_{Path(filename).stem}"
+    cached = sys.modules.get(mod_key)
+    if cached is not None:
+        return cached
+    target = Path(__file__).with_name(filename)
+    spec = importlib.util.spec_from_file_location(mod_key, target)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load sibling module: {target}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_key] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except Exception:
+        sys.modules.pop(mod_key, None)
+        raise
+    return mod
 
-    def __init__(self, kind: str, text: str, start: int, end: int, line: int):
-        self.kind = kind
-        self.text = text
-        self.start = start
-        self.end = end
-        self.line = line
 
-
-def _compute_line_starts(source: str) -> list[int]:
-    starts = [0]
-    idx = 0
-    while True:
-        pos = source.find("\n", idx)
-        if pos < 0:
-            break
-        starts.append(pos + 1)
-        idx = pos + 1
-    return starts
-
-
-def _offset_to_line(line_starts: list[int], offset: int) -> int:
-    return bisect.bisect_right(line_starts, offset)
+_lexer = _load_sibling("rust_lexer.py")
+RustToken = _lexer.RustToken
+tokenize_rust = _lexer.tokenize_rust
+_SKIP_CALL_NAMES = _lexer._SKIP_CALL_NAMES
+_STD_SKIP_TYPES = _lexer._STD_SKIP_TYPES
 
 
 def has_non_ref_param_lifetime(sig: str, lt: str) -> bool:
@@ -72,167 +73,6 @@ def has_non_ref_param_lifetime(sig: str, lt: str) -> bool:
     params = sig[open_p + 1:close_p] if close_p > open_p else sig[open_p + 1:].split("->", 1)[0]
     stripped = re.sub(rf"&\s*{re.escape(lt)}\b(?:\s+mut\b)?", "", params)
     return bool(re.search(rf"{re.escape(lt)}\b", stripped))
-
-
-def tokenize_rust(source: str) -> list[RustToken]:
-    """Tokenize Rust source code, stripping comments/whitespace while preserving byte offsets and lines."""
-    tokens: list[RustToken] = []
-    n = len(source)
-    i = 0
-    line_starts = _compute_line_starts(source)
-
-    while i < n:
-        ch = source[i]
-
-        if ch.isspace():
-            i += 1
-            continue
-
-        # Line comment
-        if ch == "/" and i + 1 < n and source[i + 1] == "/":
-            end = source.find("\n", i + 2)
-            i = n if end < 0 else end + 1
-            continue
-
-        # Nested block comment
-        if ch == "/" and i + 1 < n and source[i + 1] == "*":
-            i += 2
-            depth = 1
-            while i < n and depth > 0:
-                if source[i] == "/" and i + 1 < n and source[i + 1] == "*":
-                    depth += 1
-                    i += 2
-                elif source[i] == "*" and i + 1 < n and source[i + 1] == "/":
-                    depth -= 1
-                    i += 2
-                else:
-                    i += 1
-            continue
-
-        # Raw / byte-raw / c-raw string literals: r"...", r#"..."#, br#"..."#, cr#"..."#
-        if ch in "bcr":
-            raw_m = re.match(r'(?:br|cr|r)(#*)"', source[i:i + 64])
-            if raw_m and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
-                hashes = raw_m.group(1)
-                close_seq = '"' + hashes
-                start = i
-                content_start = i + raw_m.end()
-                close_idx = source.find(close_seq, content_start)
-                end = n if close_idx < 0 else close_idx + len(close_seq)
-                tokens.append(RustToken("STRING", source[start:end], start, end, _offset_to_line(line_starts, start)))
-                i = end
-                continue
-            if ch in ("b", "c") and i + 1 < n and source[i + 1] == '"':
-                start = i
-                i += 2
-                while i < n:
-                    if source[i] == "\\":
-                        i += 2
-                    elif source[i] == '"':
-                        i += 1
-                        break
-                    else:
-                        i += 1
-                end = min(i, n)
-                tokens.append(RustToken("STRING", source[start:end], start, end, _offset_to_line(line_starts, start)))
-                continue
-
-        # Normal string literal
-        if ch == '"':
-            start = i
-            i += 1
-            while i < n:
-                if source[i] == "\\":
-                    i += 2
-                elif source[i] == '"':
-                    i += 1
-                    break
-                else:
-                    i += 1
-            end = min(i, n)
-            tokens.append(RustToken("STRING", source[start:end], start, end, _offset_to_line(line_starts, start)))
-            continue
-
-        # Byte char literal
-        if ch == "b" and i + 1 < n and source[i + 1] == "'":
-            char_m = re.match(r"b'(?:\\(?:x[0-9a-fA-F]{2}|.)|[^'\\\r\n])'", source[i:i + 16])
-            if char_m:
-                start = i
-                end = i + char_m.end()
-                tokens.append(RustToken("CHAR", source[start:end], start, end, _offset_to_line(line_starts, start)))
-                i = end
-                continue
-
-        # Char literal vs lifetime
-        if ch == "'":
-            char_m = re.match(r"'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\r\n])'", source[i:i + 32])
-            if char_m:
-                start = i
-                end = i + char_m.end()
-                tokens.append(RustToken("CHAR", source[start:end], start, end, _offset_to_line(line_starts, start)))
-                i = end
-                continue
-            life_m = re.match(r"'[A-Za-z_]\w*", source[i:i + 128])
-            if life_m:
-                start = i
-                end = i + life_m.end()
-                tokens.append(RustToken("LIFETIME", source[start:end], start, end, _offset_to_line(line_starts, start)))
-                i = end
-                continue
-            tokens.append(RustToken("PUNCT", "'", i, i + 1, _offset_to_line(line_starts, i)))
-            i += 1
-            continue
-
-        # Identifiers (including r#ident)
-        if ch == "r" and i + 2 < n and source[i + 1] == "#" and (source[i + 2].isalpha() or source[i + 2] == "_"):
-            ident_m = re.match(r"r#[A-Za-z_]\w*", source[i:i + 256])
-            if ident_m:
-                start = i
-                end = i + ident_m.end()
-                tokens.append(RustToken("IDENT", source[start:end], start, end, _offset_to_line(line_starts, start)))
-                i = end
-                continue
-
-        if ch.isalpha() or ch == "_":
-            start = i
-            i += 1
-            while i < n and (source[i].isalnum() or source[i] == "_"):
-                i += 1
-            tokens.append(RustToken("IDENT", source[start:i], start, i, _offset_to_line(line_starts, start)))
-            continue
-
-        # Numbers
-        if ch.isdigit():
-            start = i
-            i += 1
-            while i < n and (source[i].isalnum() or source[i] in "_."):
-                if source[i] == "." and i + 1 < n and not source[i + 1].isdigit():
-                    break
-                i += 1
-            tokens.append(RustToken("NUMBER", source[start:i], start, i, _offset_to_line(line_starts, start)))
-            continue
-
-        # Two-char operators
-        two = source[i:i + 2]
-        if two in ("::", "->", "=>", "..", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/="):
-            tokens.append(RustToken("OP", two, i, i + 2, _offset_to_line(line_starts, i)))
-            i += 2
-            continue
-
-        if ch == "#":
-            tokens.append(RustToken("ATTR_HASH", "#", i, i + 1, _offset_to_line(line_starts, i)))
-            i += 1
-            continue
-
-        if ch in "{}()[];,:<>.*&!?+-=/%|@^~":
-            kind = "PUNCT" if ch in "{}()[];,:.<>" else "OP"
-            tokens.append(RustToken(kind, ch, i, i + 1, _offset_to_line(line_starts, i)))
-            i += 1
-            continue
-
-        i += 1
-
-    return tokens
 
 
 def _find_matching(tokens: list[RustToken], open_idx: int, open_ch: str, close_ch: str) -> int:
@@ -351,14 +191,6 @@ def _parse_visibility(tokens: list[RustToken], idx: int) -> tuple[str, int]:
     return "private", idx
 
 
-_SKIP_CALL_NAMES = frozenset({
-    "if", "else", "for", "while", "loop", "match", "return", "let", "mut", "ref",
-    "Some", "None", "Ok", "Err", "Box", "Vec", "String", "assert", "assert_eq",
-    "assert_ne", "println", "eprintln", "format", "vec", "panic", "unreachable",
-    "todo", "unimplemented", "cfg", "derive", "sizeof", "align_of", "drop",
-})
-
-
 def _extract_calls_and_types(tokens: list[RustToken], start_i: int, end_i: int) -> tuple[list[str], list[str]]:
     """Extract called function/method names and referenced CamelCase types inside a function body."""
     callees: list[str] = []
@@ -399,19 +231,6 @@ def _extract_calls_and_types(tokens: list[RustToken], start_i: int, end_i: int) 
 
 _SKIP_PATTERN_IDENTS = frozenset({"_", "mut", "ref", "if", "Some", "None", "Ok", "Err", "true", "false"})
 _SKIP_PATTERN_TYPES = frozenset({"Self", "crate", "super", "std", "core", "alloc", "Option", "Result"})
-_STD_SKIP_TYPES = frozenset({
-    "Self", "Option", "Result", "Vec", "String", "Box", "Arc", "Rc", "Cell", "RefCell",
-    "Mutex", "RwLock", "OnceLock", "LazyLock", "HashMap", "HashSet", "BTreeMap", "BTreeSet",
-    "VecDeque", "Cow", "Pin", "PhantomData", "NonNull", "MaybeUninit", "ManuallyDrop",
-    "Future", "Stream", "Poll", "Context", "Waker", "Pin", "Error", "Formatter", "Path",
-    "PathBuf", "OsStr", "OsString", "CStr", "CString", "Duration", "Instant", "SystemTime",
-    "Debug", "Display", "Clone", "Copy", "Default", "Send", "Sync", "Unpin", "Sized",
-    "Iterator", "IntoIterator", "ExactSizeIterator", "DoubleEndedIterator", "FromIterator",
-    "From", "Into", "TryFrom", "TryInto", "AsRef", "AsMut", "Borrow", "BorrowMut",
-    "ToOwned", "ToString", "Deref", "DerefMut", "Drop", "PartialEq", "Eq",
-    "PartialOrd", "Ord", "Hash", "Fn", "FnMut", "FnOnce", "Write", "Read", "Seek",
-    "BufRead", "BufReader", "BufWriter", "IoResult", "Ordering", "ControlFlow",
-})
 _CODE_TERM_STOPWORDS = frozenset({
     "pub", "fn", "let", "mut", "ref", "self", "struct", "enum", "trait", "impl", "type",
     "const", "static", "mod", "use", "crate", "super", "where", "for", "in", "if", "else",
@@ -1418,6 +1237,12 @@ class RustCodeGraph:
         roots.sort(key=lambda x: len(x[0].parts), reverse=True)
         self._pkg_roots = roots
 
+    def package_roots(self) -> list[tuple[Path, str]]:
+        """Return discovered workspace package roots as (manifest_dir, crate_ident)."""
+        if self._pkg_roots is None:
+            self._refresh_package_roots()
+        return list(self._pkg_roots or ())
+
     def crate_for_path(self, rel_path: str) -> str:
         if self._pkg_roots is None:
             self._refresh_package_roots()
@@ -1505,6 +1330,19 @@ class RustCodeGraph:
                 res.append(pf)
         return res
 
+    def iter_parsed_files(self, exclude_tests: bool = True) -> list[ParsedRustFile]:
+        """Public accessor for parsed repository Rust files."""
+        return self._all_parsed(exclude_tests=exclude_tests)
+
+    def invalidate_cache(self) -> None:
+        """Invalidate cached repository file listings after workspace mutations."""
+        self._rs_files_cache.clear()
+
+    @staticmethod
+    def generic_stopwords() -> frozenset[str]:
+        """Return generic Rust trait/std method names filtered from slice/frontier expansion."""
+        return _GENERIC_SLICE_STOPWORDS
+
     def _public_paths_for_item(self, item: dict[str, Any], all_files: list[ParsedRustFile]) -> list[str]:
         crate_name = self.crate_for_path(item["path"])
         name = item["name"].removeprefix("r#")
@@ -1527,67 +1365,14 @@ class RustCodeGraph:
                         paths.append(candidate)
         return paths[:6]
 
-    def _slice_fn_item(
-        self,
-        item: dict[str, Any],
-        *,
-        focus_lines: tuple[int, ...] = (),
-        focus_symbols: tuple[str, ...] = (),
-        max_display_lines: int = 38,
-    ) -> str:
-        """Render a compact Repair-Feasible Slice for a matched Rust function item."""
-        if item.get("kind") != "fn" or not item.get("has_body"):
-            return ""
-        rel_path = str(item.get("path") or "")
-        s_line = int(item.get("line") or 0)
-        e_line = int(item.get("end_line") or s_line)
-        if not rel_path or s_line <= 0:
-            return ""
-        fpath = (self.root / rel_path).resolve()
-        if not fpath.is_file() or not fpath.is_relative_to(self.root):
-            return ""
-        try:
-            source_lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            return ""
-        if not source_lines:
-            return ""
-        slicer_mod = sys.modules.get("rust_slicer")
-        if slicer_mod is None:
-            slicer_path = Path(__file__).with_name("rust_slicer.py")
-            if not slicer_path.is_file():
-                return ""
-            if "rust_ckg" not in sys.modules and __name__ in sys.modules:
-                sys.modules["rust_ckg"] = sys.modules[__name__]
-            spec = importlib.util.spec_from_file_location("rust_slicer", slicer_path)
-            if spec is None or spec.loader is None:
-                return ""
-            slicer_mod = importlib.util.module_from_spec(spec)
-            sys.modules["rust_slicer"] = slicer_mod
-            spec.loader.exec_module(slicer_mod)
-        try:
-            sliced = slicer_mod.slice_rust_item(
-                source_lines,
-                s_line,
-                e_line,
-                focus_lines=focus_lines,
-                focus_symbols=focus_symbols,
-                max_display_lines=max_display_lines,
-                context_radius=3,
-            )
-            txt = str(sliced.get("text") or "")
-            return txt[:2200] if len(txt) > 2200 else txt
-        except Exception:
-            return ""
-
-    def _build_file_structure_tree(
+    def build_file_structure_tree(
         self,
         pf: ParsedRustFile,
         *,
         exclude_tests: bool = True,
         max_entries: int = 45,
     ) -> dict[str, Any]:
-        """Group a file's items into CoSIL-style types, impl blocks with methods, and free functions."""
+        """Group a file's items into types, impl blocks with methods, and free functions."""
         items = [it for it in pf.items if not (exclude_tests and it.get("is_test"))]
         impls = [ib for ib in pf.impl_blocks if not (exclude_tests and ib.get("is_test"))]
         types = [
@@ -1658,6 +1443,15 @@ class RustCodeGraph:
             "impls": impl_entries[:15],
             "free_functions": free_fns,
         }
+
+    def _build_file_structure_tree(
+        self,
+        pf: ParsedRustFile,
+        *,
+        exclude_tests: bool = True,
+        max_entries: int = 45,
+    ) -> dict[str, Any]:
+        return self.build_file_structure_tree(pf, exclude_tests=exclude_tests, max_entries=max_entries)
 
     def build_module_call_subgraph(
         self,
@@ -1784,7 +1578,7 @@ class RustCodeGraph:
         hops: int = 1,
         exclude_tests: bool = True,
         max_neighbors: int = 8,
-        include_slice: bool = True,
+        include_structure_tree: bool = True,
     ) -> dict[str, Any]:
         """Inspect a symbol (foo, Type::method) or file (src/lib.rs, src/lib.rs:42, src/lib.rs:symbol)."""
         clean = target.strip()
@@ -1841,8 +1635,8 @@ class RustCodeGraph:
                 "reexports": pf.reexports[:15],
                 "impl_blocks": [ib for ib in pf.impl_blocks if not (exclude_tests and ib.get("is_test"))][:15],
             }
-            if line_num is None and symbol_name is None:
-                result["structure_tree"] = self._build_file_structure_tree(pf, exclude_tests=exclude_tests)
+            if include_structure_tree and line_num is None and symbol_name is None:
+                result["structure_tree"] = self.build_file_structure_tree(pf, exclude_tests=exclude_tests)
             if (line_num is not None or symbol_name is not None) and focus_items:
                 fn_item = next((x for x in focus_items if x["kind"] == "fn"), None)
                 if fn_item:
@@ -1852,18 +1646,9 @@ class RustCodeGraph:
                         hops=hops,
                         exclude_tests=exclude_tests,
                         max_neighbors=max_neighbors,
-                        include_slice=False,
                     )
                     result["callers"] = nb.get("callers", [])
                     result["callees"] = nb.get("callees", [])
-                    if include_slice and fn_item.get("has_body"):
-                        sl_txt = self._slice_fn_item(
-                            fn_item,
-                            focus_lines=(line_num,) if line_num is not None else (),
-                            focus_symbols=(fn_item["name"],),
-                        )
-                        if sl_txt:
-                            result["slice_text"] = sl_txt
             return result
 
         owner_filter = None
@@ -1951,12 +1736,6 @@ class RustCodeGraph:
             "callees": callees[:max_neighbors],
         }
         has_type_def = any(d.get("kind") in ("struct", "enum", "trait", "type", "union") for d in matched_defs[:5])
-        if include_slice:
-            primary_fn = next((d for d in matched_defs[:3] if d.get("kind") == "fn" and d.get("has_body")), None)
-            if primary_fn:
-                sl_txt = self._slice_fn_item(primary_fn, focus_symbols=(clean_sym,))
-                if sl_txt:
-                    result_sym["slice_text"] = sl_txt
         if has_type_def:
             tc = self.extract_type_context(
                 [clean_sym],
@@ -2201,6 +1980,20 @@ class RustCodeGraph:
             for tok in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", query or "")
             if len(tok) >= 3 and tok.lower() not in _CODE_TERM_STOPWORDS
         }
+        q_code_spans = "\n".join(re.findall(r"```[\s\S]*?```|`[^`\n]+`", query or ""))
+        q_strong_idents = {
+            tok.removeprefix("r#")
+            for tok in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", q_code_spans)
+            if len(tok) >= 3 and tok.lower() not in _CODE_TERM_STOPWORDS
+        }
+        for path_expr in re.findall(r"[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+", query or ""):
+            for seg in path_expr.split("::"):
+                seg = seg.removeprefix("r#")
+                if len(seg) >= 3 and seg.lower() not in _CODE_TERM_STOPWORDS:
+                    q_strong_idents.add(seg)
+        for tok in q_idents:
+            if "_" in tok or (any(c.isupper() for c in tok[1:]) and any(c.islower() for c in tok)):
+                q_strong_idents.add(tok)
 
         all_files = self._all_parsed(exclude_tests=exclude_tests)
         file_lines_cache: dict[str, list[str]] = {}
@@ -2250,7 +2043,7 @@ class RustCodeGraph:
         if not docs:
             return []
 
-        def _bm25_ranks(tf_key: str, len_key: str, k1: float, b: float) -> dict[int, int]:
+        def _bm25_ranks(tf_key: str, len_key: str, k1: float, b: float) -> tuple[dict[int, int], dict[int, float], dict[int, bool]]:
             n_docs = len(docs)
             avg_len = sum(d[len_key] for d in docs) / max(1, n_docs)
             df: Counter[str] = Counter()
@@ -2259,6 +2052,8 @@ class RustCodeGraph:
                     if d[tf_key].get(term, 0) > 0:
                         df[term] += 1
             scored: list[tuple[float, int]] = []
+            raw_scores: dict[int, float] = {}
+            exact_hits: dict[int, bool] = {}
             for idx_d, d in enumerate(docs):
                 dl = d[len_key]
                 if dl <= 0:
@@ -2274,19 +2069,24 @@ class RustCodeGraph:
                     score += idf * ((tf * (k1 + 1.0)) / max(1e-9, denom))
                 if tf_key == "struct_tf":
                     it = d["item"]
-                    if it.get("name") in q_idents:
+                    iname = it.get("name")
+                    if iname in q_strong_idents:
                         score += 4.0 if it.get("kind") in ("struct", "enum", "trait") else 2.5
+                        exact_hits[idx_d] = True
+                    elif iname in q_idents:
+                        score += 1.0
                     elif set(it.get("type_refs") or ()) & q_idents:
                         score += 1.0
                 if score > 0.0:
+                    raw_scores[idx_d] = score
                     scored.append((-score, idx_d))
             scored.sort()
-            return {idx_d: rank + 1 for rank, (_neg, idx_d) in enumerate(scored)}
+            return {idx_d: rank + 1 for rank, (_neg, idx_d) in enumerate(scored)}, raw_scores, exact_hits
 
-        body_ranks = _bm25_ranks("body_tf", "body_len", k1=1.5, b=0.75)
-        struct_ranks = _bm25_ranks("struct_tf", "struct_len", k1=1.2, b=0.5)
+        body_ranks, body_raw, _ = _bm25_ranks("body_tf", "body_len", k1=1.5, b=0.75)
+        struct_ranks, struct_raw, exact_name_hits = _bm25_ranks("struct_tf", "struct_len", k1=1.2, b=0.5)
         pref_crates = {str(c) for c in (preferred_crates or ()) if c}
-        fused: list[tuple[float, int]] = []
+        fused: list[tuple[float, float, int]] = []
         for idx_d in set(body_ranks.keys()) | set(struct_ranks.keys()):
             rrf = 0.0
             if idx_d in body_ranks:
@@ -2295,12 +2095,15 @@ class RustCodeGraph:
                 rrf += 0.4 / (struct_ranks[idx_d] + 60.0)
             if pref_crates and self.crate_for_path(docs[idx_d]["item"]["path"]) in pref_crates:
                 rrf *= 2.0
-            fused.append((-rrf, idx_d))
+            raw_comb = 0.6 * body_raw.get(idx_d, 0.0) + 0.4 * struct_raw.get(idx_d, 0.0)
+            fused.append((-rrf, raw_comb, idx_d))
         fused.sort()
 
+        second_raw = fused[1][1] if len(fused) > 1 else 0.0
         results: list[dict[str, Any]] = []
-        for neg_rrf, idx_d in fused[:top_k]:
+        for rank_i, (neg_rrf, raw_comb, idx_d) in enumerate(fused[:top_k]):
             it = docs[idx_d]["item"]
+            ref_raw = second_raw if rank_i == 0 else fused[0][1]
             results.append({
                 "path": it["path"],
                 "line": it["line"],
@@ -2312,6 +2115,10 @@ class RustCodeGraph:
                 "context": it.get("context", ""),
                 "type_refs": list(it.get("type_refs") or ())[:8],
                 "rrf_score": round(-neg_rrf, 6),
+                "raw_body_score": round(body_raw.get(idx_d, 0.0), 4),
+                "raw_struct_score": round(struct_raw.get(idx_d, 0.0), 4),
+                "exact_name_match": bool(exact_name_hits.get(idx_d, False)),
+                "top_margin": round(raw_comb / max(ref_raw, 1e-6), 4) if ref_raw > 0 else (99.0 if raw_comb > 0 else 0.0),
             })
         return results
 
@@ -2452,9 +2259,16 @@ class RustCodeGraph:
                 "target_totals": {},
             }
 
-        # Expand P_S^inter across impl methods, callers, and non-trivial callees.
+        # Expand P_S^inter upward (callee -> caller) with hub damping and size cap to avoid utility explosion.
         inter_syms = set(seed_syms)
+        caller_degree: Counter[str] = Counter()
         for pf in all_prod:
+            for ce in pf.call_edges:
+                if ce.get("is_test"):
+                    continue
+                cb = str(ce.get("callee") or "").split("::")[-1].removeprefix("r#")
+                if cb:
+                    caller_degree[cb] += 1
             for it in pf.items:
                 if it.get("is_test") or it.get("kind") != "fn":
                     continue
@@ -2471,8 +2285,14 @@ class RustCodeGraph:
                 if pat_types & seed_syms and ms.get("fn_name"):
                     inter_syms.add(str(ms["fn_name"]).removeprefix("r#"))
 
-        frontier = {s for s in inter_syms if s not in _GENERIC_SLICE_STOPWORDS} or set(inter_syms)
+        max_inter_syms = 120
+        frontier = {
+            s for s in inter_syms
+            if s not in _GENERIC_SLICE_STOPWORDS and (s in seed_syms or caller_degree.get(s, 0) <= 30)
+        } or set(seed_syms)
         for _hop in range(max(0, max_hops)):
+            if len(inter_syms) >= max_inter_syms:
+                break
             next_frontier: set[str] = set()
             for pf in all_prod:
                 for ce in pf.call_edges:
@@ -2482,12 +2302,12 @@ class RustCodeGraph:
                     caller_base = str(ce.get("caller") or "").removeprefix("r#")
                     if callee_base in frontier and caller_base and caller_base not in inter_syms:
                         inter_syms.add(caller_base)
-                        if caller_base not in _GENERIC_SLICE_STOPWORDS:
+                        if caller_base not in _GENERIC_SLICE_STOPWORDS and caller_degree.get(caller_base, 0) <= 30:
                             next_frontier.add(caller_base)
-                    elif caller_base in frontier and callee_base and callee_base not in inter_syms:
-                        if callee_base not in _GENERIC_SLICE_STOPWORDS:
-                            inter_syms.add(callee_base)
-                            next_frontier.add(callee_base)
+                        if len(inter_syms) >= max_inter_syms:
+                            break
+                if len(inter_syms) >= max_inter_syms:
+                    break
             frontier = next_frontier
             if not frontier:
                 break
@@ -2893,15 +2713,42 @@ class RustCodeGraph:
         dynamic_hits: list[dict[str, Any]] | None = None,
         reduced_tests: list[str] | None = None,
         issue_symbols: list[str] | None = None,
+        bm25_seeds: list[str] | None = None,
+        excluded_nodes: set[str] | frozenset[str] | None = None,
         issue_text: str = "",
     ) -> list[dict[str, Any]]:
         """Build 1..max_chains fault chains ranked by slice-weighted Ochiai & dynamic panic hits (SL_R)."""
         all_files = self._all_parsed(exclude_tests=True)
+        excluded_set = {
+            str(x).replace("\\", "/").lstrip("./")
+            for x in (excluded_nodes or ())
+            if x
+        }
         fn_defs: dict[str, list[dict[str, Any]]] = {}
+        prod_caller_counts: Counter[str] = Counter()
+        imports_by_file: dict[str, set[str]] = {}
         for pf in all_files:
+            imp_toks: set[str] = set()
+            for imp in getattr(pf, "imports", ()) or ():
+                raw_imp = str(imp.get("path") or "")
+                for seg in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", raw_imp):
+                    imp_toks.add(seg)
+            imports_by_file[pf.rel_path] = imp_toks
+            for ce in pf.call_edges:
+                if not ce.get("is_test"):
+                    cb = str(ce.get("callee") or "").split("::")[-1].removeprefix("r#")
+                    if cb:
+                        prod_caller_counts[cb] += 1
             for it in pf.items:
                 if not it.get("is_test"):
                     fn_defs.setdefault(it["name"], []).append(it)
+
+        def _is_excluded(item: dict[str, Any]) -> bool:
+            if not excluded_set:
+                return False
+            p = str(item.get("path") or "").replace("\\", "/").lstrip("./")
+            nm = str(item.get("name") or "").removeprefix("r#")
+            return p in excluded_set or f"{p}:{nm}" in excluded_set
 
         dyn_file_lines: dict[str, set[int]] = {}
         dyn_syms: set[str] = set()
@@ -2916,9 +2763,10 @@ class RustCodeGraph:
             if hs:
                 dyn_syms.add(hs)
 
+        contract_srcs = issue_symbols if issue_symbols is not None else seed_symbols
         issue_bare: set[str] = set()
         issue_owned: dict[str, set[str]] = {}
-        for sym_s in (issue_symbols or seed_symbols or ()):
+        for sym_s in (contract_srcs or ()):
             parts = [p.strip().removeprefix("r#") for p in str(sym_s).split("::") if p.strip()]
             if not parts:
                 continue
@@ -2929,6 +2777,11 @@ class RustCodeGraph:
             else:
                 issue_bare.add(leaf)
         issue_clean = issue_bare | set(issue_owned)
+        bm25_bare = {
+            str(s).split("::")[-1].strip().removeprefix("r#")
+            for s in (bm25_seeds or ())
+            if str(s).strip()
+        }
 
         def _matches_owner(enc: str, owner: str) -> bool:
             return bool(owner) and (
@@ -2968,6 +2821,9 @@ class RustCodeGraph:
             if sym_matched:
                 score += 2.0
                 reasons.append("issue_contract_match")
+            elif nm in bm25_bare:
+                score += 0.5
+                reasons.append("bm25_seed_match")
             elif set(item.get("type_refs") or ()) & issue_clean:
                 score += 1.0
                 reasons.append("issue_type_overlap")
@@ -2980,7 +2836,11 @@ class RustCodeGraph:
                 if in_tr > 0 and out_tr == 0:
                     reasons.append(f"tr_focused({in_tr})")
                 elif out_tr > in_tr * 4 and in_tr > 0:
+                    score -= min(2.0, 0.5 * math.log2(out_tr / max(1, in_tr)))
                     reasons.append(f"utility_penalized({in_tr}/{len(cov)})")
+            if prod_caller_counts.get(nm, 0) > 30 and nm not in dyn_syms and not sym_matched:
+                score -= 1.5
+                reasons.append("hub_damped")
             if nm in _GENERIC_SLICE_STOPWORDS and nm not in dyn_syms and not sym_matched:
                 score -= 2.0
             if item.get("has_body"):
@@ -2999,10 +2859,10 @@ class RustCodeGraph:
             sym_parts = [p.strip().removeprefix("r#") for p in str(sym).split("::") if p.strip()]
             clean = sym_parts[-1] if sym_parts else ""
             sym_owner = sym_parts[-2] if len(sym_parts) >= 2 and sym_parts[-2][:1].isupper() else ""
-            cand_pool = list(fn_defs.get(clean, []))
+            cand_pool = [c for c in fn_defs.get(clean, []) if not _is_excluded(c)]
             if sym_owner:
                 owned_cands = [c for c in cand_pool if _matches_owner(str(c.get("enclosing") or ""), sym_owner)]
-                cand_pool = owned_cands if owned_cands else list(fn_defs.get(sym_owner, []))
+                cand_pool = owned_cands if owned_cands else [c for c in fn_defs.get(sym_owner, []) if not _is_excluded(c)]
             root_cands = sorted(
                 cand_pool,
                 key=lambda x: (-_score_item(x)[0], 0 if x.get("has_body") else 1, x["path"]),
@@ -3013,6 +2873,7 @@ class RustCodeGraph:
                     continue
                 seen_roots.add(rkey)
                 r_score, r_reasons = _score_item(root_item)
+                root_crate = self.crate_for_path(root_item["path"])
                 path_nodes = [{
                     "path": root_item["path"],
                     "line": root_item["line"],
@@ -3025,18 +2886,30 @@ class RustCodeGraph:
                     "suspiciousness": r_score,
                     **({"slice_reasons": r_reasons} if r_reasons else {}),
                 }]
+                cur_file = root_item["path"]
                 cur_callees = list(root_item.get("callees", []))
                 visited = {root_item["name"]}
                 for depth in range(max_depth):
+                    cur_crate = self.crate_for_path(cur_file)
+                    cur_imps = imports_by_file.get(cur_file, set())
                     scored_cands: list[tuple[float, int, int, str, dict[str, Any], list[str]]] = []
                     for cname in cur_callees:
                         cb = cname.split("::")[-1].removeprefix("r#")
                         if cb in visited:
                             continue
                         for cand in fn_defs.get(cb, []):
-                            if cand["kind"] != "fn":
+                            if cand["kind"] != "fn" or _is_excluded(cand):
                                 continue
                             sc, rs = _score_item(cand)
+                            cand_crate = self.crate_for_path(cand["path"])
+                            if cand["path"] == cur_file:
+                                sc += 1.2
+                            elif cand_crate and cand_crate == cur_crate:
+                                sc += 0.6
+                            elif cand_crate and cand_crate.replace("-", "_") in cur_imps:
+                                sc += 0.8
+                            elif cur_crate and cand_crate and cand_crate != cur_crate and cb not in cur_imps:
+                                sc -= 2.0
                             scored_cands.append((
                                 -sc,
                                 0 if cand.get("has_body") else 1,
@@ -3050,6 +2923,7 @@ class RustCodeGraph:
                     scored_cands.sort(key=lambda t: (t[0], t[1], t[2], t[3]))
                     neg_sc, _, _, _, next_node, n_reasons = scored_cands[0]
                     visited.add(next_node["name"].removeprefix("r#"))
+                    cur_file = next_node["path"]
                     path_nodes.append({
                         "path": next_node["path"],
                         "line": next_node["line"],
@@ -3080,7 +2954,7 @@ class RustCodeGraph:
             if pf is None:
                 continue
             top_fns = sorted(
-                (it for it in pf.items if it["kind"] == "fn" and not it.get("is_test")),
+                (it for it in pf.items if it["kind"] == "fn" and not it.get("is_test") and not _is_excluded(it)),
                 key=lambda x: (-_score_item(x)[0], x["line"]),
             )[:3]
             if top_fns:
@@ -3110,6 +2984,8 @@ class RustCodeGraph:
             for hit in bm25_hits:
                 if len(chains) >= max_chains:
                     break
+                if _is_excluded(hit):
+                    continue
                 rkey = (hit["path"], hit["name"])
                 if rkey in seen_roots:
                     continue
@@ -3132,6 +3008,205 @@ class RustCodeGraph:
                 })
         return chains[:max_chains]
 
+    def align_fault_chains(
+        self,
+        chains_dict: list[dict[str, Any]],
+        *,
+        context_paths: set[str] | frozenset[str] = frozenset(),
+        exclude_tests: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Align candidate ChainNodes with CKG definitions, spans, and visibility."""
+        all_files = self.iter_parsed_files(exclude_tests=exclude_tests)
+
+        def _find_unique_symbol_item(sym_base: str) -> dict[str, Any] | None:
+            if not all_files or not sym_base:
+                return None
+            matches = [
+                it
+                for pf in all_files
+                for it in pf.items
+                if not it.get("is_test") and str(it.get("name") or "").removeprefix("r#") == sym_base
+            ]
+            if len(matches) == 1:
+                return matches[0]
+            ctx_matches = [m for m in matches if m.get("path") in context_paths]
+            return ctx_matches[0] if len(ctx_matches) == 1 else None
+
+        aligned: list[dict[str, Any]] = []
+        for ch in chains_dict or ():
+            if not isinstance(ch, dict):
+                continue
+            new_nodes: list[dict[str, Any]] = []
+            for raw_n in ch.get("nodes") or ():
+                if not isinstance(raw_n, dict):
+                    continue
+                n = dict(raw_n)
+                p = str(n.get("path") or "").strip().replace("\\", "/")
+                if p:
+                    sym = str(n.get("symbol") or "").strip()
+                    sym_base = sym.split("::")[-1].removeprefix("r#") if sym else ""
+                    sym_owner = sym.split("::")[-2] if "::" in sym else ""
+                    ln = int(n.get("line_start") or 1)
+                    pf = self.get_parsed_file((self.root / p).resolve())
+                    if pf is not None:
+                        cands = [
+                            it for it in pf.items
+                            if not it.get("is_test")
+                            and sym_base
+                            and str(it.get("name") or "").removeprefix("r#") == sym_base
+                            and (not sym_owner or sym_owner in (it.get("enclosing") or ""))
+                        ]
+                        if cands:
+                            best = min(cands, key=lambda it: (0 if it.get("has_body") else 1, abs(int(it.get("line") or 0) - ln)))
+                        else:
+                            encl = [
+                                it for it in pf.items
+                                if not it.get("is_test")
+                                and int(it.get("line") or 0) <= ln <= int(it.get("end_line") or it.get("line") or 0)
+                            ]
+                            best = min(encl, key=lambda it: int(it.get("end_line") or 0) - int(it.get("line") or 0)) if encl else None
+                        if best is not None:
+                            n["line_start"] = int(best.get("line") or ln)
+                            n["line_end"] = int(best.get("end_line") or n["line_start"])
+                            if n.get("vis") in ("", "unknown", None):
+                                n["vis"] = str(best.get("vis") or "unknown")
+                            if not sym:
+                                n["symbol"] = str(best.get("name") or "")
+                    elif sym_base:
+                        uniq = _find_unique_symbol_item(sym_base)
+                        if uniq is not None:
+                            n["path"] = str(uniq.get("path") or p)
+                            n["line_start"] = int(uniq.get("line") or 1)
+                            n["line_end"] = int(uniq.get("end_line") or n["line_start"])
+                            if n.get("vis") in ("", "unknown", None):
+                                n["vis"] = str(uniq.get("vis") or "unknown")
+                new_nodes.append(n)
+            ch_copy = dict(ch)
+            ch_copy["nodes"] = new_nodes
+            aligned.append(ch_copy)
+        return aligned
+
+    def expand_frontier_neighbors(
+        self,
+        target: str = "",
+        *,
+        path: str = "",
+        parsed_payload: dict[str, Any] | None = None,
+        exclude_tests: bool = True,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """Return normalized 1-hop code-graph neighbor nodes for search-frontier expansion."""
+        norm_path = str(path or "").strip().replace("\\", "/").lstrip("./")
+        clean_target = str(target or "").strip().replace("\\", "/").lstrip("./")
+        if not norm_path and clean_target:
+            head = clean_target.split(":", 1)[0]
+            if head.endswith(".rs"):
+                norm_path = head
+
+        stopwords = _GENERIC_SLICE_STOPWORDS
+        neighbors: list[str] = []
+
+        def _push_neighbor(val: str) -> None:
+            clean = str(val or "").strip().replace("\\", "/")
+            if not clean or clean in neighbors:
+                return
+            file_part = clean.split(":", 1)[0]
+            if file_part.endswith(".rs") and _is_test_rel_path(file_part):
+                return
+            if len(neighbors) < limit:
+                neighbors.append(clean)
+
+        def _ingest_payload(payload: dict[str, Any]) -> None:
+            for cl in payload.get("callers") or ():
+                cname = str(cl.get("caller") or "").strip()
+                cpath = str(cl.get("path") or "").strip().replace("\\", "/")
+                if cname and cname not in stopwords and cpath and not _is_test_rel_path(cpath):
+                    _push_neighbor(f"{cpath}:{cname}")
+            for ce in payload.get("callees") or ():
+                d_at = [
+                    str(x).replace("\\", "/")
+                    for x in (ce.get("defined_at") or ())
+                    if not _is_test_rel_path(str(x).split(":", 1)[0])
+                ]
+                cname = str(ce.get("name") or "").split("::")[-1].strip()
+                if d_at:
+                    _push_neighbor(d_at[0])
+                elif cname and cname not in stopwords:
+                    _push_neighbor(cname)
+            for ti in payload.get("trait_impls") or ():
+                tpath = str(ti.get("path") or "").strip().replace("\\", "/")
+                ftype = str(ti.get("for_type") or "").strip()
+                if tpath and ftype and not _is_test_rel_path(tpath):
+                    _push_neighbor(f"{tpath}:{ftype}")
+
+        payload = parsed_payload
+        if payload is None and clean_target and not norm_path:
+            try:
+                payload = self.query_neighborhood(
+                    clean_target,
+                    hops=1,
+                    exclude_tests=exclude_tests,
+                    max_neighbors=min(6, limit),
+                    include_structure_tree=False,
+                )
+            except Exception:
+                payload = None
+
+        structured_hint = False
+        resolved_path = norm_path
+        resolved_symbol = clean_target
+        defs_for_consumers: list[dict[str, Any]] = []
+        if isinstance(payload, dict) and not payload.get("error"):
+            structured_hint = bool(payload.get("structure_tree") or payload.get("definitions"))
+            defs = payload.get("definitions") or payload.get("items") or []
+            if defs and isinstance(defs[0], dict):
+                resolved_path = resolved_path or str(defs[0].get("path") or "").strip().replace("\\", "/")
+                resolved_symbol = str(defs[0].get("name") or resolved_symbol)
+                defs_for_consumers = [d for d in defs[:2] if isinstance(d, dict)]
+            _ingest_payload(payload)
+
+        if norm_path and not _is_test_rel_path(norm_path):
+            pf = self.get_parsed_file((self.root / norm_path).resolve())
+            if pf is not None:
+                structured_hint = True
+                if not defs_for_consumers:
+                    defs_for_consumers = [
+                        it for it in pf.items
+                        if not (exclude_tests and it.get("is_test")) and it.get("kind") in ("enum", "fn", "trait")
+                    ][:2]
+                try:
+                    sub = self.build_module_call_subgraph([norm_path], max_neighbors=min(6, limit), exclude_tests=exclude_tests)
+                    for nb_path in (sub.get("imports_from", {}).get(norm_path) or ()):
+                        _push_neighbor(nb_path)
+                    for nb_path in (sub.get("imported_by", {}).get(norm_path) or ()):
+                        _push_neighbor(nb_path)
+                except Exception:
+                    pass
+                for ce in pf.call_edges:
+                    if exclude_tests and ce.get("is_test"):
+                        continue
+                    callee = str(ce.get("callee") or "").split("::")[-1].strip()
+                    if callee and callee not in stopwords:
+                        for other_pf in self.iter_parsed_files(exclude_tests=exclude_tests):
+                            if other_pf.rel_path == norm_path or _is_test_rel_path(other_pf.rel_path):
+                                continue
+                            if any(
+                                not it.get("is_test") and it.get("kind") == "fn" and it.get("name") == callee
+                                for it in other_pf.items
+                            ):
+                                _push_neighbor(f"{other_pf.rel_path}:{callee}")
+                                break
+                    if len(neighbors) >= limit:
+                        break
+
+        return {
+            "neighbors": neighbors[:limit],
+            "structured_hint": structured_hint,
+            "resolved_path": resolved_path,
+            "resolved_symbol": resolved_symbol,
+            "defs_for_consumers": defs_for_consumers,
+        }
+
 
 def make_rust_ckg_tool(root: Path, graph: RustCodeGraph | None = None):
     ckg = graph or RustCodeGraph(root)
@@ -3142,10 +3217,8 @@ def make_rust_ckg_tool(root: Path, graph: RustCodeGraph | None = None):
         kind: str = "",
         hops: int = 1,
         exclude_tests: bool = True,
-        discard_node: str = "",
     ) -> str:
-        """Inspect Rust symbol, `Type::method`, or `file[:line|symbol]` via CKG (definitions, slice, callers/callees, types); optional `discard_node` prunes frontier."""
-        _ = discard_node
+        """Inspect Rust symbol, `Type::method`, or `file[:line|symbol]` via CKG (definitions, structure tree, callers/callees, types)."""
         try:
             res = ckg.query_neighborhood(target=target, kind=kind, hops=hops, exclude_tests=exclude_tests)
             return json.dumps(res, ensure_ascii=False, separators=(",", ":"))

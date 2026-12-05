@@ -1,4 +1,67 @@
+import base64
+
 # IF you change the base image, you need to rebuild all images (run with --force_rebuild)
+_LTS_CLONE_TO_SRC = r"""    pub fn clone_to(&self, branch: &Branch, fork_destination_dir: &Path, bare: bool) -> io::Result<String> {
+        use std::io::Write;
+        use std::process::Stdio;
+
+        let _ = fs::remove_dir_all(&fork_destination_dir); // just in case
+
+        let tmp;
+        let fork_git_dir = if bare {
+            let init_out = Command::new("git")
+                .args(&["init", "--bare"])
+                .arg(&fork_destination_dir)
+                .output()?;
+            check(init_out)?;
+
+            let pack_prefix = fork_destination_dir.join("objects/pack/pack");
+            let mut pack_cmd = Command::new("git");
+            pack_cmd
+                .arg("-C")
+                .arg(&self.git_dir)
+                .args(&[
+                    "-c", "pack.threads=0",
+                    "-c", "pack.window=0",
+                    "-c", "pack.depth=0",
+                    "-c", "pack.compression=1",
+                    "pack-objects",
+                    "--revs",
+                    "-q",
+                ])
+                .arg(&pack_prefix)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let mut child = pack_cmd.spawn()?;
+            if let Some(mut stdin) = child.stdin.take() {
+                writeln!(stdin, "{}", branch.head)?;
+            }
+            check(child.wait_with_output()?)?;
+
+            git(&fork_destination_dir, &["update-ref", "refs/heads/master", &branch.head])?;
+            git(&fork_destination_dir, &["symbolic-ref", "HEAD", "refs/heads/master"])?;
+            fork_destination_dir
+        } else {
+            let mut cmd = Command::new("git");
+            cmd.args(&["clone", "--no-local", "--single-branch", "--branch", &branch.name]);
+            cmd.arg(&self.git_dir).arg(&fork_destination_dir);
+            check(cmd.output()?)?;
+
+            tmp = fork_destination_dir.join(".git");
+            git(&tmp, &["update-ref", "HEAD", &branch.head])?;
+            git(&tmp, &["checkout", "-B", "master", &branch.head])?;
+            &tmp
+        };
+
+        let fork_repo_abs = fs::canonicalize(&fork_git_dir)?;
+        let fork_url = format!("file://{}", fork_repo_abs.display());
+
+        self.make_cache_shared(&fork_url);
+
+        Ok(fork_url)
+    }"""
+
 _DOCKERFILE_BASE = r"""
 FROM --platform={platform} ubuntu:20.04
 
@@ -27,7 +90,6 @@ RUN apt-get update && \
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 ENV PATH=/root/.cargo/bin:$PATH
 RUN git clone https://github.com/riverLaugh/LTS.git
-RUN cd LTS && git checkout main && cargo install --path . 
 
 RUN git config --global http.version HTTP/1.1 && git clone --bare https://github.com/rust-lang/crates.io-index-archive.git
 ENV CARGO_REGISTRY_GIT_DIR=/crates.io-index-archive.git
@@ -40,6 +102,7 @@ RUN apt-get install pkg-config -y
 RUN apt-get install python3-pip -y
 RUN apt-get install cmake -y
 RUN apt-get install protobuf-compiler -y
+RUN python3 -c "import base64, pathlib, re; p = pathlib.Path('/LTS/src/lib.rs'); s = p.read_text(); new_fn = base64.b64decode('{lts_clone_to_b64}').decode(); out, n = re.compile(r'    pub fn clone_to\(&self.*?\n    }}', re.DOTALL).subn(new_fn, s, count=1); assert n == 1; p.write_text(out)" && cd /LTS && git checkout main && cargo install --path . --force
 
 """
 
@@ -125,7 +188,8 @@ def get_dockerfile_base(platform, arch):
         conda_arch = "aarch64"
     else:
         conda_arch = arch
-    return _with_proxy_args(_DOCKERFILE_BASE.format(platform=platform, conda_arch=conda_arch))
+    lts_clone_to_b64 = base64.b64encode(_LTS_CLONE_TO_SRC.encode("utf-8")).decode("ascii")
+    return _with_proxy_args(_DOCKERFILE_BASE.format(platform=platform, conda_arch=conda_arch, lts_clone_to_b64=lts_clone_to_b64))
 
 
 def get_dockerfile_env(platform, arch):

@@ -202,379 +202,6 @@ def test_multi_agent_planned_path_escalation_and_qa_rejection(monkeypatch, tmp_p
     assert handoffs[0]["features"]["plan_conflicts"]["items"] == audits[0]["conflicts"]
 
 
-def test_plan_forbids_non_prod_units_and_qa_bypass_works_on_planned(monkeypatch, tmp_path):
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-
-    repo = _setup_fake_repo(tmp_path)
-    tools, state = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
-    try:
-        # 1. submit_repair_plan rejects tests/ targets when issue doesn't allow test changes
-        sug_tools, _ = ma._make_handoff_tools("suggester", state, {"issue_contract": {}}, {})
-        plan_tool = next(t for t in sug_tools if t.name == "submit_repair_plan")
-        bad_plan = plan_tool.invoke({
-            "selected_chain_id": "C1",
-            "arbitration_rationale": "edit src and add fixture",
-            "ordered_edits": [
-                {"file": "src/lib.rs", "description": "fix bug"},
-                {"file": "tests/fixtures/Cargo.lock", "description": "add fixture"},
-            ],
-        })
-        assert "must NOT target tests/" in bad_plan
-
-        # 2. normalize_units drops fixture-only units while keeping production units
-        units = ma._repair_units.normalize_units({
-            "ordered_edits": [
-                {"file": "src/lib.rs", "description": "fix"},
-                {"file": "tests/fixture.rs", "description": "fixture"},
-            ],
-            "repair_units": [
-                {"unit_id": "prod", "description": "prod", "edit_indices": [0]},
-                {"unit_id": "fixt", "description": "fixt", "edit_indices": [1], "depends_on": ["prod"]},
-            ],
-        }, [])
-        assert [u["unit_id"] for u in units] == ["prod"]
-
-        # 3. submit_qa_decision blocks REJECT without failed probe when paired_red_green + smoke passed
-        ver_tools, _ = ma._make_handoff_tools("verifier", state, {
-            "_last_det_qa": {
-                "reproduction": "paired_red_green",
-                "existing_test_smoke": [{"target": "lib", "status": "passed"}],
-                "missing_contract_apis": [],
-                "existing_test_failures": [],
-            },
-        }, {"probe_results": []})
-        rej_err = ver_tools[0].invoke({
-            "decision": "REJECT",
-            "summary": "theoretical edge concern",
-            "objections": ["might fail edge"],
-        })
-        assert "Run verifier_probe" in rej_err
-
-        # 4. submit_for_qa succeeds directly even when recommended_targets exist (without blocking pre-QA handoff)
-        state.originals[Path("src/lib.rs")] = (b"pub fn bug() -> i32 { 0 }\n", 0o644, 0)
-        (state.root / "src" / "lib.rs").write_text("pub fn bug() -> i32 { 1 }\n", encoding="utf-8")
-        fix_tools, holder = ma._make_handoff_tools("fixer", state, {
-            "reduced_tests": {"recommended_targets": ["test_cli"]},
-        }, {})
-        sqa = next(t for t in fix_tools if t.name == "submit_for_qa")
-        res_qa = sqa.invoke({"summary": "fixed"})
-        assert "Submitted to Patch QA" in res_qa and holder["done"]
-
-        # 5. Planned path bypasses verifier when paired_red_green + smoke pass and no plan conflict
-        prompts_mod = SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver")
-        roles_seen = []
-
-        def fake_run_role(role, *a, **kw):
-            roles_seen.append(role)
-            if role == "navigator":
-                return {
-                    "summary": "bug in lib",
-                    "candidate_chains": [{"chain_id": "C1", "hypothesis": "h", "nodes": [{"path": "src/lib.rs", "symbol": "bug", "role": "root_candidate"}]}],
-                    "reproduction_status": "runtime_failure",
-                    "needs_architecture_planning": True,
-                }, "handoff"
-            if role == "suggester":
-                return {
-                    "action": "plan",
-                    "selected_chain_id": "C1",
-                    "arbitration_rationale": "edit lib",
-                    "ordered_edits": [{"file": "src/lib.rs", "symbol": "bug", "action": "modify", "description": "fix"}],
-                    "forbidden_edits": ["Do not modify Cargo.lock or unrelated assertions."],
-                }, "handoff"
-            if role == "fixer":
-                return {"action": "qa", "summary": "fixed"}, "handoff"
-            raise AssertionError(f"unexpected role {role}")
-
-        monkeypatch.setattr(ma, "_run_role_agent", fake_run_role)
-        monkeypatch.setattr(ma, "_extract_selected_source_paths", lambda st: [Path("src/lib.rs")])
-        monkeypatch.setattr(
-            ma,
-            "run_deterministic_qa_checks",
-            lambda st, contract, **kw: {
-                "ok": True,
-                "reason": "",
-                "selected": [Path("src/lib.rs")],
-                "hygiene": {"patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n", "doctest_shifts": []},
-                "missing_contract_apis": [],
-                "existing_test_failures": [],
-                "added_inline_tests": [],
-                "modified_inline_tests": [],
-                "static_manifest_tests": [],
-                "existing_test_smoke": [{"target": "lib", "status": "passed"}],
-                "reproduction": "paired_red_green",
-                "passed_on_original": False,
-            },
-        )
-        patch = ma.run_graph_agent(
-            repo, "Fix `bug`", "m", "k",
-            tools=tools, state=state, client=SimpleNamespace(_calls_made=0, _max_calls=80),
-            trace=None, max_api_calls=80, compress_fn=lambda m: m,
-            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None, prompts_mod=prompts_mod,
-        )
-        assert "+++ b/src/lib.rs" in patch
-        assert roles_seen == ["navigator", "fixer"]
-    finally:
-        state.close()
-
-
-def test_horizontal_routing_granularity_and_scope_inventory(tmp_path):
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-
-    # 1. Slim extract_issue_contract returns only lexical anchors (no heuristic signal guessing)
-    rg_contract = ma.extract_issue_contract("Adding --replace to a --multiline search in `src/search.rs` can expand `MatchSpec`")
-    assert set(rg_contract.keys()) == {"requested_symbols", "referenced_files"}
-    assert "MatchSpec" in rg_contract["requested_symbols"] and "src/search.rs" in rg_contract["referenced_files"]
-    assert ma._infer_fallback_task_kind("Failing test assertion: expected 1, got 2 in tests") == "code"
-    assert ma._infer_fallback_task_kind("Update existing unit tests for new format") == "test_update"
-
-    # 2. Cross-binary sibling alignment routes single-root_candidate to planned + surfaces lib.rs/metadata
-    bin_repo = tmp_path / "bin_repo"
-    (bin_repo / "src" / "bin" / "upgrade").mkdir(parents=True)
-    (bin_repo / "src" / "bin" / "set-version").mkdir(parents=True)
-    (bin_repo / "Cargo.toml").write_text('[package]\nname = "bin_demo"\nversion = "0.1.0"\n', encoding="utf-8")
-    (bin_repo / "src" / "metadata.rs").write_text("pub fn workspace_members() {}\n", encoding="utf-8")
-    (bin_repo / "src" / "lib.rs").write_text("pub mod metadata;\npub use metadata::workspace_members;\n", encoding="utf-8")
-    (bin_repo / "src" / "bin" / "upgrade" / "upgrade.rs").write_text("fn resolve_local() {}\n", encoding="utf-8")
-    (bin_repo / "src" / "bin" / "set-version" / "main.rs").write_text("use crate::metadata::workspace_members;\nfn main() {}\n", encoding="utf-8")
-
-    _, st_bin = tools_mod.make_tools(bin_repo, post_strip_check=False)
-    try:
-        bin_issue = "`cargo upgrade --manifest-path` fails; `cargo-set-version` should have the needed logic."
-        bb_bin = {
-            "issue_text": bin_issue,
-            "issue_contract": ma.extract_issue_contract(bin_issue),
-            "localization": {
-                "candidate_chains": [{
-                    "chain_id": "C1",
-                    "nodes": [{"path": "src/bin/upgrade/upgrade.rs", "symbol": "resolve_local", "role": "root_candidate"}],
-                }],
-                "needs_architecture_planning": False,
-            },
-        }
-        route_bin, bin_reasons = ma.route_after_navigation(bb_bin, st_bin)
-        assert route_bin == "fast"
-        assert any("cross-binary" in r for r in bin_reasons)
-        assert bb_bin.get("scope_audit_mode") == "cross_binary"
-        assert "workspace_members" in (bb_bin.get("horizontal_scope_text") or "")
-    finally:
-        st_bin.close()
-
-    # 3. Crate-wide lifetime simplification routes single-root_candidate to planned + lists sibling traits
-    lt_repo = tmp_path / "lt_repo"
-    (lt_repo / "src").mkdir(parents=True)
-    (lt_repo / "Cargo.toml").write_text('[package]\nname = "lt_demo"\nversion = "0.1.0"\n', encoding="utf-8")
-    (lt_repo / "src" / "server.rs").write_text(
-        "pub struct Server;\nimpl Server {\n    pub fn get<'a>(&'a self) -> &'a str { \"\" }\n}\n",
-        encoding="utf-8",
-    )
-    (lt_repo / "src" / "loader.rs").write_text(
-        "pub trait AssetLoader {\n    fn load<'a>(&'a self, buf: &'a str);\n}\n",
-        encoding="utf-8",
-    )
-    (lt_repo / "src" / "lib.rs").write_text("pub mod server;\npub mod loader;\n", encoding="utf-8")
-
-    _, st_lt = tools_mod.make_tools(lt_repo, post_strip_check=False)
-    try:
-        lt_issue = "Server lifetimes can probably be simplified. There are also other functions with unused `'a` lifetimes."
-        bb_lt = {
-            "issue_text": lt_issue,
-            "issue_contract": ma.extract_issue_contract(lt_issue),
-            "localization": {
-                "candidate_chains": [{
-                    "chain_id": "C1",
-                    "nodes": [{"path": "src/server.rs", "symbol": "get", "role": "root_candidate"}],
-                }],
-                "needs_architecture_planning": False,
-            },
-        }
-        route_lt, lt_reasons = ma.route_after_navigation(bb_lt, st_lt)
-        assert route_lt == "fast"
-        assert any("lifetime" in r for r in lt_reasons)
-        assert bb_lt.get("scope_audit_mode") == "lifetime"
-        assert "src/loader.rs" in (bb_lt.get("horizontal_scope_text") or "")
-        assert "AssetLoader" in (bb_lt.get("horizontal_scope_text") or "")
-    finally:
-        st_lt.close()
-
-
-def test_contract_extraction_wrapper_workaround_and_diff_conflict_checks(tmp_path):
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-
-    # 1. Lexical symbol/path extraction + Navigator new_public_apis check without leaking prose sentences from api_checklist
-    c = ma.extract_issue_contract("Implement `lint/noConstantMinMax` and add `DateTime::round(&self)` method.")
-    assert "noConstantMinMax" in c["requested_symbols"] and "DateTime::round" in c["requested_symbols"]
-    assert set(c.keys()) == {"requested_symbols", "referenced_files"}
-    missing = ma._check_missing_contract_apis(
-        {"new_api_candidates": []},
-        "diff --git a/src/lib.rs b/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n+pub fn ok() {}\n",
-        SimpleNamespace(ckg=None),
-        repair_plan={"api_checklist": ["No public signature changes", "compile_intermediates"]},
-    )
-    assert missing == ["compile_intermediates"]
-
-    # 2. Wrapper workaround detection catches SectionWithSize when Section itself is unextended
-    wrapper_diff = (
-        "diff --git a/src/mod.rs b/src/mod.rs\n"
-        "--- a/src/mod.rs\n+++ b/src/mod.rs\n@@ -10,3 +10,7 @@\n"
-        "+struct SectionWithSize<'a> {\n+    section: Section<'a>,\n+    size: u64,\n+}\n"
-    )
-    assert ma._detect_wrapper_workarounds(wrapper_diff)
-    inplace_diff = (
-        "diff --git a/src/mod.rs b/src/mod.rs\n"
-        "--- a/src/mod.rs\n+++ b/src/mod.rs\n@@ -10,3 +10,4 @@\n"
-        " struct Section<'a> {\n     name: &'a str,\n+    size: u64,\n }\n"
-    )
-    assert not ma._detect_wrapper_workarounds(inplace_diff)
-
-    # 3. Diff conflict risks flag large rewrite hunks and in-place `use` rewrites
-    old_block = "\n".join(f"-old_line_{i}();" for i in range(26))
-    new_block = "\n".join(f"+new_line_{i}();" for i in range(26))
-    bloat_diff = (
-        "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n"
-        f"@@ -1,3 +1,3 @@\n-use Timelike;\n+use {{DateTime, Timelike}};\n"
-        f"@@ -10,26 +10,26 @@\n{old_block}\n{new_block}\n"
-    )
-    risks, warns = ma._detect_diff_conflict_risks(bloat_diff)
-    assert any("large rewrite hunk" in r for r in risks)
-    assert any("in-place `use` rewrite" in w for w in warns)
-
-    # 4. Sibling-pattern detection finds untouched copy inside the same function
-    orig_rs = (
-        "fn export_type(kind: u8) {\n"
-        "    match kind {\n"
-        "        0 => {\n"
-        '            writeln!(sdl, "{{").ok();\n'
-        "        }\n"
-        "        1 => {\n"
-        '            writeln!(sdl, "{{").ok();\n'
-        "        }\n"
-        "        _ => {}\n"
-        "    }\n"
-        "}\n"
-    )
-    upd_rs = orig_rs.replace(
-        "        1 => {\n"
-        '            writeln!(sdl, "{{").ok();',
-        "        1 => {\n"
-        '            writeln!(sdl, " {{").ok();',
-    )
-    sibs = tools_mod.find_unmodified_sibling_patterns(orig_rs, upd_rs, "src/export.rs")
-    assert len(sibs) == 1 and sibs[0]["line"] == 4 and sibs[0]["same_enclosing_fn"] is True
-
-
-def test_plan_inline_test_rejection_companion_nudge_and_untouched_inline_smoke(tmp_path, monkeypatch):
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-
-    repo = _setup_fake_repo(tmp_path)
-    (repo / "src" / "round.rs").write_text("pub fn round_fn() {}\n", encoding="utf-8")
-    (repo / "templates").mkdir()
-    (repo / "templates" / "inst.sh.j2").write_text("echo hi\n", encoding="utf-8")
-    (repo / "templates" / "inst.ps1.j2").write_text("Write-Host hi\n", encoding="utf-8")
-
-    _, state = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
-    try:
-        bb = {
-            "issue_contract": {},
-            "localization": {
-                "candidate_chains": [{
-                    "chain_id": "C1",
-                    "nodes": [
-                        {"path": "src/round.rs", "role": "root_candidate"},
-                        {"path": "src/lib.rs", "role": "intermediate"},
-                    ],
-                }],
-            },
-        }
-        act = {}
-        sug_tools, holder = ma._make_handoff_tools("suggester", state, bb, act)
-        submit = {t.name: t for t in sug_tools}["submit_repair_plan"]
-
-        # 1. Rejects inline unit-test step inside production .rs file
-        inline_err = submit.invoke({
-            "selected_chain_id": "C1",
-            "arbitration_rationale": "add api and inline tests",
-            "ordered_edits": [
-                {"file": "src/round.rs", "symbol": "round_fn", "action": "modify", "description": "fix"},
-                {"file": "src/round.rs", "symbol": "duration rounding unit tests", "action": "add", "description": "add unit tests"},
-            ],
-        })
-        assert "must NOT schedule inline #[cfg(test)]/unit-test edits" in inline_err
-
-        # 2. Nudges once when Navigator's lib.rs companion or paired .ps1.j2 template is dropped
-        nudge = submit.invoke({
-            "selected_chain_id": "C1",
-            "arbitration_rationale": "edit round and sh template",
-            "ordered_edits": [
-                {"file": "src/round.rs", "symbol": "round_fn", "action": "modify", "description": "fix"},
-                {"file": "templates/inst.sh.j2", "symbol": "inst", "action": "modify", "description": "fix sh"},
-            ],
-        })
-        assert "Companion File Notice" in nudge
-        assert "src/lib.rs" in nudge and "templates/inst.ps1.j2" in nudge
-        assert not holder["done"]
-
-        # Explicit preserve clears the companion notice cleanly
-        ok = submit.invoke({
-            "selected_chain_id": "C1",
-            "arbitration_rationale": "edit round and preserve others",
-            "ordered_edits": [
-                {"file": "src/round.rs", "symbol": "round_fn", "action": "modify", "description": "fix"},
-                {"file": "templates/inst.sh.j2", "symbol": "inst", "action": "modify", "description": "fix sh"},
-                {"file": "src/lib.rs", "symbol": "reexport", "action": "preserve", "description": "already exported"},
-                {"file": "templates/inst.ps1.j2", "symbol": "inst", "action": "preserve", "description": "unrelated"},
-            ],
-        })
-        assert "RepairPlan recorded" in ok and holder["done"]
-        assert "dropped_nav_companions" not in bb
-
-        # 3. Untouched inline #[cfg(test)] E0063 in smoke does not block _smoke_gate_report
-        (state.root / "src" / "lib.rs").write_text(
-            "pub struct Sec { pub a: u8 }\n#[cfg(test)]\nmod tests {\n    fn mk() -> super::Sec { super::Sec { a: 1 } }\n}\n",
-            encoding="utf-8",
-        )
-        state.originals[Path("src/lib.rs")] = ((state.root / "src" / "lib.rs").read_bytes(), 0o644, 0)
-        (state.root / "src" / "lib.rs").write_text(
-            "pub struct Sec { pub a: u8, pub size: u64 }\n#[cfg(test)]\nmod tests {\n    fn mk() -> super::Sec { super::Sec { a: 1 } }\n}\n",
-            encoding="utf-8",
-        )
-        monkeypatch.setattr(tools_mod.shutil, "which", lambda _cmd: "cargo")
-        import subprocess
-        monkeypatch.setattr(
-            tools_mod.subprocess,
-            "run",
-            lambda *a, **k: subprocess.CompletedProcess(
-                a[0], 1, "",
-                "error[E0063]: missing field `size` in initializer of `Sec`\n --> src/lib.rs:4:29\n",
-            ),
-        )
-        smoke = state.run_existing_test_smoke([Path("src/lib.rs")])
-        assert smoke and smoke[0]["classification"] == "untouched_inline_test"
-        gate = ma._smoke_gate_report(state, smoke)
-        assert not gate["blocking"]
-        assert gate["warnings"]
-
-        # 4. Verifier REJECT cannot reject solely on untouched mod tests E0063
-        ver_tools, ver_holder = ma._make_handoff_tools(
-            "verifier", state,
-            {"_last_det_qa": {"existing_test_smoke": smoke, "post_strip_status": "passed"}},
-            {"probe_results": [{"status": "untouched_inline_test"}]},
-        )
-        submit_qa = {t.name: t for t in ver_tools}["submit_qa_decision"]
-        rej_inline = submit_qa.invoke({
-            "decision": "REJECT",
-            "summary": "Leaves #[cfg(test)] fixture uncompilable",
-            "missing_requirements": ["Add size to mk Sec initializer in src/lib.rs:4."],
-            "objections": ["In src/lib.rs:4 inside #[cfg(test)] mod tests, Sec initializer misses size."],
-        })
-        assert "do NOT reject solely for E0063/E0560" in rej_inline and not ver_holder["done"]
-    finally:
-        state.close()
-
-
 def test_snapshot_diff_smoke_is_warning_and_scope_gate_checks_all_flagged(tmp_path, monkeypatch):
     ma = _load("multi_agent")
     tools_mod = _load("tools")
@@ -1087,205 +714,6 @@ def test_smoke_baseline_restores_dirty_git_files_empty_unit_red_qa_and_suspect_r
         st_rp.close()
 
 
-def test_p0_nongit_schema_snapshot_restore(tmp_path, monkeypatch):
-    import subprocess
-    tools_mod = _load("tools")
-
-    # P0: Non-git container checkout (rm -rf .git) restores dirtied test/schema assets from self._repo
-    ng_repo = tmp_path / "nongit_schema"
-    (ng_repo / "src").mkdir(parents=True)
-    (ng_repo / "tests" / "schemas").mkdir(parents=True)
-    (ng_repo / "Cargo.toml").write_text('[package]\nname = "ng"\nversion = "0.1.0"\n', encoding="utf-8")
-    (ng_repo / "Cargo.lock").write_text("# orig lock\n", encoding="utf-8")
-    (ng_repo / "src" / "lib.rs").write_text("pub fn v() -> i32 { 1 }\n", encoding="utf-8")
-    (ng_repo / "tests" / "federation.rs").write_text("#[test] fn fed() {}\n", encoding="utf-8")
-    (ng_repo / "tests" / "schemas" / "fed.graphql").write_text("clean\n", encoding="utf-8")
-    _, ngs = tools_mod.make_tools(ng_repo, post_strip_check=False, require_reproduction=False)
-    try:
-        assert not ngs._is_git
-        ngs.originals[Path("src/lib.rs")] = ((ngs.root / "src" / "lib.rs").read_bytes(), 0o644, 0)
-        (ngs.root / "src" / "lib.rs").write_text("pub fn v() -> i32 { 2 }\n", encoding="utf-8")
-        ngs._overlaid_lockfiles.add("Cargo.lock")
-        (ngs.root / "Cargo.lock").write_text("# cached lock\n", encoding="utf-8")
-        real_run = subprocess.run
-
-        def fake_ng_test(cmd, cwd=None, **kwargs):
-            if not cmd or cmd[0] != "cargo":
-                return real_run(cmd, cwd=cwd, **kwargs)
-            root_d = Path(cwd)
-            schema = root_d / "tests" / "schemas" / "fed.graphql"
-            extra_snap = root_d / "tests" / "schemas" / "extra.snap.new"
-            if schema.read_text(encoding="utf-8") != "clean\n":
-                return subprocess.CompletedProcess(cmd, 101, stdout="test fed ... FAILED\ntest result: FAILED. 0 passed; 1 failed\n", stderr="")
-            is_patched = "{ 2 }" in (root_d / "src" / "lib.rs").read_text(encoding="utf-8")
-            schema.write_text("dirty\n", encoding="utf-8")
-            extra_snap.write_text("temp\n", encoding="utf-8")
-            if is_patched:
-                return subprocess.CompletedProcess(cmd, 101, stdout="test fed ... FAILED\ntest result: FAILED. 0 passed; 1 failed\n", stderr="")
-            return subprocess.CompletedProcess(cmd, 0, stdout="test fed ... ok\ntest result: ok. 1 passed; 0 failed\n", stderr="")
-
-        monkeypatch.setattr(tools_mod.shutil, "which", lambda c: c)
-        monkeypatch.setattr(tools_mod.subprocess, "run", fake_ng_test)
-        smoke = ngs.run_existing_test_smoke([Path("src/lib.rs")])
-        assert smoke and smoke[0]["status"] == "failed"
-        assert smoke[0]["baseline_status"] == "passed"
-        assert smoke[0]["classification"] == "code"
-        assert (ngs.root / "tests" / "schemas" / "fed.graphql").read_text(encoding="utf-8") == "clean\n"
-        assert not (ngs.root / "tests" / "schemas" / "extra.snap.new").exists()
-        assert (ngs.root / "Cargo.lock").read_text(encoding="utf-8") == "# cached lock\n"
-    finally:
-        ngs.close()
-
-
-def test_p1_rpitit_trait_unit_split_and_e0491_counterevidence(tmp_path):
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-    ckg_mod = _load("rust_ckg")
-
-    # P1: Multi-file incomplete lifetime patches remain blocked; multiple [suspect] traits must use separate units;
-    # E0491 compiler counterevidence exempts only the failing trait unit & allows dropping that trait.
-    lt_repo = tmp_path / "multi_rpitit"
-    (lt_repo / "src").mkdir(parents=True)
-    (lt_repo / "Cargo.toml").write_text('[package]\nname = "mr"\nversion = "0.1.0"\n', encoding="utf-8")
-    (lt_repo / "src" / "lib.rs").write_text("pub mod loader;\npub mod process;\npub mod server;\npub mod transformer;\n", encoding="utf-8")
-    (lt_repo / "src" / "loader.rs").write_text(
-        "pub trait AssetLoader { fn load<'a>(&'a self, ctx: &'a mut Ctx) -> impl Future<Output = ()>; }\n",
-        encoding="utf-8",
-    )
-    (lt_repo / "src" / "process.rs").write_text(
-        "pub trait Process { fn process<'a>(&'a self, ctx: &'a mut Ctx) -> impl Future<Output = ()>; }\n",
-        encoding="utf-8",
-    )
-    (lt_repo / "src" / "transformer.rs").write_text("pub trait Transformer { fn xform<'a>(&'a self); }\n", encoding="utf-8")
-    (lt_repo / "src" / "server.rs").write_text("pub struct S;\nimpl S { pub fn get<'a>(&'a self) {} }\n", encoding="utf-8")
-    inv_txt = ckg_mod.RustCodeGraph(lt_repo).summarize_horizontal_scope(["src/server.rs"], mode="lifetime", max_chars=2400)
-    t_mr, st_mr = tools_mod.make_tools(lt_repo, post_strip_check=False, require_reproduction=False)
-    try:
-        bb_mr = {"scope_audit_mode": "lifetime", "horizontal_scope_text": inv_txt, "issue_contract": {}}
-        act_mr = {"files_read": ["src/loader.rs", "src/process.rs", "src/transformer.rs", "src/server.rs"]}
-        sug_t, sug_h = ma._make_handoff_tools("suggester", st_mr, bb_mr, act_mr)
-        sub_p = {t.name: t for t in sug_t}["submit_repair_plan"]
-        bundled_plan = {
-            "selected_chain_id": "C1",
-            "arbitration_rationale": "Bundle both traits",
-            "ordered_edits": [
-                {"file": "src/loader.rs", "description": "elide loader"},
-                {"file": "src/process.rs", "description": "elide process"},
-            ],
-            "repair_units": [
-                {"unit_id": "u_all", "description": "both", "edit_indices": [0, 1], "depends_on": []},
-            ],
-        }
-        bundled_res = sub_p.invoke(bundled_plan)
-        assert "bundle multiple [suspect] RPITIT pub trait files" in bundled_res and not sug_h["done"]
-
-        st_mr.originals[Path("src/server.rs")] = ((st_mr.root / "src" / "server.rs").read_bytes(), 0o644, 0)
-        (st_mr.root / "src" / "server.rs").write_text("pub struct S;\nimpl S { pub fn get(&self) {} }\n", encoding="utf-8")
-        st_mr.originals[Path("src/transformer.rs")] = ((st_mr.root / "src" / "transformer.rs").read_bytes(), 0o644, 0)
-        (st_mr.root / "src" / "transformer.rs").write_text("pub trait Transformer { fn xform(&self); }\n", encoding="utf-8")
-
-        ver_t2, ver_h2 = ma._make_handoff_tools(
-            "verifier", st_mr, {**bb_mr, "_last_det_qa": {"reproduction": "unverified"}},
-            {"files_read": ["src/loader.rs", "src/process.rs"], "probe_results": []},
-        )
-        ver_multi_ok = {t.name: t for t in ver_t2}["submit_qa_decision"].invoke({"decision": "APPROVE", "summary": "2 files"})
-        assert "QA decision recorded: APPROVE" in ver_multi_ok and ver_h2["done"]
-
-        split_plan_after_e0491 = {
-            "selected_chain_id": "C1",
-            "arbitration_rationale": "Drop process.rs after E0491, keep loader.rs and transformer.rs",
-            "ordered_edits": [
-                {"file": "src/loader.rs", "description": "elide loader"},
-                {"file": "src/transformer.rs", "description": "elide transformer"},
-            ],
-            "repair_units": [
-                {"unit_id": "u_loader", "description": "loader", "edit_indices": [0], "depends_on": []},
-                {"unit_id": "u_xform", "description": "xform", "edit_indices": [1], "depends_on": []},
-            ],
-        }
-        assert "RepairPlan recorded" in sub_p.invoke(split_plan_after_e0491) and sug_h["done"]
-
-        st_mr.originals[Path("src/loader.rs")] = ((st_mr.root / "src" / "loader.rs").read_bytes(), 0o644, 0)
-        (st_mr.root / "src" / "loader.rs").write_text(
-            "pub trait AssetLoader { fn load(&self, ctx: &mut Ctx) -> impl Future<Output = ()>; }\n",
-            encoding="utf-8",
-        )
-        ver_ok = {t.name: t for t in ver_t2}["submit_qa_decision"].invoke({"decision": "APPROVE", "summary": "complete"})
-        assert "QA decision recorded: APPROVE" in ver_ok and ver_h2["done"]
-    finally:
-        st_mr.close()
-
-
-def test_p2_det_qa_decouples_compile_and_red_retries(tmp_path, monkeypatch):
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-
-    # P2: Post-strip compile failure does not consume runtime_red or max_qa_rounds retry budget
-    p2_dir = tmp_path / "p2"
-    p2_dir.mkdir()
-    repo2 = _setup_fake_repo(p2_dir)
-    tools2, state2 = tools_mod.make_tools(repo2, post_strip_check=False, require_reproduction=False)
-    try:
-        state2.originals[Path("src/lib.rs")] = ((state2.root / "src" / "lib.rs").read_bytes(), 0o644, 0)
-        (state2.root / "src" / "lib.rs").write_text("pub fn bug() -> i32 { 1 }\n", encoding="utf-8")
-        prompts_mod = SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver")
-        det_calls = 0
-
-        def fake_run_role2(role, *a, **kw):
-            if role == "navigator":
-                return {
-                    "summary": "bug in lib",
-                    "candidate_chains": [{"chain_id": "C1", "hypothesis": "h", "nodes": [{"path": "src/lib.rs", "symbol": "bug", "role": "root_candidate"}]}],
-                    "reproduction_status": "not_reproduced",
-                    "needs_architecture_planning": False,
-                }, "handoff"
-            if role == "fixer":
-                return {"action": "qa", "summary": "fixed"}, "handoff"
-            if role == "verifier":
-                return {"decision": "APPROVE", "summary": "ok"}, "handoff"
-            raise AssertionError(f"unexpected role {role}")
-
-        def fake_det_qa(st, contract, **kw):
-            nonlocal det_calls
-            det_calls += 1
-            if det_calls == 1:
-                return {"ok": False, "reason": "Post-strip check failed: E0308"}
-            if det_calls == 2:
-                return {
-                    "ok": False,
-                    "reason": "Compiled temporary regression test(s) still FAILING (Red): Cargo.toml::t",
-                    "runtime_red_targets": ["Cargo.toml::t"],
-                }
-            return {
-                "ok": True,
-                "reason": "",
-                "selected": [Path("src/lib.rs")],
-                "hygiene": {"patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n", "doctest_shifts": []},
-                "missing_contract_apis": [],
-                "existing_test_failures": [],
-                "added_inline_tests": [],
-                "modified_inline_tests": [],
-                "static_manifest_tests": [],
-                "existing_test_smoke": [{"target": "lib", "status": "passed"}],
-                "reproduction": "unverified",
-                "passed_on_original": False,
-            }
-
-        monkeypatch.setattr(ma, "_run_role_agent", fake_run_role2)
-        monkeypatch.setattr(ma, "_extract_selected_source_paths", lambda st: [Path("src/lib.rs")])
-        monkeypatch.setattr(state2, "verified", lambda: det_calls >= 3)
-        monkeypatch.setattr(ma, "run_deterministic_qa_checks", fake_det_qa)
-        patch2 = ma.run_graph_agent(
-            repo2, "Fix `bug`", "m", "k",
-            tools=tools2, state=state2, client=SimpleNamespace(_calls_made=0, _max_calls=120),
-            trace=None, max_api_calls=120, compress_fn=lambda m: m,
-            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None, prompts_mod=prompts_mod,
-        )
-        assert "+++ b/src/lib.rs" in patch2 and det_calls == 3
-    finally:
-        state2.close()
-
-
 def test_untouched_cfg_test_e0195_prod_ok_unit_orphan_and_verifier_wrapup(tmp_path, monkeypatch):
     import subprocess
     ma = _load("multi_agent")
@@ -1622,59 +1050,6 @@ def test_in_module_regression_does_not_mask_untouched_inline_test_exemptions(tmp
         st.close()
 
 
-def test_post_strip_inline_brace_in_string_and_json_diagnostics(tmp_path, monkeypatch):
-    import json
-    import subprocess
-
-    tools_mod = _load("tools")
-    src = (
-        "pub struct S { pub a: u8 }\n"
-        "#[cfg(test)]\n"
-        "mod tests {\n"
-        "    fn mk() {\n"
-        '        let _ = "}{";\n'
-        "        let _ = super::S { a: 1 };\n"
-        "    }\n"
-        "}\n"
-    )
-    assert tools_mod.inline_test_line_ranges(src) == [(2, 8)]
-
-    repo = tmp_path / "json_post_strip"
-    (repo / "src").mkdir(parents=True)
-    (repo / "Cargo.toml").write_text('[package]\nname = "json_post_strip"\nversion = "0.1.0"\n', encoding="utf-8")
-    lib_rel = Path("src/lib.rs")
-    (repo / lib_rel).write_text(src, encoding="utf-8")
-    _, st = tools_mod.make_tools(repo, post_strip_check=True, require_reproduction=False)
-    try:
-        st.originals[lib_rel] = (src.encode("utf-8"), 0o644, 0)
-        (st.root / lib_rel).write_text(src.replace("pub a: u8", "pub a: u8, pub b: u8", 1), encoding="utf-8")
-        diag_json = json.dumps({
-            "reason": "compiler-message",
-            "message": {
-                "level": "error",
-                "code": {"code": "E0063"},
-                "message": "missing field `b` in initializer of `S`",
-                "spans": [{"file_name": "src/lib.rs", "line_start": 6, "is_primary": True}],
-            },
-        })
-        trailing_warnings = ("warning: unused item in crate\n" * 250) + "error: could not compile `json_post_strip` (lib test)\n"
-        monkeypatch.setattr(tools_mod.shutil, "which", lambda name: "/usr/bin/cargo" if name == "cargo" else None)
-        monkeypatch.setattr(
-            tools_mod.subprocess,
-            "run",
-            lambda cmd, **kw: (
-                subprocess.CompletedProcess(cmd, 101, stdout=diag_json + "\n", stderr=trailing_warnings)
-                if "--tests" in cmd and "pub b: u8" in (Path(kw["cwd"]) / lib_rel).read_text(encoding="utf-8")
-                else subprocess.CompletedProcess(cmd, 0, stdout="", stderr="Finished `dev` target\n")
-            ),
-        )
-        res = st.run_post_strip_check([lib_rel])
-        assert res["status"] == "passed"
-        assert any("Production targets passed under post-strip check" in w for w in res["warnings"])
-    finally:
-        st.close()
-
-
 def test_p2_rpitit_saved_asset_impl_mismatch_and_scope_gap_qa_routing(tmp_path, monkeypatch):
     ma = _load("multi_agent")
     tools_mod = _load("tools")
@@ -1869,207 +1244,6 @@ def test_p2_rpitit_saved_asset_impl_mismatch_and_scope_gap_qa_routing(tmp_path, 
         st3.close()
 
 
-def test_codeless_impl_mismatch_cargo_test_guidance_and_cargo_toml_scope_gap(tmp_path, monkeypatch):
-    import subprocess as sp_mod
-
-    orig_sp_run = sp_mod.run
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-
-    # 1. Codeless "`impl` item signature doesn't match `trait` item signature" in untouched #[cfg(test)]
-    t1_dir = tmp_path / "t1"
-    t1_dir.mkdir()
-    repo = _setup_fake_repo(t1_dir)
-    (repo / "src" / "lib.rs").write_text(
-        "pub struct Sec { pub a: u8 }\n"
-        "pub trait Loader { fn load(&self); }\n"
-        "#[cfg(test)]\n"
-        "mod tests {\n"
-        "    struct L;\n"
-        "    impl super::Loader for L {\n"
-        "        fn load(&self) {}\n"
-        "    }\n"
-        "    fn mk() -> super::Sec { super::Sec { a: 1 } }\n"
-        "}\n",
-        encoding="utf-8",
-    )
-    t_list, state = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
-    try:
-        state.originals[Path("src/lib.rs")] = ((state.root / "src" / "lib.rs").read_bytes(), 0o644, 0)
-        (state.root / "src" / "lib.rs").write_text(
-            "pub struct Sec { pub a: u8, pub size: u64 }\n"
-            "pub trait Loader { fn load(&self, n: usize); }\n"
-            "#[cfg(test)]\n"
-            "mod tests {\n"
-            "    struct L;\n"
-            "    impl super::Loader for L {\n"
-            "        fn load(&self) {}\n"
-            "    }\n"
-            "    fn mk() -> super::Sec { super::Sec { a: 1 } }\n"
-            "}\n",
-            encoding="utf-8",
-        )
-        impl_sig_msg = "`impl` item signature doesn't match `trait` item signature"
-        diag_untouched = {
-            "level": "error",
-            "code": "",
-            "message": impl_sig_msg,
-            "spans": [{"file_name": "src/lib.rs", "line_start": 7, "is_primary": True}],
-        }
-        diag_summary = {"level": "error", "code": "", "message": "aborting due to 1 previous error", "spans": []}
-        assert state.is_untouched_test_only_diagnostics([diag_untouched, diag_summary])
-        # Negative controls: summary-only, codeless lifetime error, or production-line trait-impl mismatch must fail
-        assert not state.is_untouched_test_only_diagnostics([diag_summary])
-        assert not state.is_untouched_test_only_diagnostics([{
-            "level": "error", "code": "", "message": "lifetime may not live long enough",
-            "spans": [{"file_name": "src/lib.rs", "line_start": 7, "is_primary": True}],
-        }])
-        assert not state.is_untouched_test_only_diagnostics([{
-            "level": "error", "code": "", "message": impl_sig_msg,
-            "spans": [{"file_name": "src/lib.rs", "line_start": 2, "is_primary": True}],
-        }])
-
-        raw_rustc_ok = (
-            f"error: {impl_sig_msg}\n"
-            "   --> src/lib.rs:7:9\n"
-            "\nerror: could not compile `demo` (lib test) due to 1 previous error\n"
-        )
-        assert tools_mod._compile_errors_only_in_untouched_inline_tests(state.root, raw_rustc_ok, state.originals)
-        assert not tools_mod._compile_errors_only_in_untouched_inline_tests(
-            state.root, "error: lifetime may not live long enough\n   --> src/lib.rs:7:9\n", state.originals
-        )
-        assert not tools_mod._compile_errors_only_in_untouched_inline_tests(
-            state.root, f"error: {impl_sig_msg}\n   --> src/lib.rs:2:9\n", state.originals
-        )
-
-        monkeypatch.setattr(tools_mod.shutil, "which", lambda _cmd: "cargo")
-        monkeypatch.setattr(
-            tools_mod.subprocess,
-            "run",
-            lambda *a, **k: sp_mod.CompletedProcess(a[0], 101, "", raw_rustc_ok),
-        )
-        smoke = state.run_existing_test_smoke([Path("src/lib.rs")])
-        assert smoke and smoke[0]["classification"] == "untouched_inline_test"
-        assert not ma._smoke_gate_report(state, smoke)["blocking"]
-
-        # 2. cargo_test checks production targets when compile fails only in untouched #[cfg(test)]
-        cargo_test_tool = next(t for t in t_list if t.name == "cargo_test")
-        e0063_msg = json.dumps({
-            "reason": "compiler-message",
-            "message": {
-                "level": "error",
-                "code": {"code": "E0063"},
-                "message": "missing field `size` in initializer of `Sec`",
-                "spans": [{"file_name": "src/lib.rs", "line_start": 9, "is_primary": True}],
-                "children": [],
-            },
-        })
-        summary_msg = json.dumps({
-            "reason": "compiler-message",
-            "message": {"level": "error", "code": None, "message": "aborting due to 1 previous error", "spans": [], "children": []},
-        })
-        prod_cmds = []
-        prod_rc = {"val": 0}
-
-        def fake_sp_run(cmd, *a, **k):
-            if len(cmd) >= 2 and cmd[0] == "cargo" and cmd[1] == "test":
-                return sp_mod.CompletedProcess(cmd, 101, e0063_msg + "\n" + summary_msg + "\n", "could not compile `demo`")
-            if len(cmd) >= 2 and cmd[0] == "cargo" and cmd[1] == "check":
-                prod_cmds.append(list(cmd))
-                return sp_mod.CompletedProcess(cmd, prod_rc["val"], "", "")
-            return orig_sp_run(cmd, *a, **k)
-
-        monkeypatch.setattr(sp_mod, "run", fake_sp_run)
-        out_ok = json.loads(cargo_test_tool.invoke({"package": "demo", "tests": True, "test_filter": "mk_test"}))
-        assert len(prod_cmds) == 1
-        assert "--tests" not in prod_cmds[0] and "--no-fail-fast" not in prod_cmds[0] and "mk_test" not in prod_cmds[0]
-        assert "--package=demo" in prod_cmds[0]
-        assert out_ok["status"] == "failed"
-        assert out_ok.get("production_compile_ok") is True
-        assert out_ok.get("untouched_test_only_errors") is True
-        assert "Do NOT roll back valid production" in out_ok.get("untouched_test_guidance", "")
-
-        prod_rc["val"] = 1
-        out_fail = json.loads(cargo_test_tool.invoke({"tests": True}))
-        assert "production_compile_ok" not in out_fail
-    finally:
-        monkeypatch.setattr(sp_mod, "run", orig_sp_run)
-        state.close()
-
-    # 3. Verifier REJECT naming Cargo.toml::__test_regression_git does not escalate Cargo.toml as out-of-plan
-    t2_dir = tmp_path / "t2"
-    t2_dir.mkdir()
-    repo2 = _setup_fake_repo(t2_dir)
-    t_list2, st2 = tools_mod.make_tools(repo2, post_strip_check=False, require_reproduction=False)
-    try:
-        prompts_mod = SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver")
-        role_calls = []
-        fix_phase = 0
-        ver_phase = 0
-
-        def fake_run_role(role, *a, **kw):
-            nonlocal fix_phase, ver_phase
-            role_calls.append(role)
-            if role == "navigator":
-                return {
-                    "summary": "bug in lib",
-                    "candidate_chains": [{"chain_id": "C1", "hypothesis": "h", "nodes": [{"path": "src/lib.rs", "symbol": "bug", "role": "root_candidate"}]}],
-                    "reproduction_status": "not_reproduced",
-                    "needs_architecture_planning": True,
-                }, "handoff"
-            if role == "suggester":
-                return {
-                    "action": "plan",
-                    "selected_chain_id": "C1",
-                    "arbitration_rationale": "edit lib",
-                    "ordered_edits": [{"file": "src/lib.rs", "symbol": "bug", "action": "modify", "description": "edit lib"}],
-                    "repair_units": [{"unit_id": "u_lib", "description": "lib", "edit_indices": [0], "depends_on": []}],
-                }, "handoff"
-            if role == "fixer":
-                fix_phase += 1
-                if fix_phase == 1:
-                    st2.originals[Path("src/lib.rs")] = ((st2.root / "src" / "lib.rs").read_bytes(), 0o644, 0)
-                    (st2.root / "src" / "lib.rs").write_text("pub fn bug() -> i32 { 1 }\n", encoding="utf-8")
-                    return {"action": "qa", "summary": "first try"}, "handoff"
-                (st2.root / "src" / "lib.rs").write_text("pub fn bug() -> i32 { 2 }\n", encoding="utf-8")
-                return {"action": "qa", "summary": "addressed verifier"}, "handoff"
-            if role == "verifier":
-                ver_phase += 1
-                if ver_phase == 1:
-                    return {
-                        "decision": "REJECT",
-                        "summary": "Check Cargo.toml::__test_regression_git coverage",
-                        "missing_requirements": ["Run Cargo.toml::__test_regression_git regression"],
-                    }, "handoff"
-                return {"decision": "APPROVE", "summary": "verified"}, "handoff"
-            raise AssertionError(f"unexpected role {role}")
-
-        monkeypatch.setattr(ma, "_run_role_agent", fake_run_role)
-        monkeypatch.setattr(st2, "verified", lambda: True)
-        monkeypatch.setattr(
-            ma,
-            "run_deterministic_qa_checks",
-            lambda st_arg, contract, **kw: {
-                "ok": True, "reason": "", "selected": list(st_arg.changed_paths()),
-                "hygiene": {"patch": st_arg.build_patch(list(st_arg.changed_paths())), "doctest_shifts": []},
-                "missing_contract_apis": [], "existing_test_failures": [],
-                "added_inline_tests": [], "modified_inline_tests": [],
-                "static_manifest_tests": [], "existing_test_smoke": [],
-                "reproduction": "unverified", "passed_on_original": False,
-            },
-        )
-        patch2 = ma.run_graph_agent(
-            repo2, "Fix `bug`", "m", "k",
-            tools=t_list2, state=st2, client=SimpleNamespace(_calls_made=0, _max_calls=40),
-            trace=None, max_api_calls=40, compress_fn=lambda m: m,
-            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None, prompts_mod=prompts_mod,
-        )
-        assert "pub fn bug() -> i32 { 2 }" in patch2
-        assert role_calls == ["navigator", "fixer", "verifier", "fixer", "verifier"]
-    finally:
-        st2.close()
-
-
 def test_slim_contract_task_kind_skip_redundant_align_and_aggregated_plan_gate(tmp_path, monkeypatch):
     ma = _load("multi_agent")
     tools_mod = _load("tools")
@@ -2186,176 +1360,6 @@ def test_slim_contract_task_kind_skip_redundant_align_and_aggregated_plan_gate(t
         state.close()
 
 
-def test_len_without_is_empty_and_qa_repair_unit_missing_file(tmp_path):
-    """Verify pub fn len without companion is_empty is flagged and QA-missing unit files block unit_complete."""
-    ma = _load("multi_agent")
-    (tmp_path / "src").mkdir(parents=True)
-    (tmp_path / "src" / "broadcast.rs").write_text(
-        "impl<T> Sender<T> {\n    pub fn len(&self) -> usize { 0 }\n}\n"
-        "impl<T> Receiver<T> {\n    pub fn is_empty(&self) -> bool { true }\n}\n",
-        encoding="utf-8",
-    )
-    patch_missing = (
-        "diff --git a/src/broadcast.rs b/src/broadcast.rs\n"
-        "--- a/src/broadcast.rs\n+++ b/src/broadcast.rs\n@@ -1,2 +1,3 @@\n"
-        "+    pub fn len(&self) -> usize { 0 }\n"
-    )
-    state = SimpleNamespace(root=tmp_path, ckg=None)
-    missing = ma._check_missing_contract_apis({"new_api_candidates": ["len"]}, patch_missing, state)
-    assert any("Sender::is_empty" in m for m in missing)
-
-    patch_with_empty = patch_missing + "+    pub fn is_empty(&self) -> bool { true }\n"
-    assert ma._check_missing_contract_apis({"new_api_candidates": ["len"]}, patch_with_empty, state) == []
-
-    # QA-rejected missing file in the active unit must not be satisfied by an already-edited sibling file
-    coord = SimpleNamespace(
-        active="u1",
-        units=[{"unit_id": "u1"}, {"unit_id": "u2"}],
-        _unit=lambda uid: {"paths": ["src/server.rs", "src/loader.rs"], "touched": set()},
-    )
-    fix_state = SimpleNamespace(
-        changed_paths=lambda: [Path("src/server.rs")],
-        _substantive_changed_paths=lambda: [Path("src/server.rs")],
-        regression_tests=set(),
-        in_module_regressions=set(),
-        build_patch=lambda paths=None: "",
-    )
-    bb = {
-        "issue_contract": {},
-        "_qa_repair_pending": True,
-        "_last_qa_payload": {"missing_requirements": ["Update src/loader.rs lifetime"]},
-    }
-    fix_tools, fix_holder = ma._make_handoff_tools(
-        "fixer", fix_state, bb, {"unit_coordinator": coord}, allow_escalate=False,
-    )
-    comp = next(t for t in fix_tools if t.name == "complete_repair_unit")
-    msg = comp.invoke({"summary": "done"})
-    assert "no substantive production source edits" in msg and not fix_holder["done"]
-
-
-def test_in_stage_tool_truncation_and_paired_methods(tmp_path):
-    """Verify old ToolMessages are truncated in-stage and paired _le/_be methods are flagged."""
-    ma = _load("multi_agent")
-    (tmp_path / "src").mkdir(parents=True)
-    (tmp_path / "src" / "buf.rs").write_text(
-        "pub trait Buf {\n    fn get_int(&mut self, n: usize) -> i64 {\n        0\n    }\n    fn get_int_le(&mut self, n: usize) -> i64 {\n        0\n    }\n}\n",
-        encoding="utf-8",
-    )
-    patch_one = (
-        "diff --git a/src/buf.rs b/src/buf.rs\n--- a/src/buf.rs\n+++ b/src/buf.rs\n"
-        "@@ -2,3 +2,3 @@ pub trait Buf {\n     fn get_int(&mut self, n: usize) -> i64 {\n-        0\n+        1\n     }\n"
-    )
-    st = SimpleNamespace(root=tmp_path)
-    hits = ma._detect_untouched_paired_methods(patch_one, st)
-    assert len(hits) == 1 and "get_int_le" in hits[0]
-    patch_both = patch_one + "@@ -5,3 +5,3 @@ pub trait Buf {\n-        0\n+        2\n"
-    assert ma._detect_untouched_paired_methods(patch_both, st) == []
-
-    # Guarded LLM compresses old ToolMessage > 900 chars while keeping recent 6 intact
-    captured = {}
-
-    class _Bound:
-        def __call__(self, msgs, **kw):
-            captured["msgs"] = msgs
-            return "ok"
-
-    class _FakeLLM:
-        def bind_tools(self, *a, **kw):
-            return _Bound()
-
-    guarded = ma._make_guarded_llm(
-        lambda **kw: _FakeLLM(), "m", "k", None,
-        SimpleNamespace(_calls_made=0, _max_calls=50),
-        lambda m: m, "fixer", 0, 20, 2,
-    )
-    msgs = [{"role": "user", "content": "hi"}] + [
-        {"role": "tool", "content": ("x" * 1200) if i == 0 else f"msg{i}"}
-        for i in range(9)
-    ]
-    guarded.bind_tools([]).invoke(msgs)
-    assert "[truncated " in captured["msgs"][1]["content"] and len(captured["msgs"][1]["content"]) < 800
-    assert captured["msgs"][-1]["content"] == "msg8"
-
-
-def test_horizontal_trait_scope_injection_and_bundle_nudge(tmp_path, monkeypatch):
-    """Verify horizontal pub-trait/impl scope surfaces in Navigator, bundle gate, and Fixer."""
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-    ckg_mod = _load("rust_ckg")
-
-    repo = tmp_path / "trait_repo"
-    (repo / "src").mkdir(parents=True)
-    (repo / "Cargo.toml").write_text('[package]\nname = "asset_demo"\nversion = "0.1.0"\n', encoding="utf-8")
-    (repo / "src" / "lib.rs").write_text(
-        "pub mod server;\npub mod loader;\npub mod consumer;\n", encoding="utf-8",
-    )
-    (repo / "src" / "server.rs").write_text(
-        "pub struct AssetServer;\nimpl AssetServer {\n    pub fn get_source<'a>(&'a self) -> &'a str { \"\" }\n}\n",
-        encoding="utf-8",
-    )
-    (repo / "src" / "loader.rs").write_text(
-        "pub trait AssetLoader: Send + Sync + 'static {\n    fn load<'a, 'b>(&'a self, path: &'b str) -> &'a str;\n}\n",
-        encoding="utf-8",
-    )
-    (repo / "src" / "consumer.rs").write_text(
-        "use crate::loader::AssetLoader;\npub struct ImgLoader;\n"
-        "impl AssetLoader for ImgLoader {\n    fn load<'a, 'b>(&'a self, path: &'b str) -> &'a str { path }\n}\n",
-        encoding="utf-8",
-    )
-
-    t_list, state = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
-    try:
-        state.ckg = ckg_mod.RustCodeGraph(repo)
-        issue = "AssetServer lifetimes can probably be simplified; there are other functions with unused 'a lifetimes"
-        h_scope = ma._collect_horizontal_trait_scope(state.ckg, ["src/server.rs"], issue, max_chars=1200)
-        assert h_scope["active"] is True
-        assert "AssetLoader" in h_scope["trait_names"]
-        assert "src/loader.rs" in h_scope["trait_files"]
-        assert "src/consumer.rs" in h_scope["impl_files"]
-        assert "impl AssetLoader for ImgLoader" in h_scope["impl_summary"]
-
-        bb = {"issue_text": issue, "issue_contract": ma.extract_issue_contract(issue)}
-        act = {"calls_remaining_in_stage": 5, "files_read": ["src/server.rs"]}
-        nav_tools, nav_holder = ma._make_handoff_tools("navigator", state, bb, act)
-        sub_nav = next(t for t in nav_tools if t.name == "submit_localization_bundle")
-        narrow_bundle = {
-            "summary": "AssetServer lifetimes",
-            "candidate_chains": [{"chain_id": "C1", "hypothesis": "h", "nodes": [{"path": "src/server.rs", "symbol": "get_source", "role": "root_candidate"}]}],
-        }
-        nudge = sub_nav.invoke(narrow_bundle)
-        assert "Horizontal Scope Notice" in nudge
-        assert "src/loader.rs" in nudge and "src/consumer.rs" in nudge and not nav_holder["done"]
-        ok_msg = sub_nav.invoke(narrow_bundle)
-        assert "LocalizationBundle recorded" in ok_msg and nav_holder["done"]
-
-        bb["localization"] = nav_holder["payload"]
-        _route, reasons = ma.route_after_navigation(bb, state)
-        assert bb.get("scope_audit_mode") == "lifetime"
-        assert "src/loader.rs" in bb.get("horizontal_scope_text", "")
-        assert "src/consumer.rs" in bb.get("horizontal_scope_text", "")
-        assert any("lifetime/trait" in r for r in reasons)
-
-        # _exec_fixer_step forwards Horizontal Scope Inventory even without Suggester
-        ctx = ma._init_orchestration_ctx(
-            repo, issue, "m", "k", None,
-            tools=t_list, state=state, client=SimpleNamespace(_calls_made=0, _max_calls=80),
-            trace=None, max_api_calls=80, compress_fn=lambda m: m,
-            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
-            prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver"),
-            role_callback_cls=None,
-        )
-        ctx.blackboard.update(bb)
-        ctx.candidate_policy = ma._repair_candidates.CandidatePolicy(ctx.blackboard, state, None)
-        ctx.unit_coordinator = ma._repair_units.RepairUnitCoordinator(state, ctx.tools_by_name, ctx.blackboard)
-        seen_fix_prompts = []
-        monkeypatch.setattr(ma, "_run_scheduled_fixer", lambda sp, up, *a, **kw: (seen_fix_prompts.append(up) or {"action": "qa", "summary": "ok"}, "handoff"))
-        ma._exec_fixer_step(ctx, attempt=1)
-        assert "Horizontal Scope Inventory (trait + workspace impls):" in seen_fix_prompts[0]
-        assert "src/loader.rs" in seen_fix_prompts[0]
-    finally:
-        state.close()
-
-
 def test_verbatim_root_fn_slicing_dedup_and_fixer_range_preseed(tmp_path, monkeypatch):
     """Verify root leaf fn <=120 lines is verbatim, budget-safe, deduped in shared ctx, and pre-seeded in Fixer."""
     slicer = _load("rust_slicer")
@@ -2390,19 +1394,19 @@ def test_verbatim_root_fn_slicing_dedup_and_fixer_range_preseed(tmp_path, monkey
     }]
     txt, stats = slicer.build_sliced_snippet_context(repo, chains, ckg=ckg, max_chars=12000)
     assert "(target_fn) [VERBATIM]" in txt
-    assert "(huge_fn) [SLICED]" in txt
-    assert "(impl Big) [SLICED]" in txt
-    assert "(helper_fn) [SLICED]" in txt
+    assert "(huge_fn) [WINDOW]" in txt
+    assert "(impl Big) [WINDOW]" in txt
+    assert "(helper_fn) [WINDOW]" in txt
     assert stats["verbatim_roots"] == 1
     assert ("src/lib.rs", 2, 82) in stats["verbatim_ranges"]
     assert all(r[1] == 2 for r in stats["verbatim_ranges"])
 
-    # Tight max_chars gracefully degrades verbatim root fn to skeleton slice without char truncation
+    # Tight max_chars gracefully degrades verbatim root fn to contiguous window without char truncation
     txt_tight, stats_tight = slicer.build_sliced_snippet_context(
         repo, [{"chain_id": "C1", "nodes": [{"path": "src/lib.rs", "symbol": "target_fn", "line_start": 2, "role": "root_candidate"}]}],
         ckg=ckg, max_chars=1400,
     )
-    assert "(target_fn) [SLICED]" in txt_tight and "... [truncated]" not in txt_tight
+    assert "(target_fn) [WINDOW]" in txt_tight and "... [truncated]" not in txt_tight
     assert stats_tight["verbatim_ranges"] == []
 
     # _build_shared_context stays <= max_chars and skips shared_read_excerpts covered by verbatim_ranges
@@ -2472,92 +1476,6 @@ def test_verbatim_root_fn_slicing_dedup_and_fixer_range_preseed(tmp_path, monkey
             create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None, role_callback_cls=None,
         )
         assert seen_ranges_slice2 == [("src/lib.rs", 90, 120, state._revision, 3)]
-    finally:
-        state.close()
-
-
-def test_tightened_qa_bypass_verifier_probe_gate_and_rewrite_nudge(tmp_path, monkeypatch):
-    """Verify clean_det_qa_bypass gating, probe requirement for Verifier REJECT, and 20-line rewrite nudge."""
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-
-    repo = _setup_fake_repo(tmp_path)
-    t_list, state = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
-    try:
-        # 1. submit_qa_decision blocks REJECT without failed probe even when smoke_passed == 0 and reproduction == unverified
-        ver_tools, _ = ma._make_handoff_tools("verifier", state, {
-            "_last_det_qa": {
-                "ok": True,
-                "reproduction": "unverified",
-                "existing_test_smoke": [],
-                "missing_contract_apis": [],
-                "existing_test_failures": [],
-            },
-        }, {"probe_results": []})
-        sub_ver = {t.name: t for t in ver_tools}["submit_qa_decision"]
-        rej_no_probe = sub_ver.invoke({"decision": "REJECT", "summary": "guess", "objections": ["might fail concurrency"]})
-        assert "Run verifier_probe" in rej_no_probe
-
-        # Allows REJECT when a failed probe exists
-        ver_tools_p, ver_h_p = ma._make_handoff_tools("verifier", state, {
-            "_last_det_qa": {"ok": True, "reproduction": "unverified", "existing_test_smoke": [], "missing_contract_apis": [], "existing_test_failures": []},
-        }, {"probe_results": [{"status": "failed", "tests_failed": 1}]})
-        rej_with_probe = {t.name: t for t in ver_tools_p}["submit_qa_decision"].invoke({
-            "decision": "REJECT", "summary": "failed", "objections": ["probe failed"],
-        })
-        assert "QA decision recorded: REJECT" in rej_with_probe and ver_h_p["done"]
-
-        # Allows REJECT without probe when scope_audit_mode cites an untouched .rs file
-        ver_tools_s, ver_h_s = ma._make_handoff_tools("verifier", state, {
-            "scope_audit_mode": "lifetime",
-            "_last_det_qa": {"ok": True, "reproduction": "unverified", "existing_test_smoke": [], "missing_contract_apis": [], "existing_test_failures": []},
-        }, {"probe_results": []})
-        rej_scope = {t.name: t for t in ver_tools_s}["submit_qa_decision"].invoke({
-            "decision": "REJECT", "summary": "missing trait", "missing_requirements": ["Update src/loader.rs trait signature"],
-        })
-        assert "QA decision recorded: REJECT" in rej_scope and ver_h_s["done"]
-
-        # 2. _detect_diff_conflict_risks triggers at 20 lines bilateral rewrite
-        old_20 = "\n".join(f"-old_{i}();" for i in range(20))
-        new_20 = "\n".join(f"+new_{i}();" for i in range(20))
-        diff_20 = f"diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,20 +1,20 @@\n{old_20}\n{new_20}\n"
-        risks_20, _ = ma._detect_diff_conflict_risks(diff_20)
-        assert any("large rewrite hunk (-20/+20" in r for r in risks_20)
-
-        # 3. unverified + smoke_passed > 0 does NOT bypass Verifier
-        prompts_mod = SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver")
-        roles_seen = []
-
-        def fake_role(role, *a, **kw):
-            roles_seen.append(role)
-            if role == "navigator":
-                return {"summary": "s", "candidate_chains": [{"chain_id": "C1", "nodes": [{"path": "src/lib.rs", "role": "root_candidate"}]}]}, "handoff"
-            if role == "fixer":
-                return {"action": "qa", "summary": "done"}, "handoff"
-            if role == "verifier":
-                return {"decision": "APPROVE", "summary": "verified"}, "handoff"
-            raise AssertionError(role)
-
-        monkeypatch.setattr(ma, "_run_role_agent", fake_role)
-        monkeypatch.setattr(ma, "_extract_selected_source_paths", lambda st: [Path("src/lib.rs")])
-        monkeypatch.setattr(
-            ma, "run_deterministic_qa_checks",
-            lambda st, contract, **kw: {
-                "ok": True, "reason": "", "selected": [Path("src/lib.rs")],
-                "hygiene": {"patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-a\n+b\n", "doctest_shifts": []},
-                "missing_contract_apis": [], "existing_test_failures": [],
-                "added_inline_tests": [], "modified_inline_tests": [],
-                "static_manifest_tests": [], "existing_test_smoke": [{"target": "lib", "status": "passed"}],
-                "reproduction": "unverified", "passed_on_original": False,
-            },
-        )
-        ma.run_graph_agent(
-            repo, "Fix `bug`", "m", "k",
-            tools=t_list, state=state, client=SimpleNamespace(_calls_made=0, _max_calls=80),
-            trace=None, max_api_calls=80, compress_fn=lambda m: m,
-            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None, prompts_mod=prompts_mod,
-        )
-        assert roles_seen == ["navigator", "fixer", "verifier"]
     finally:
         state.close()
 
@@ -2848,109 +1766,6 @@ def test_objective_four_rule_routing_exemptions_and_navigator_dispatch(tmp_path,
     assert dispatched_roles[:2] == ["fixer", "verifier"], dispatched_roles
 
 
-def test_p0_api_sig_norm_p1_rpitit_verifier_gate_and_p2_scattered_fn_risk(tmp_path):
-    """Verify P0 API normalization & Rule 2.3 exemption, P1 RPITIT signature/Verifier gate, and P2 scattered fn risk."""
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-    ckg_mod = _load("rust_ckg")
-
-    # 1. P0: _normalize_api_symbol + _check_missing_contract_apis + Rule 2.3 exemption on Sender::len()
-    assert ma._normalize_api_symbol("tokio::sync::broadcast::Sender::len() -> usize") == "tokio::sync::broadcast::Sender::len"
-    assert ma._normalize_api_symbol("pub fn DateTime::round(&self)") == "DateTime::round"
-    assert ma._normalize_api_symbol("No public signature changes") == ""
-
-    repo = tmp_path / "p0_tokio"
-    (repo / "src").mkdir(parents=True)
-    (repo / "Cargo.toml").write_text('[package]\nname = "p0_demo"\nversion = "0.1.0"\n', encoding="utf-8")
-    (repo / "src" / "broadcast.rs").write_text(
-        "pub struct Sender { pub count: usize }\n"
-        "impl Sender {\n"
-        "    pub fn len(&self) -> usize { self.count }\n"
-        "    pub fn is_empty(&self) -> bool { self.count == 0 }\n"
-        "}\n",
-        encoding="utf-8",
-    )
-    (repo / "src" / "consumer.rs").write_text(
-        "use crate::broadcast::Sender;\n"
-        "pub fn mk() -> Sender {\n    Sender {\n        count: 0,\n    }\n}\n",
-        encoding="utf-8",
-    )
-    _, st_p0 = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
-    try:
-        patch_p0 = (
-            "diff --git a/src/broadcast.rs b/src/broadcast.rs\n"
-            "--- a/src/broadcast.rs\n+++ b/src/broadcast.rs\n@@ -2,3 +2,5 @@ impl Sender {\n"
-            "+    pub fn len(&self) -> usize { self.count }\n"
-            "+    pub fn is_empty(&self) -> bool { self.count == 0 }\n"
-        )
-        assert ma._check_missing_contract_apis(
-            {"new_api_candidates": ["Sender::len() -> usize"]}, patch_p0, st_p0,
-        ) == []
-
-        st_p0.ckg = ckg_mod.RustCodeGraph(repo)
-        r_p0, rs_p0 = ma.route_after_navigation({
-            "issue_text": "Add `Sender::len` method",
-            "issue_contract": ma.extract_issue_contract("Add `Sender::len` method"),
-            "localization": {
-                "candidate_chains": [{"chain_id": "C1", "nodes": [
-                    {"path": "src/broadcast.rs", "symbol": "Sender", "line_start": 1, "line_end": 5, "role": "root_candidate"},
-                ]}],
-                "new_public_apis": ["Sender::len() -> usize"],
-            },
-        }, st_p0)
-        assert r_p0 == "fast", rs_p0
-    finally:
-        st_p0.close()
-
-    # 2. P1: long multi-line RPITIT signature (>240 chars) + post_strip_check=True Verifier gate blocks APPROVE
-    lt_repo = tmp_path / "p1_rpitit"
-    (lt_repo / "src").mkdir(parents=True)
-    (lt_repo / "Cargo.toml").write_text('[package]\nname = "p1_demo"\nversion = "0.1.0"\n', encoding="utf-8")
-    (lt_repo / "src" / "lib.rs").write_text("pub mod loader;\npub mod server;\n", encoding="utf-8")
-    (lt_repo / "src" / "loader.rs").write_text(
-        "pub trait LongAssetLoader: Send + Sync + 'static {\n"
-        "    fn load<'a>(\n"
-        "        &'a self,\n"
-        "        very_long_reader_argument_name: &'a mut VeryLongDynamicReaderTypeNameThatPushesPast240Chars,\n"
-        "        very_long_settings_argument_name: &'a Self::VeryLongSettingsAssociatedType,\n"
-        "        very_long_load_context_argument_name: &'a mut VeryLongLoadContextStructType,\n"
-        "    ) -> impl ConditionalSendFuture<Output = Result<(), ()>>;\n"
-        "}\n",
-        encoding="utf-8",
-    )
-    (lt_repo / "src" / "server.rs").write_text("pub struct S;\nimpl S { pub fn get<'a>(&'a self) {} }\n", encoding="utf-8")
-    inv_txt = ckg_mod.RustCodeGraph(lt_repo).summarize_horizontal_scope(["src/server.rs"], mode="lifetime", max_chars=2400)
-    assert "-> impl ConditionalSendFuture" in inv_txt
-    assert "src/loader.rs" in ma._extract_suspect_rpitit_trait_files(inv_txt)
-
-    _, st_p1 = tools_mod.make_tools(lt_repo, post_strip_check=True, require_reproduction=False)
-    try:
-        st_p1.originals[Path("src/server.rs")] = ((st_p1.root / "src" / "server.rs").read_bytes(), 0o644, 0)
-        (st_p1.root / "src" / "server.rs").write_text("pub struct S;\nimpl S { pub fn get(&self) {} }\n", encoding="utf-8")
-        bb_p1 = {
-            "scope_audit_mode": "lifetime",
-            "horizontal_scope_text": inv_txt,
-            "scope_dispute": {"mode": "lifetime", "plan_files": ["src/server.rs"], "flagged": ["src/loader.rs"], "suspect_traits": ["src/loader.rs"]},
-            "_last_det_qa": {"reproduction": "unverified", "selected": [Path("src/server.rs")]},
-        }
-        ver_t, ver_h = ma._make_handoff_tools("verifier", st_p1, bb_p1, {"files_read": ["src/loader.rs"], "probe_results": []})
-        blocked = {t.name: t for t in ver_t}["submit_qa_decision"].invoke({"decision": "APPROVE", "summary": "ok"})
-        assert "Error: cannot APPROVE while [suspect] RPITIT" in blocked and not ver_h["done"]
-    finally:
-        st_p1.close()
-
-    # 3. P2: _detect_diff_conflict_risks catches >= 4 scattered hunks + col-0 free fn in .rs
-    scattered_diff = (
-        "diff --git a/src/git.rs b/src/git.rs\n--- a/src/git.rs\n+++ b/src/git.rs\n"
-        "@@ -2,2 +2,3 @@\n+use git2::Cred;\n"
-        "@@ -18,2 +19,3 @@ impl GitConfig {\n+    // edit 1\n"
-        "@@ -65,2 +67,3 @@ impl GitConfig {\n+    // edit 2\n"
-        "@@ -90,2 +93,5 @@\n+fn scp_remote_parts(git: &str) -> Option<(&str, &str)> {\n+    None\n+}\n"
-    )
-    risks_p2, _ = ma._detect_diff_conflict_risks(scattered_diff)
-    assert any("scattered hunks with new top-level free fn" in r for r in risks_p2), risks_p2
-
-
 def test_stage2_modular_loader_additive_plan_qa_budget_and_test_boundary(tmp_path, monkeypatch):
     """Verify _loader idempotency, facade forwarding, budgets, additive plan, QA loop, and #[cfg(test)] guard."""
     import importlib.util
@@ -3220,210 +2035,6 @@ def test_stage2_modular_loader_additive_plan_qa_budget_and_test_boundary(tmp_pat
             )
             note = st.check_existing_tests_compile_warning([st.root / "Cargo.toml"])
             assert "Note: untouched inline #[cfg(test)] target(s)" in note
-    finally:
-        st.close()
-
-
-def test_four_targeted_fixes_regression(tmp_path, monkeypatch):
-    """Verify tightened E0063 exemption, top-use warning, unverified-snapshot fallback gate, and Verifier 400 recovery."""
-    tools_mod = _load("tools")
-    ma = _load("multi_agent")
-    role_llm = ma._graph._role
-
-    # 1. Dedicated test files (e.g. src/tests/cases/raw_mode.rs) & unrequested internal struct breaks are NOT exempted
-    repo = tmp_path / "tight_e0063"
-    (repo / "src" / "tests" / "cases").mkdir(parents=True)
-    (repo / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
-    (repo / "src" / "lib.rs").write_text(
-        "pub struct RenderOpts { pub flag: bool }\n#[cfg(test)]\nmod tests {\n    fn mk() { let _ = super::RenderOpts { flag: true }; }\n}\n",
-        encoding="utf-8",
-    )
-    (repo / "src" / "tests" / "cases" / "raw_mode.rs").write_text(
-        "fn raw() { let _ = crate::RenderOpts { flag: true }; }\n",
-        encoding="utf-8",
-    )
-    _, st = tools_mod.make_tools(repo, post_strip_check=True, require_reproduction=False)
-    try:
-        st._issue_contract = ma.extract_issue_contract("Add CLI option `--default-view`")
-        st._issue_text = "Option to change the default window when terminal is small"
-        diag_ded = [{
-            "level": "error", "code": "E0063",
-            "message": "missing field `default_view` in initializer of `RenderOpts`",
-            "spans": [{"file_name": "src/tests/cases/raw_mode.rs", "line_start": 1, "is_primary": True}],
-        }]
-        assert st.is_untouched_test_only_diagnostics(diag_ded) is True
-
-        diag_inline = [{
-            "level": "error", "code": "E0063",
-            "message": "missing field `default_view` in initializer of `RenderOpts`",
-            "spans": [{"file_name": "src/lib.rs", "line_start": 4, "is_primary": True}],
-        }]
-        assert st.is_untouched_test_only_diagnostics(diag_inline) is True
-
-        st._issue_contract = ma.extract_issue_contract("Add CLI option `--default-view`")
-        assert ma._rejection_only_targets_untouched_inline_tests(
-            st,
-            {"existing_test_smoke": [], "post_strip_status": "passed"},
-            [],
-            ["Fix E0063 missing field default_view in initializer of RenderOpts in src/tests/cases/raw_mode.rs:1"],
-            ["E0063 breaks compilation in src/tests/cases/raw_mode.rs:1"],
-        ) is True
-        assert ma._rejection_only_targets_untouched_inline_tests(
-            st,
-            {"existing_test_smoke": [], "post_strip_status": "passed"},
-            [{"status": "untouched_inline_test"}],
-            ["Fix E0063 missing field default_view in initializer of RenderOpts in src/lib.rs:4"],
-            ["Unrequested RenderOpts field breaks #[cfg(test)] mod tests initializer"],
-        ) is True
-
-        # Modified dedicated test file is NOT exempted
-        st.originals[Path("src/tests/cases/raw_mode.rs")] = (b"fn raw() {}\n", 0o644, 0)
-        assert st.is_untouched_test_only_diagnostics(diag_ded) is False
-        assert ma._rejection_only_targets_untouched_inline_tests(
-            st,
-            {"existing_test_smoke": [], "post_strip_status": "passed"},
-            [],
-            ["Fix E0063 missing field default_view in initializer of RenderOpts in src/tests/cases/raw_mode.rs:1"],
-            ["E0063 breaks compilation in src/tests/cases/raw_mode.rs:1"],
-        ) is False
-        st.originals.pop(Path("src/tests/cases/raw_mode.rs"), None)
-
-        # 2. _top_use_rewrite_warning flags rewritten top-level use lines and allows separate additions
-        orig_round = "use core::ops::Add;\nuse Timelike;\n\npub fn f() {}\n"
-        bad_round = "use core::ops::Add;\nuse {DateTime, Timelike};\n\npub fn f() {}\n"
-        good_round = "use core::ops::Add;\nuse Timelike;\nuse DateTime;\n\npub fn f() {}\n"
-        assert "[Top-Use Import Conflict Warning" in tools_mod._top_use_rewrite_warning(orig_round, bad_round, "src/round.rs")
-        assert tools_mod._top_use_rewrite_warning(orig_round, good_round, "src/round.rs") == ""
-
-        # 3. _try_degraded_patch_fallback rejects uncompiling patches even when _last_compiling_prod_snapshot is None
-        st.originals[Path("src/lib.rs")] = ((st.root / "src" / "lib.rs").read_bytes(), 0o644, 0)
-        (st.root / "src" / "lib.rs").write_text(
-            "pub struct RenderOpts { pub flag: bool, pub default_view: u8 }\n#[cfg(test)]\nmod tests {\n    fn mk() { let _ = super::RenderOpts { flag: true }; }\n}\n",
-            encoding="utf-8",
-        )
-        assert st._last_compiling_prod_snapshot is None
-        with monkeypatch.context() as mp:
-            mp.setattr(tools_mod.shutil, "which", lambda _c: "cargo")
-            mp.setattr(ma._qa.shutil, "which", lambda _c: "cargo")
-            mp.setattr(st, "run_post_strip_check", lambda *_a, **_kw: (_ for _ in ()).throw(ValueError("E0063 failed")))
-            assert ma._try_degraded_patch_fallback(st, allow_unverified_compiling=True, issue_contract=st._issue_contract) == ""
-
-        # fail_test without compile errors captures _last_compiling_prod_snapshot
-        tok = st.start_test()
-        st.fail_test(tok, executed=1, failures=["smoke_test"], returncode=101, compile_errors=[])
-        assert st._last_compiling_prod_snapshot is not None
-    finally:
-        st.close()
-
-    # 4. _is_cybersecurity_400_error catches policy 400 and _exec_verifier_step falls back to det_qa_clean
-    assert role_llm._is_cybersecurity_400_error(RuntimeError("Error code: 400 - Invalid prompt: your prompt was flagged as potentially violating our usage policy"))
-    repo2 = _setup_fake_repo(tmp_path)
-    t_list, st2 = tools_mod.make_tools(repo2, post_strip_check=False, require_reproduction=False)
-    try:
-        trace_events = []
-        trace_stub = SimpleNamespace(record=lambda ev, **kw: trace_events.append((ev, kw)))
-        ctx = ma._init_orchestration_ctx(
-            repo2, "Fix bug", "m", "k", None,
-            tools=t_list, state=st2, client=SimpleNamespace(_calls_made=1, _max_calls=80),
-            trace=trace_stub, max_api_calls=80, compress_fn=lambda m: m,
-            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
-            prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="n", SUGGESTER_PROMPT="s", FIXER_PROMPT="f", VERIFIER_PROMPT="v"),
-            role_callback_cls=None,
-        )
-        det_qa = {
-            "ok": True, "selected": [Path("src/lib.rs")], "hygiene": {"patch": "diff --git a/src/lib.rs b/src/lib.rs\n", "doctest_shifts": []},
-            "missing_contract_apis": [], "existing_test_failures": [], "passed_on_original": False,
-        }
-        monkeypatch.setattr(
-            ma._graph, "_run_role_agent",
-            lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("Error code: 400 - Invalid prompt: your prompt was flagged as potentially violating our usage policy")),
-        )
-        decision, payload, outcome = ma._exec_verifier_step(ctx, det_qa)
-        assert decision == "APPROVE" and outcome == "gateway_400_blocked"
-        assert any(ev == "verifier_gateway_400" for ev, _ in trace_events)
-    finally:
-        st2.close()
-
-
-def test_route_b_repro_gate_revert_unlock_and_direct_fixer(tmp_path, monkeypatch):
-    """Verify Route B fixes: APPROVE kept at stage_cap, mandatory repro gate, revert clears Red lock, direct Fixer."""
-    tools_mod = _load("tools")
-    ma = _load("multi_agent")
-    repo = _setup_fake_repo(tmp_path)
-    t_list, st = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=True)
-    tmap = {t.name: t for t in t_list}
-    try:
-        # 1. Explicit APPROVE at stage_cap_reached is NOT flipped to REJECT
-        ctx_v = ma._init_orchestration_ctx(
-            repo, "Fix `bug`", "m", "k", None,
-            tools=t_list, state=st, client=SimpleNamespace(_calls_made=1, _max_calls=80),
-            trace=None, max_api_calls=80, compress_fn=lambda m: m,
-            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
-            prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="n", SUGGESTER_PROMPT="s", FIXER_PROMPT="f", VERIFIER_PROMPT="v"),
-            role_callback_cls=None, skip_initial_navigator=True,
-        )
-        assert ctx_v.budgets["fixer_attempt_cap"] >= 40
-        monkeypatch.setattr(
-            ma._graph, "_run_role_agent",
-            lambda *a, **kw: ({"decision": "APPROVE", "summary": "ok"}, "stage_cap_reached"),
-        )
-        dec_cap, _, out_cap = ma._exec_verifier_step(ctx_v, {
-            "selected": [Path("src/lib.rs")],
-            "hygiene": {"patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-a\n+b\n", "doctest_shifts": []},
-            "existing_test_smoke": [],
-            "existing_test_failures": [],
-            "missing_contract_apis": [],
-            "passed_on_original": False,
-        })
-        assert dec_cap == "APPROVE" and out_cap == "stage_cap_reached"
-
-        # 2. revert_file cleanly removes a locked regression test and clears its lock
-        tmap["write_regression_test"].invoke({
-            "path": "tests/test_regression_wrong_layer.rs",
-            "content": "#[test] fn wrong() { assert!(false); }\n",
-        })
-        st.lock_regressions()
-        assert st._locked_regressions
-        rev_msg = tmap["revert_file"].invoke({"path": "tests/test_regression_wrong_layer.rs"})
-        assert "Reverted tests/test_regression_wrong_layer.rs" in rev_msg
-        assert not st._locked_regressions
-        assert not (st.root / "tests" / "test_regression_wrong_layer.rs").exists()
-
-        # 3. det_qa enforces temporary regression test when require_reproduction=True and budget > 4
-        st.originals[Path("src/lib.rs")] = ((st.root / "src" / "lib.rs").read_bytes(), 0o644, 0)
-        (st.root / "src" / "lib.rs").write_text("pub fn add(a: i32, b: i32) -> i32 { a + b + 1 }\n", encoding="utf-8")
-        st.set_budget(SimpleNamespace(remaining_calls=20, calls_made=5, max_calls=25))
-        det_no_reg = ma.run_deterministic_qa_checks(st, {"signals": {}})
-        assert not det_no_reg["ok"] and "No temporary regression test" in det_no_reg["reason"]
-
-        # 4. skip_initial_navigator=True enters fixer directly and bypasses verifier cleanly when paired_red_green passes
-        roles_seen = []
-        monkeypatch.setattr(
-            ma._graph, "_run_scheduled_fixer",
-            lambda *a, **kw: (roles_seen.append("fixer") or {"action": "qa", "summary": "done"}, "handoff"),
-        )
-        monkeypatch.setattr(ma._graph, "_extract_selected_source_paths", lambda _s: [Path("src/lib.rs")])
-        monkeypatch.setattr(
-            ma._graph, "run_deterministic_qa_checks",
-            lambda _s, _c, **kw: {
-                "ok": True, "reason": "", "selected": [Path("src/lib.rs")],
-                "hygiene": {"patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n", "doctest_shifts": []},
-                "missing_contract_apis": [], "existing_test_failures": [],
-                "added_inline_tests": [], "modified_inline_tests": [],
-                "static_manifest_tests": [], "existing_test_smoke": [],
-                "reproduction": "paired_red_green", "passed_on_original": False,
-            },
-        )
-        patch = ma.run_graph_agent(
-            repo, "Fix `add`", "m", "k",
-            tools=t_list, state=st, client=SimpleNamespace(_calls_made=0, _max_calls=80, remaining_calls=80),
-            trace=None, max_api_calls=80, compress_fn=lambda m: m,
-            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
-            prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="n", SUGGESTER_PROMPT="s", FIXER_PROMPT="f", VERIFIER_PROMPT="v"),
-            skip_initial_navigator=True,
-        )
-        assert roles_seen == ["fixer"]
-        assert "+++ b/src/lib.rs" in patch
     finally:
         st.close()
 
@@ -3869,150 +2480,6 @@ def test_paired_red_green_fallback_macro_bypass_and_direct_fixer_ro_limit(tmp_pa
         st.close()
 
 
-def test_same_fn_siblings_conditional_wrap_dir_siblings_and_test_adapt_codes(tmp_path, monkeypatch):
-    """Verify same-fn sibling nudge/bypass, conditional-wrap dir sibling detection, and E0282/E0308 calibration."""
-    ma = _load("multi_agent")
-    tools_mod = _load("tools")
-
-    # 1. same_fn_siblings triggers one-time QA soft nudge and blocks clean_det_qa_bypass
-    d1 = tmp_path / "r1"
-    d1.mkdir()
-    repo1 = _setup_fake_repo(d1)
-    (repo1 / "src" / "lib.rs").write_text("pub fn parse() -> i32 { 1 }\n", encoding="utf-8")
-    t_list1, st1 = tools_mod.make_tools(repo1, post_strip_check=False, require_reproduction=True)
-    tmap1 = {t.name: t for t in t_list1}
-    try:
-        assert "Error" not in tmap1["edit_file"].invoke({
-            "path": "src/lib.rs",
-            "old_text": "pub fn parse() -> i32 { 1 }",
-            "new_text": "pub fn parse() -> i32 { 2 }",
-        })
-        patch1 = st1.build_patch([Path("src/lib.rs")])
-        fixer_prompts = []
-        ver_seen = []
-
-        def fake_fixer(_sys_prompt, fix_prompt, *a, **kw):
-            fixer_prompts.append(fix_prompt)
-            return {"action": "qa", "summary": "done"}, "handoff"
-
-        with monkeypatch.context() as mp:
-            mp.setattr(ma._graph, "_run_scheduled_fixer", fake_fixer)
-            mp.setattr(ma._graph, "_extract_selected_source_paths", lambda _s: [Path("src/lib.rs")])
-            mp.setattr(
-                ma._graph, "_exec_verifier_step",
-                lambda ctx, det_qa: (ver_seen.append(1) or "APPROVE", {"decision": "APPROVE", "summary": "ok"}, "completed"),
-            )
-            mp.setattr(
-                ma._graph, "run_deterministic_qa_checks",
-                lambda _s, _c, **kw: {
-                    "ok": True, "reason": "", "selected": [Path("src/lib.rs")],
-                    "hygiene": {"patch": patch1, "doctest_shifts": []},
-                    "missing_contract_apis": [], "existing_test_failures": [],
-                    "added_inline_tests": [], "modified_inline_tests": [],
-                    "static_manifest_tests": [], "existing_test_smoke": [{"target": "lib", "status": "passed"}],
-                    "sibling_pattern_matches": [{
-                        "path": "src/lib.rs", "line": 12, "enclosing_fn": "parse",
-                        "pattern": "expected token", "same_enclosing_fn": True,
-                    }],
-                    "sibling_dir_pattern_matches": [],
-                    "untouched_paired_siblings": [], "diff_conflict_risks": [],
-                    "reproduction": "paired_red_green", "passed_on_original": False,
-                },
-            )
-            ma.run_graph_agent(
-                repo1, "Fix parser branch", "m", "k",
-                tools=t_list1, state=st1,
-                client=SimpleNamespace(_calls_made=0, _max_calls=80, remaining_calls=80),
-                trace=None, max_api_calls=80, compress_fn=lambda m: m,
-                create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
-                prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="n", SUGGESTER_PROMPT="s", FIXER_PROMPT="f", VERIFIER_PROMPT="v"),
-                skip_initial_navigator=True,
-            )
-        assert len(fixer_prompts) == 2
-        assert "Check matching pattern(s) inside the same function: src/lib.rs:12 (parse: expected token)" in fixer_prompts[1]
-        assert len(ver_seen) == 1
-    finally:
-        st1.close()
-
-    # 2. Wrapping an existing error literal in a new match/if still flags untouched sibling files
-    d2 = tmp_path / "r2"
-    d2.mkdir()
-    repo2 = _setup_fake_repo(d2)
-    (repo2 / "src" / "lexer").mkdir(parents=True, exist_ok=True)
-    (repo2 / "src" / "lexer" / "mod.rs").write_text(
-        "pub fn next(flag: bool) -> Result<(), &'static str> {\n"
-        "    return Err(\"Abrupt end: EOF\");\n"
-        "}\n",
-        encoding="utf-8",
-    )
-    (repo2 / "src" / "lexer" / "operator.rs").write_text(
-        "pub fn op() -> Result<(), &'static str> {\n"
-        "    return Err(\"Abrupt end: operator\");\n"
-        "}\n",
-        encoding="utf-8",
-    )
-    t_list2, st2 = tools_mod.make_tools(repo2, post_strip_check=False, require_reproduction=False)
-    tmap2 = {t.name: t for t in t_list2}
-    try:
-        assert "Error" not in tmap2["edit_file"].invoke({
-            "path": "src/lexer/mod.rs",
-            "old_text": "    return Err(\"Abrupt end: EOF\");",
-            "new_text": (
-                "    match flag {\n"
-                "        true => return Ok(()),\n"
-                "        false => return Err(\"Abrupt end: EOF\"),\n"
-                "    }"
-            ),
-        })
-        dir_hits = ma._detect_same_dir_sibling_patterns(st2, [Path("src/lexer/mod.rs")])
-        assert dir_hits and dir_hits[0]["sibling"] == "src/lexer/operator.rs" and dir_hits[0]["pattern"] == "abrupt end", dir_hits
-    finally:
-        st2.close()
-
-    # 3. E0282 is treated as untouched-test-only while E0308 is rejected
-    d3 = tmp_path / "r3"
-    d3.mkdir()
-    repo3 = _setup_fake_repo(d3)
-    (repo3 / "src" / "lib.rs").write_text(
-        "pub fn make(x: i32) -> i32 { x }\n"
-        "\n"
-        "#[cfg(test)]\n"
-        "mod tests {\n"
-        "    #[test]\n"
-        "    fn t() {\n"
-        "        let _ = super::make(1);\n"
-        "    }\n"
-        "}\n",
-        encoding="utf-8",
-    )
-    t_list3, st3 = tools_mod.make_tools(repo3, post_strip_check=False, require_reproduction=False)
-    tmap3 = {t.name: t for t in t_list3}
-    try:
-        assert "Error" not in tmap3["edit_file"].invoke({
-            "path": "src/lib.rs",
-            "old_text": "pub fn make(x: i32) -> i32 { x }",
-            "new_text": "pub fn make(x: i64) -> i64 { x }",
-        })
-        diag_e0282 = [{
-            "level": "error", "code": "E0282", "message": "type annotations needed",
-            "spans": [{"file_name": "src/lib.rs", "line_start": 7, "is_primary": True}],
-        }]
-        diag_e0308 = [{
-            "level": "error", "code": "E0308", "message": "mismatched types",
-            "spans": [{"file_name": "src/lib.rs", "line_start": 7, "is_primary": True}],
-        }]
-        assert st3.is_untouched_test_only_diagnostics(diag_e0282) is True
-        assert st3.is_untouched_test_only_diagnostics(diag_e0308) is False
-        assert tools_mod._compile_errors_only_in_untouched_inline_tests(
-            st3.root, "error[E0282]: type annotations needed\n --> src/lib.rs:7:13\n", st3.originals
-        ) is True
-        assert tools_mod._compile_errors_only_in_untouched_inline_tests(
-            st3.root, "error[E0308]: mismatched types\n --> src/lib.rs:7:31\n", st3.originals
-        ) is False
-    finally:
-        st3.close()
-
-
 def test_non_model_optimizations_crate_insert_imports_and_inline_fallback(tmp_path, monkeypatch):
     """Verify crate affinity retrieval, insert-anchor siblings/pub-API bypass, mod tests import QA, and inline-test fallback fixes."""
     ma = _load("multi_agent")
@@ -4306,6 +2773,31 @@ def test_refined_high_threshold_initial_entry_routing(tmp_path):
         # 3. Blind symptom-only issue in >= 8-file repo with zero symbol/chain hits routes to 'navigator'
         entry_blind, ctx_blind = _eval_entry(st_rt, repo_rt, "Application freezes on unexpected SIGTSTP terminal signal")
         assert entry_blind == "navigator" and ctx_blind.blackboard["localization"] is None
+
+        # 3b. High-diffusion slice (>25 direct or >300 impact) & unreproduced runtime panic route to 'navigator'
+        ctx_rt_gate = ma._graph._init_orchestration_ctx(
+            repo_rt, "Fix `AssetServer::get_source`", "m", "k", None,
+            tools=t_rt, state=st_rt,
+            client=SimpleNamespace(_calls_made=0, _max_calls=80, remaining_calls=80),
+            trace=None, max_api_calls=80, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+            prompts_mod=prompts_stub, role_callback_cls=None, skip_initial_navigator=False,
+        )
+        ctx_rt_gate.blackboard["reduced_tests"] = {"direct_count": 30, "impact_count": 50}
+        entry_hd, reasons_hd = ma._graph._select_initial_entry_node(ctx_rt_gate, [], [{"chain_id": "C1", "nodes": []}])
+        assert entry_hd == "navigator" and reasons_hd == ["high_diffusion_initial_slice"]
+
+        ctx_panic = ma._graph._init_orchestration_ctx(
+            repo_rt, "Fix `AssetServer::get_source` panicking on year 262143", "m", "k", None,
+            tools=t_rt, state=st_rt,
+            client=SimpleNamespace(_calls_made=0, _max_calls=80, remaining_calls=80),
+            trace=None, max_api_calls=80, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+            prompts_mod=prompts_stub, role_callback_cls=None, skip_initial_navigator=False,
+        )
+        ctx_panic.blackboard["reduced_tests"] = {"direct_count": 1, "impact_count": 5}
+        entry_pan, reasons_pan = ma._graph._select_initial_entry_node(ctx_panic, [], [{"chain_id": "C1", "nodes": []}])
+        assert entry_pan == "navigator" and reasons_pan == ["runtime_panic_requires_reproduction"]
     finally:
         st_rt.close()
 
@@ -4755,3 +3247,1217 @@ def test_four_general_qa_verifier_and_rpitit_fixes(tmp_path, monkeypatch):
         assert "src/loaders.rs" in st_lt.lifetime_error_files()
     finally:
         st_lt.close()
+
+
+def test_pr_review_scope_hint_low_budget_gate_and_verifier_diff_guidance(tmp_path, monkeypatch):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+    ckg_mod = _load("rust_ckg")
+
+    repo = tmp_path / "pr_review_rpitit"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "pr_review_rpitit"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text("pub mod loader;\npub mod server;\n", encoding="utf-8")
+    (repo / "src" / "loader.rs").write_text(
+        "pub trait AssetLoader: Send + Sync + 'static {\n"
+        "    fn load<'a>(&'a self, reader: &'a mut [u8]) -> impl core::future::Future<Output = ()>;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "server.rs").write_text(
+        "pub struct AssetServer;\nimpl AssetServer { pub fn get<'a>(&'a self) {} }\n",
+        encoding="utf-8",
+    )
+    t_list, state = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
+    try:
+        state.ckg = ckg_mod.RustCodeGraph(repo)
+        pr_issue = (
+            "AssetServer lifetimes can probably be simplified\n"
+            "> There's also other functions in the same file that has unused `'a` lifetimes.\n"
+            "_Originally posted by @reviewer in https://github.com/org/repo/pull/1#pullrequestreview-2_"
+        )
+        bb = {
+            "issue_text": pr_issue,
+            "issue_contract": ma.extract_issue_contract(pr_issue),
+            "localization": {
+                "candidate_chains": [{
+                    "chain_id": "C1",
+                    "nodes": [{"path": "src/server.rs", "symbol": "get", "role": "root_candidate"}],
+                }]
+            },
+        }
+        route, reasons = ma.route_after_navigation(bb, state)
+        assert route in ("fast", "planned")
+        assert any("lifetime/trait" in r for r in reasons)
+        assert bb.get("scope_audit_mode") == "lifetime"
+        assert bb.get("pr_review_scope_hint") is True
+
+        # Suggester with all flagged files already read must still receive Scope Check Gate when rem_calls == 1
+        sug_t, sug_h = ma._make_handoff_tools(
+            "suggester", state, bb,
+            {"files_read": ["src/server.rs", "src/loader.rs"], "calls_remaining_in_stage": 1},
+        )
+        sub_p = {t.name: t for t in sug_t}["submit_repair_plan"]
+        narrow_plan = {
+            "selected_chain_id": "C1",
+            "arbitration_rationale": "Only server",
+            "ordered_edits": [{"file": "src/server.rs", "description": "Simplify"}],
+            "repair_units": [{"unit_id": "u1", "description": "Simplify", "edit_indices": [0], "depends_on": []}],
+        }
+        nudge = sub_p.invoke(narrow_plan)
+        assert "Scope Check Gate (lifetime)" in nudge and "src/loader.rs" in nudge and not sug_h["done"]
+
+        # Suggester prompt injects PR review scope guidance + BoxedFuture exclusion
+        ctx = ma._init_orchestration_ctx(
+            repo, pr_issue, "m", "k", None,
+            tools=t_list, state=state, client=SimpleNamespace(_calls_made=0, _max_calls=80),
+            trace=None, max_api_calls=80, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+            prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver"),
+            role_callback_cls=None,
+        )
+        ctx.blackboard.update(bb)
+        ctx.candidate_policy = ma._repair_candidates.CandidatePolicy(ctx.blackboard, state, None)
+        seen_sug_prompts = []
+        monkeypatch.setattr(
+            ma._graph, "_run_role_agent",
+            lambda role, sp, up, *a, **kw: (seen_sug_prompts.append(up) or {"action": "plan"}, "completed"),
+        )
+        ma._exec_suggester_step(ctx, attempt=1)
+        assert "PR review / crate-wide lifetime simplification" in seen_sug_prompts[0]
+        assert "BoxedFuture<'a" in seen_sug_prompts[0]
+
+        # Verifier prompt expands multi-file patch cap > 6000, annotates truncation, and exempts BoxedFuture<'a>
+        big_diff = (
+            "diff --git a/src/a.rs b/src/a.rs\n+// a\n"
+            + "diff --git a/src/b.rs b/src/b.rs\n+// b\n"
+            + "diff --git a/src/c.rs b/src/c.rs\n" + "+// c\n" * 2600
+            + "diff --git a/src/d.rs b/src/d.rs\n+// tail\n"
+        )
+        ver_prompt = ma._build_verifier_prompt(
+            pr_issue,
+            bb["issue_contract"],
+            {
+                "selected": [Path("src/a.rs"), Path("src/b.rs"), Path("src/c.rs"), Path("src/d.rs")],
+                "hygiene": {"patch": big_diff},
+                "reproduction": "unverified",
+            },
+            state,
+            {**bb, "scope_dispute": {"mode": "lifetime", "plan_files": ["src/server.rs"], "flagged": ["src/loader.rs"], "suspect_traits": ["src/loader.rs"]}},
+        )
+        assert "BoxedFuture<'a" in ver_prompt
+        assert "truncated at 12000/" in ver_prompt
+        assert "unshown files: ['src/d.rs']" in ver_prompt
+        assert "do NOT REJECT solely due to diff truncation" in ver_prompt
+    finally:
+        state.close()
+
+
+def test_consolidated_role_tools_and_workspace_summary(tmp_path):
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = _setup_fake_repo(tmp_path)
+    (repo / "Cargo.toml").write_text(
+        '[package]\nname = "demo"\nversion = "0.1.0"\n\n[features]\nfast = []\n',
+        encoding="utf-8",
+    )
+    (repo / "src" / "big.rs").write_text(
+        "\n".join(f"pub fn g_{i}() -> i32 {{ {i} }}" for i in range(1, 451)) + "\n",
+        encoding="utf-8",
+    )
+    t_list, state = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
+    try:
+        for role_list in (ma._graph._NAV_ALLOWED, ma._graph._SUG_ALLOWED, ma._graph._FIX_ALLOWED, ma._pt._VERIFIER_TOOLS):
+            assert "read_lines" not in role_list
+            assert "cargo_workspace" not in role_list
+            assert "inspect_rust_neighborhood" not in role_list
+            assert "cargo_check" not in role_list
+        assert "read_file" in ma._graph._FIX_ALLOWED and "cargo_test" in ma._graph._FIX_ALLOWED
+
+        ctx = ma._init_orchestration_ctx(
+            repo, "Fix `demo` bug", "m", "k", None,
+            tools=t_list, state=state, client=SimpleNamespace(_calls_made=0, _max_calls=80),
+            trace=None, max_api_calls=80, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+            prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver"),
+            role_callback_cls=None,
+        )
+        assert "demo (import: demo, manifest: Cargo.toml, lib, features=[fast])" in ctx.blackboard["workspace_summary"]
+
+        # Truncated read_file only records 1..120 so follow-up read_file(start_line=150, end_line=220) is NOT skipped,
+        # and ranges=[[150, 155], [200, 205]] deduplicates once read.
+        fix_act = {"files_read": [], "symbols_queried": []}
+        wrapped = ma._wrap_tools_for_role(
+            "fixer", {t.name: t for t in t_list}, ["read_file", "edit_file"], [], {"done": False},
+            state, SimpleNamespace(_calls_made=0, _max_calls=50), 0, 20, fix_act,
+        )
+        wmap = {t.name: t for t in wrapped}
+        preview = wmap["read_file"].invoke({"path": "src/big.rs"})
+        assert "displaying lines 1-120" in preview
+        mid = wmap["read_file"].invoke({"path": "src/big.rs", "start_line": 150, "end_line": 220})
+        assert "Duplicate call skipped" not in mid and "150: pub fn g_150()" in mid
+        dup_batch = wmap["read_file"].invoke({"path": "src/big.rs", "ranges": [[155, 160], [200, 205]]})
+        assert "Duplicate call skipped" in dup_batch
+    finally:
+        state.close()
+
+
+def test_bounded_soft_tdd_waivers_pruning_and_verifier_gate(tmp_path, monkeypatch):
+    """Verify bounded Soft-TDD waivers, broken test pruning, runtime Red preservation, and Verifier guardrails."""
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    # 1. First missing-test submission still blocks once; second attempt (or compile-fail cap >= 2) waives and prunes broken tests
+    (tmp_path / "r1").mkdir()
+    repo1 = _setup_fake_repo(tmp_path / "r1")
+    t1, st1 = tools_mod.make_tools(repo1, post_strip_check=False, require_reproduction=True)
+    tmap1 = {t.name: t for t in t1}
+    try:
+        st1.set_budget(SimpleNamespace(remaining_calls=30, calls_made=5, max_calls=35))
+        tmap1["edit_file"].invoke({
+            "path": "src/lib.rs",
+            "old_text": "pub fn bug() -> i32 { 0 }",
+            "new_text": "pub fn bug() -> i32 { 1 }",
+        })
+
+        # 1a. First submission without regression test still rejects
+        det_first = ma.run_deterministic_qa_checks(st1, {"signals": {}}, blackboard={})
+        assert not det_first["ok"] and "No temporary regression test" in det_first["reason"]
+
+        # 1b. Write a broken in-module regression test and record 2 non-API compile failures
+        tmap1["write_regression_test"].invoke({
+            "path": "broken_reg",
+            "target_src": "src/lib.rs",
+            "content": "#[test] fn broken() { let x: i32 = \"bad\"; }",
+            "run_now": False,
+        })
+        assert st1._regression_write_attempts == 1
+        for _ in range(2):
+            tok = st1.start_test()
+            st1.fail_test(
+                tok,
+                manifest_path="Cargo.toml",
+                lib=True,
+                test_filter="__test_regression_broken_reg",
+                returncode=101,
+                executed=0,
+                compile_errors=[{"code": "E0428", "message": "duplicate definition"}],
+            )
+        assert st1._regression_compile_failures == 2
+
+        # 1c. Runtime Red failure must NEVER be waived even when write/compile caps are exceeded
+        st1._runtime_failed_regressions[(Path("Cargo.toml"), "__test_regression_broken_reg")] = {
+            "revision": st1._revision,
+            "failures": ["__test_regression_broken_reg::broken"],
+            "executed": 1,
+        }
+        st1._compile_failed_regressions.discard(("Cargo.toml", "__test_regression_broken_reg"))
+        det_red = ma.run_deterministic_qa_checks(st1, {"signals": {}}, blackboard={})
+        assert not det_red["ok"] and "still FAILING (Red)" in det_red["reason"]
+
+        # 1d. Restore compile-failed state (no runtime Red) -> waives as waived_tdd_cap and strips broken in-module test
+        st1._runtime_failed_regressions.clear()
+        st1._compile_failed_regressions.add(("Cargo.toml", "__test_regression_broken_reg"))
+        det_waived = ma.run_deterministic_qa_checks(st1, {"signals": {}}, blackboard={})
+        assert det_waived["ok"]
+        assert det_waived["reproduction"] == "waived_tdd_cap"
+        assert det_waived["tdd_waived"] is True
+        assert not st1.get_regression_targets()
+        lib_txt = (st1.root / "src" / "lib.rs").read_text(encoding="utf-8")
+        assert "__TEST_REGRESSION_" not in lib_txt and "pub fn bug() -> i32 { 1 }" in lib_txt
+        assert "cargo_test" in st1.missing_verification_steps()
+    finally:
+        st1.close()
+
+    # 2. Lifetime refactor waives immediately without temporary regression test, and NEVER bypasses Verifier
+    (tmp_path / "r2").mkdir()
+    repo2 = _setup_fake_repo(tmp_path / "r2")
+    t2, st2 = tools_mod.make_tools(repo2, post_strip_check=False, require_reproduction=True)
+    try:
+        st2.originals[Path("src/lib.rs")] = ((st2.root / "src" / "lib.rs").read_bytes(), 0o644, 0)
+        (st2.root / "src" / "lib.rs").write_text("pub fn bug() -> i32 { 2 }\n", encoding="utf-8")
+        st2.set_budget(SimpleNamespace(remaining_calls=40, calls_made=5, max_calls=45))
+        det_lt = ma.run_deterministic_qa_checks(
+            st2, {"signals": {"mentions_lifetime_cleanup": True}}, blackboard={"scope_audit_mode": "lifetime"},
+        )
+        assert det_lt["ok"] and det_lt["reproduction"] == "not_applicable_refactor" and det_lt["tdd_waived"] is True
+
+        roles_seen = []
+        prompts_mod = SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver")
+
+        def fake_fixer(*a, **kw):
+            roles_seen.append("fixer")
+            return {"action": "qa", "summary": "done"}, "handoff"
+
+        def fake_role(role, *a, **kw):
+            roles_seen.append(role)
+            if role == "verifier":
+                return {"decision": "APPROVE", "summary": "verified refactor"}, "handoff"
+            raise AssertionError(f"unexpected role {role}")
+
+        monkeypatch.setattr(ma._graph, "_run_scheduled_fixer", fake_fixer)
+        monkeypatch.setattr(ma._graph, "_run_role_agent", fake_role)
+        monkeypatch.setattr(ma._graph, "_extract_selected_source_paths", lambda _s: [Path("src/lib.rs")])
+        monkeypatch.setattr(
+            ma._graph, "run_deterministic_qa_checks",
+            lambda _s, _c, **kw: {
+                "ok": True, "reason": "", "selected": [Path("src/lib.rs")],
+                "hygiene": {"patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-old\n+new\n", "doctest_shifts": []},
+                "missing_contract_apis": [], "existing_test_failures": [],
+                "added_inline_tests": [], "modified_inline_tests": [],
+                "static_manifest_tests": [], "existing_test_smoke": [{"target": "lib", "status": "passed"}],
+                "reproduction": "waived_tdd_cap", "tdd_waived": True, "tdd_waiver_reason": "cap reached",
+                "passed_on_original": False,
+            },
+        )
+        patch2 = ma.run_graph_agent(
+            repo2, "Fix `bug`", "m", "k",
+            tools=t2, state=st2, client=SimpleNamespace(_calls_made=0, _max_calls=80, remaining_calls=80),
+            trace=None, max_api_calls=80, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+            prompts_mod=prompts_mod, skip_initial_navigator=True,
+        )
+        assert roles_seen == ["fixer", "verifier"] and "+++ b/src/lib.rs" in patch2
+    finally:
+        st2.close()
+
+    # 3. Verifier APPROVE gate: waived_tdd_cap blocks bare smoke / passed_on_baseline probe, allows targeted or Red->Green assertion probe
+    (tmp_path / "r3").mkdir()
+    repo3 = _setup_fake_repo(tmp_path / "r3")
+    _, st3 = tools_mod.make_tools(repo3, post_strip_check=False, require_reproduction=True)
+    try:
+        ver_tools_no_smoke, _ = ma._make_handoff_tools("verifier", st3, {
+            "_last_det_qa": {
+                "ok": True, "reproduction": "waived_tdd_cap", "existing_test_smoke": [],
+                "missing_contract_apis": [], "existing_test_failures": [], "passed_on_original": False,
+            },
+        }, {"probe_results": []})
+        blocked_msg = {t.name: t for t in ver_tools_no_smoke}["submit_qa_decision"].invoke({
+            "decision": "APPROVE", "summary": "no smoke or probe",
+        })
+        assert "Error: cannot APPROVE" in blocked_msg
+
+        ver_tools_smoke, _ = ma._make_handoff_tools("verifier", st3, {
+            "_last_det_qa": {
+                "ok": True, "reproduction": "waived_tdd_cap",
+                "existing_test_smoke": [{"target": "lib", "status": "passed"}],
+                "missing_contract_apis": [], "existing_test_failures": [], "passed_on_original": False,
+            },
+        }, {"probe_results": [{"probe_type": "assertion", "status": "passed", "tests_passed": 1, "baseline_status": "passed_on_baseline"}]})
+        blocked_smoke_msg = {t.name: t for t in ver_tools_smoke}["submit_qa_decision"].invoke({
+            "decision": "APPROVE", "summary": "only unrelated smoke or baseline-passing probe",
+        })
+        assert "Error: cannot APPROVE" in blocked_smoke_msg
+
+        ver_tools_probe, ver_h_probe = ma._make_handoff_tools("verifier", st3, {
+            "_last_det_qa": {
+                "ok": True, "reproduction": "waived_tdd_cap",
+                "existing_test_smoke": [{"target": "lib", "status": "passed"}],
+                "missing_contract_apis": [], "existing_test_failures": [], "passed_on_original": False,
+            },
+        }, {"probe_results": [{"probe_type": "assertion", "status": "passed", "tests_passed": 1, "baseline_status": "failed"}]})
+        ok_msg = {t.name: t for t in ver_tools_probe}["submit_qa_decision"].invoke({
+            "decision": "APPROVE", "summary": "assertion probe confirmed Red->Green",
+        })
+        assert "QA decision recorded: APPROVE" in ok_msg and ver_h_probe["done"]
+    finally:
+        st3.close()
+
+
+def test_tdd_waiver_repro_gate_and_sibling_nudge_enforcement(tmp_path):
+    """Verify paired repro runs after tdd reject, bare no-test retry is not waived, and same-fn sibling nudges are enforced."""
+    import hashlib
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text("pub fn f() -> i32 { 0 }\n", encoding="utf-8")
+    tlist, st = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=True)
+    tmap = {t.name: t for t in tlist}
+    try:
+        st.set_budget(SimpleNamespace(remaining_calls=40, calls_made=2, max_calls=42))
+        tmap["edit_file"].invoke({"path": "src/lib.rs", "old_text": "pub fn f() -> i32 { 0 }", "new_text": "pub fn f() -> i32 { 1 }"})
+
+        # 1. _det_qa_tdd_rejects=1 without compile failures must NOT waive missing temporary regression test
+        bb = {"_det_qa_tdd_rejects": 1}
+        det_no_waive = ma.run_deterministic_qa_checks(st, {"signals": {}}, blackboard=bb)
+        assert not det_no_waive["ok"] and "No temporary regression test" in det_no_waive["reason"]
+
+        # 2. Once a regression test passes, verify_pre_fix_reproduction STILL runs even if _det_qa_tdd_rejects=1
+        tmap["write_regression_test"].invoke({
+            "path": "tests/test_regression_demo.rs",
+            "content": "#[test] fn t() {}\n",
+            "run_now": False,
+        })
+        st.pass_test(st.start_test(), manifest_path="Cargo.toml", test_target="test_regression_demo", passed_tests=["t"], executed=1)
+        repro_calls = []
+
+        def fake_verify_repro(targets=None):
+            repro_calls.append(set(targets or ()))
+            for k in (targets or ()):
+                st._reproduced_regressions[k] = {"clean_red": True, "runtime_failure": True}
+            st._verified_revision = st._revision
+
+        st.verify_pre_fix_reproduction = fake_verify_repro
+        det_repro = ma.run_deterministic_qa_checks(st, {"signals": {}}, blackboard=bb)
+        assert det_repro["ok"] and repro_calls and st.verified()
+        assert det_repro["reproduction"] == "paired_red_green"
+
+        # 3. submit_for_qa blocks unchanged diff after same-function sibling nudge unless read + explained
+        patch_now = st.build_patch([Path("src/lib.rs")])
+        patch_sha = hashlib.sha256(patch_now.encode("utf-8")).hexdigest()
+        nudge_bb = {
+            "_pending_det_qa_nudge": {
+                "patch_sha256": patch_sha,
+                "items": [{"path": "src/lib.rs", "line": 1, "label": "src/lib.rs:1", "tokens": ["src/lib.rs", ":1", "lib.rs"]}],
+            }
+        }
+        fix_act = {"files_read": [], "read_excerpts": {}}
+        fix_handoff, fix_holder = ma._make_handoff_tools("fixer", st, nudge_bb, fix_act, allow_escalate=False)
+        submit_tool = {t.name: t for t in fix_handoff}["submit_for_qa"]
+        err_msg = submit_tool.invoke({"summary": "Done fixing"})
+        assert err_msg.startswith("Error:") and not fix_holder["done"]
+
+        ma._role._record_read_range(fix_act, "src/lib.rs", 1, 10, st._revision, 1)
+        ok_sub = submit_tool.invoke({"summary": "Checked src/lib.rs:1 sibling and confirmed only this branch needs updating."})
+        assert "Submitted" in ok_sub and fix_holder["done"] and "nudge_resolution_note" in nudge_bb
+
+        # 4. Verifier can REJECT on sibling_pattern_matches and APPROVE checks same_enclosing_fn reads
+        ver_act = {"files_read": [], "probe_results": [], "_session_read_ranges": [("src/lib.rs", 1, 5, st._revision, 1)]}
+        ver_bb = {
+            "_last_det_qa": {
+                "ok": True,
+                "reproduction": "paired_red_green",
+                "sibling_pattern_matches": [{"path": "src/lib.rs", "line": 42, "same_enclosing_fn": True}],
+                "sibling_dir_pattern_matches": [],
+            }
+        }
+        ver_handoff, _ = ma._make_handoff_tools("verifier", st, ver_bb, ver_act)
+        vmap = {t.name: t for t in ver_handoff}
+        app_err = vmap["submit_qa_decision"].invoke({"decision": "APPROVE", "summary": "looks ok"})
+        assert "Same-function sibling pattern" in app_err
+        rej_ok = vmap["submit_qa_decision"].invoke({
+            "decision": "REJECT", "summary": "missed sibling", "missing_requirements": ["Update src/lib.rs:42"],
+        })
+        assert "QA decision recorded: REJECT" in rej_ok
+
+        # 5. Unrelated-crate targeted existing_test probe cannot clear APPROVE on waived_tdd_cap
+        (repo / "other").mkdir(parents=True)
+        (repo / "other" / "Cargo.toml").write_text('[package]\nname = "other_pkg"\nversion = "0.1.0"\n', encoding="utf-8")
+        ver_other_handoff, _ = ma._make_handoff_tools(
+            "verifier",
+            st,
+            {"_last_det_qa": {"ok": True, "reproduction": "waived_tdd_cap", "selected": [Path("src/lib.rs")], "existing_test_smoke": []}},
+            {"probe_results": [{"probe_type": "existing_test", "status": "passed", "tests_passed": 3, "targeted": True, "manifest_path": "other/Cargo.toml", "package": "other_pkg"}]},
+        )
+        other_err = {t.name: t for t in ver_other_handoff}["submit_qa_decision"].invoke({"decision": "APPROVE", "summary": "other pkg passed"})
+        assert "Error: cannot APPROVE" in other_err
+
+        # 6. Grounded source REJECT succeeds after inspecting modified file + probing, while bare REJECT without reading/probing blocks
+        ver_bare_act = {"files_read": [], "probe_results": []}
+        ver_bare_handoff, _ = ma._make_handoff_tools(
+            "verifier", st, {"_last_det_qa": {"ok": True, "selected": [Path("src/lib.rs")]}}, ver_bare_act,
+        )
+        bare_rej = {t.name: t for t in ver_bare_handoff}["submit_qa_decision"].invoke({
+            "decision": "REJECT", "summary": "unclear", "objections": ["maybe wrong"],
+        })
+        assert bare_rej.startswith("Error:")
+
+        ver_grounded_act = {"files_read": ["src/lib.rs"], "probe_results": [{"probe_type": "assertion", "status": "passed", "tests_passed": 1}]}
+        ver_grounded_handoff, ver_grounded_holder = ma._make_handoff_tools(
+            "verifier", st, {"_last_det_qa": {"ok": True, "selected": [Path("src/lib.rs")]}}, ver_grounded_act,
+        )
+        grounded_rej = {t.name: t for t in ver_grounded_handoff}["submit_qa_decision"].invoke({
+            "decision": "REJECT", "summary": "wrong group", "objections": ["Rule registered in wrong group in `src/lib.rs` (`f`)."],
+        })
+        assert "QA decision recorded: REJECT" in grounded_rej and ver_grounded_holder["done"]
+
+        # 7. _det_qa_exhausted_audit prunes unpassed temporary test and returns ok=True unverified det_qa for Verifier
+        tmap["write_regression_test"].invoke({
+            "path": "tests/test_regression_unpassed.rs",
+            "content": "#[test] fn broken() { assert_eq!(1, 2); }\n",
+            "run_now": False,
+        })
+        audit_det = ma.run_deterministic_qa_checks(
+            st, {"signals": {}}, blackboard={"_det_qa_exhausted_audit": True},
+        )
+        assert audit_det["ok"] and audit_det["reproduction"] == "unverified"
+        assert not st.get_regression_targets()
+    finally:
+        st.close()
+
+
+def test_cosil_and_ckg_decoupled_modes_and_frontier_expansion(tmp_path):
+    """Verify independent CoSIL/CKG toggles and CKG-backed frontier expansion via read_file/rust_symbols."""
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    repo = tmp_path / "decoupled_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "decoupled"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "helper.rs").write_text(
+        "pub fn leaf_compute(x: i32) -> i32 {\n    x + 1\n}\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "lib.rs").write_text(
+        "pub mod helper;\nuse crate::helper::leaf_compute;\n"
+        "pub fn entry_api(x: i32) -> i32 {\n    leaf_compute(x)\n}\n",
+        encoding="utf-8",
+    )
+    for idx in range(7):
+        (repo / "src" / f"extra_{idx}.rs").write_text(f"pub fn f_{idx}() -> i32 {{ {idx} }}\n", encoding="utf-8")
+
+    # 1. CoSIL works independently when ckg_enabled=False (state.ckg is None)
+    t_nockg, st_nockg = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False, enable_ckg=False)
+    try:
+        assert st_nockg.ckg is None
+        ctx_nockg = ma._init_orchestration_ctx(
+            repo, "Fix runtime failure", "m", "k", None,
+            tools=t_nockg, state=st_nockg,
+            client=SimpleNamespace(_calls_made=0, _max_calls=60),
+            trace=None, max_api_calls=60, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+            prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver"),
+            role_callback_cls=None,
+            ckg_enabled=False,
+            cosil_enabled=True,
+        )
+        entry_nockg, _ = ma._graph._select_initial_entry_node(ctx_nockg, [], [])
+        assert entry_nockg == "navigator"
+        nav_act_nockg = {"read_excerpts": {}, "ckg_notes": {}, "files_read": [], "symbols_queried": [], "cosil_enabled": True}
+        nav_tools_nockg = {
+            t.name: t
+            for t in ma._wrap_tools_for_role(
+                "navigator", {t.name: t for t in t_nockg}, ["read_file"], [], {"done": False},
+                st_nockg, SimpleNamespace(_calls_made=0, _max_calls=60), 0, 20, nav_act_nockg,
+                blackboard=ctx_nockg.blackboard,
+            )
+        }
+        out_r = nav_tools_nockg["read_file"].invoke({"path": "src/lib.rs"})
+        assert "entry_api" in out_r
+        assert any(cn.get("path") == "src/lib.rs" for cn in nav_act_nockg.get("context_nodes", []))
+        wrap_nockg = ma._build_nav_wrapup_context(
+            "Fix runtime failure", ctx_nockg.issue_contract, st_nockg, nav_act_nockg, ctx_nockg.blackboard, [], "Submit",
+        )
+        assert "Verified Graph Context Nodes:" in wrap_nockg[0]["content"]
+    finally:
+        st_nockg.close()
+
+    # 2. Integrated mode expands visible_nodes on read_file & rust_symbols; cosil_enabled=False skips Soft Pruner
+    t_full, st_full = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False, enable_ckg=True)
+    try:
+        assert st_full.ckg is not None
+        bb_full = {"issue_contract": {"requested_symbols": ["entry_api"], "referenced_files": []}, "ckg_enabled": True, "cosil_enabled": True}
+        act_full = {"read_excerpts": {}, "ckg_notes": {}, "files_read": [], "symbols_queried": [], "cosil_enabled": True}
+        nav_full = {
+            t.name: t
+            for t in ma._wrap_tools_for_role(
+                "navigator", {t.name: t for t in t_full}, ["read_file", "rust_symbols", "inspect_rust_neighborhood"], [],
+                {"done": False}, st_full, SimpleNamespace(_calls_made=0, _max_calls=60), 0, 20, act_full,
+                blackboard=bb_full,
+            )
+        }
+        nav_full["read_file"].invoke({"path": "src/lib.rs"})
+        assert any("src/helper.rs" in v for v in act_full.get("visible_nodes", []))
+        nav_full["rust_symbols"].invoke({"name": "leaf_compute", "exact": True})
+        assert "src/lib.rs:entry_api" in act_full.get("visible_nodes", [])
+        nav_full["inspect_rust_neighborhood"].invoke({"target": "src/lib.rs", "discard_node": "src/helper.rs"})
+        assert "src/helper.rs" in act_full.get("pruned_nodes", [])
+
+        # CKG-only (cosil_enabled=False): keeps reads without Soft Pruner gating and skips reflective alignment
+        ctx_nocosil = ma._init_orchestration_ctx(
+            repo, "Fix entry_api", "m", "k", None,
+            tools=t_full, state=st_full,
+            client=SimpleNamespace(_calls_made=0, _max_calls=60),
+            trace=None, max_api_calls=60, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+            prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver"),
+            role_callback_cls=None,
+            ckg_enabled=True,
+            cosil_enabled=False,
+        )
+        act_nocosil = ctx_nocosil.nav_activity
+        nav_nocosil = {
+            t.name: t
+            for t in ma._wrap_tools_for_role(
+                "navigator", {t.name: t for t in t_full}, ["read_file"], [],
+                {"done": False}, st_full, SimpleNamespace(_calls_made=0, _max_calls=60), 0, 20, act_nocosil,
+                blackboard=ctx_nocosil.blackboard,
+            )
+        }
+        nav_nocosil["read_file"].invoke({"path": "src/extra_0.rs"})
+        assert not act_nocosil.get("pruned_nodes")
+        assert not act_nocosil.get("visible_nodes")
+        assert "src/extra_0.rs" in act_nocosil.get("read_excerpts", {})
+        two_chains = {
+            "candidate_chains": [
+                {"chain_id": "C1", "nodes": [{"path": "src/lib.rs"}]},
+                {"chain_id": "C2", "nodes": [{"path": "src/helper.rs"}]},
+            ],
+        }
+        assert ma._run_nav_reflective_alignment(
+            ctx_nocosil, [object()], {"done": False, "payload": None}, two_chains,
+            nav_auto_synthesized=True, nav_outcome="budget",
+        ) is two_chains
+
+        # 3. Excerpts use contiguous [WINDOW] without intra-procedural folding
+        (repo / "src" / "big_slice.rs").write_text(
+            "pub struct WinCfg;\n"
+            "pub fn huge_win(_c: &WinCfg) -> i32 {\n"
+            + "\n".join(f"    let w_{i} = {i};" for i in range(1, 140))
+            + "\n    w_70\n}\n",
+            encoding="utf-8",
+        )
+        st_full.ckg.invalidate_cache()
+        bb_window = {
+            "issue_contract": {"requested_symbols": ["huge_win"]},
+            "shared_read_excerpts": {
+                "src/big_slice.rs:1-80": "\n".join(f"{i}: let line_{i} = {i};" for i in range(1, 81)),
+            },
+        }
+        shared_window = ma._build_shared_context(
+            repo,
+            bb_window,
+            [{"chain_id": "C1", "nodes": [{"path": "src/big_slice.rs", "symbol": "huge_win", "line_start": 2, "line": 70, "role": "root_candidate"}]}],
+            max_chars=7500,
+            ckg=st_full.ckg,
+        )
+        assert "[WINDOW]" in shared_window
+        assert "[SLICED]" not in shared_window
+    finally:
+        st_full.close()
+
+
+def test_cosil_toml_blind_guard_and_ckg_anchor_precision(tmp_path):
+    """Verify Cargo.toml does not steal warm_keep, blind/reread .rs stays in shared cache, and prose words skip exact_name_match."""
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+    ckg_mod = _load("rust_ckg")
+
+    repo = tmp_path / "opt_repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "opt_repo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "version.rs").write_text("pub fn version() -> &'static str { \"1.0\" }\n", encoding="utf-8")
+    (repo / "src" / "helper.rs").write_text("pub fn leaf_op(x: i32) -> i32 { x + 1 }\n", encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text(
+        "pub mod version;\npub mod helper;\nuse crate::helper::leaf_op;\n"
+        "pub fn entry_point(x: i32) -> i32 { leaf_op(x) }\n",
+        encoding="utf-8",
+    )
+    for i in range(6):
+        (repo / "src" / f"pad_{i}.rs").write_text(f"pub fn pad_{i}() -> i32 {{ {i} }}\n", encoding="utf-8")
+
+    # 1. Plain prose word "Version" must not get exact_name_match=True; backticked `version` or snake_case `leaf_op` does
+    graph = ckg_mod.RustCodeGraph(repo)
+    hits_prose = graph.retrieve_relevant_items("Describe the bug.\nVersion: 1.0\nExpected behavior", top_k=3)
+    assert all(h["name"] != "version" or not h["exact_name_match"] for h in hits_prose)
+    hits_code = graph.retrieve_relevant_items("Fix `version` output and leaf_op", top_k=3)
+    assert any(h["name"] in ("version", "leaf_op") and h["exact_name_match"] for h in hits_code)
+
+    # 2. Cargo.toml does not enter context_nodes / pruned_nodes; blind .rs reads survive and surface [Graph Frontier]; wrap-up preserves files_read
+    t_list, st = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False, enable_ckg=True)
+    try:
+        ctx = ma._init_orchestration_ctx(
+            repo, "Describe the bug.\nVersion: 1.0\nExpected behavior", "m", "k", None,
+            tools=t_list, state=st, client=SimpleNamespace(_calls_made=0, _max_calls=60),
+            trace=None, max_api_calls=60, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+            prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver"),
+            role_callback_cls=None, skip_initial_navigator=True,
+        )
+        entry_node = ma._graph._init_direct_fixer_state(ctx)
+        assert entry_node == "navigator"
+        assert ctx.blackboard.get("shared_read_excerpts") == {}
+        assert not ctx.blackboard.get("ckg_impact_consumers")
+
+        act = {"read_excerpts": {}, "ckg_notes": {}, "files_read": ["Cargo.toml", "src/lib.rs", "src/helper.rs"], "symbols_queried": [], "cosil_enabled": True}
+        nav = {
+            t.name: t
+            for t in ma._wrap_tools_for_role(
+                "navigator", {t.name: t for t in t_list}, ["read_file", "rust_symbols"], [],
+                {"done": False}, st, SimpleNamespace(_calls_made=0, _max_calls=60), 0, 20, act,
+                blackboard=ctx.blackboard,
+            )
+        }
+        nav["read_file"].invoke({"path": "Cargo.toml"})
+        assert not act.get("context_nodes")
+        assert not act.get("pruned_nodes")
+
+        out_lib = nav["read_file"].invoke({"path": "src/lib.rs"})
+        assert "[Graph Frontier (visible_nodes):" in out_lib
+        nav["read_file"].invoke({"path": "src/pad_0.rs"})
+        nav["read_file"].invoke({"path": "src/pad_1.rs"})
+        assert "src/pad_1.rs" in act.get("read_excerpts", {})
+        assert "src/pad_1.rs" not in (act.get("pruned_nodes") or [])
+
+        wrap_ctx = ma._build_nav_wrapup_context(
+            ctx.issue, ctx.issue_contract, st, act, ctx.blackboard, [], "Submit now",
+        )
+        assert "Navigator Production .rs Files Read: src/lib.rs, src/helper.rs" in wrap_ctx[0]["content"]
+
+        # 3. _smoke_gate_report appends Paired Red-Green guidance when no paired regression exists
+        gate = ma._smoke_gate_report(st, [{
+            "target": "lib", "status": "failed", "baseline_status": "passed",
+            "details": "test old_assert ... FAILED", "tests_executed": 1,
+        }])
+        assert gate["blocking"] and "New existing-test regression" in gate["blocking"][0]
+        assert "Paired Red-Green" in gate["blocking"][0]
+    finally:
+        st.close()
+
+
+def test_post_slicing_p0_p2_optimizations(tmp_path, monkeypatch):
+    """Verify P0-P2 fixes: det_qa_exhausted_audit NameError, Verifier->Suggester escalation, proc-macro routing, cousin siblings, lifetime waiver, CoSIL rust_symbols/search_code, header guard, and integration/proc-macro QA gates."""
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+    ckg_mod = _load("rust_ckg")
+    prompts_stub = SimpleNamespace(NAVIGATOR_PROMPT="nav", SUGGESTER_PROMPT="sug", FIXER_PROMPT="fix", VERIFIER_PROMPT="ver")
+
+    # 1. P0-1 & P0-2: det_qa_exhausted_audit does not raise NameError, and Verifier repeated REJECT escalates to Suggester
+    d1 = tmp_path / "p0_repo"
+    d1.mkdir()
+    r1 = _setup_fake_repo(d1)
+    t1, st1 = tools_mod.make_tools(r1, post_strip_check=False, require_reproduction=True)
+    try:
+        role_seq = []
+        sug_prompts = []
+
+        def fake_role_p0(role, sys_p, user_p, *a, **kw):
+            role_seq.append(role)
+            if role == "fixer":
+                (st1.root / "src" / "lib.rs").write_text("pub fn bug() -> i32 { 1 }\n", encoding="utf-8")
+                st1.originals[Path("src/lib.rs")] = (b"pub fn bug() -> i32 { 0 }\n", 0o644, 0)
+                return {"action": "qa", "summary": "edited"}, "handoff"
+            if role == "verifier":
+                if "suggester" not in role_seq:
+                    return {
+                        "decision": "REJECT",
+                        "summary": "Still wrong cfg check",
+                        "missing_requirements": ["Parse cfg attribute instead of literal string match"],
+                        "objections": ["String match on #[cfg(test)] misses cfg(all(test, foo))"],
+                    }, "handoff"
+                return {"decision": "APPROVE", "summary": "fixed cleanly"}, "handoff"
+            sug_prompts.append(user_p)
+            return {
+                "action": "plan",
+                "selected_chain_id": "C1",
+                "arbitration_rationale": "Parse cfg tree properly",
+                "ordered_edits": [{"file": "src/lib.rs", "description": "parse cfg attrs"}],
+            }, "handoff"
+
+        with monkeypatch.context() as mp:
+            # 1a. End-to-end det_qa_exhausted_audit runs without NameError on _call_extract_selected
+            st1._regression_compile_failures = 0
+            aud_seq = []
+
+            def fake_role_aud(role, sys_p, user_p, *a, **kw):
+                aud_seq.append(role)
+                if role == "fixer":
+                    st1.originals[Path("src/lib.rs")] = (b"pub fn bug() -> i32 { 0 }\n", 0o644, 0)
+                    (st1.root / "src" / "lib.rs").write_text("pub fn bug() -> i32 { 1 }\n", encoding="utf-8")
+                    return {"action": "qa", "summary": "fix without test"}, "handoff"
+                return {"decision": "APPROVE", "summary": "verified"}, "handoff"
+
+            mp.setattr(ma, "_run_role_agent", fake_role_aud)
+            aud_patch = ma.run_graph_agent(
+                r1, "Fix bug", "m", "k", tools=t1, state=st1,
+                client=SimpleNamespace(_calls_made=0, _max_calls=120, remaining_calls=90),
+                trace=None, max_api_calls=120, compress_fn=lambda m: m,
+                create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+                prompts_mod=prompts_stub, skip_initial_navigator=True,
+            )
+            assert "verifier" in aud_seq and "pub fn bug() -> i32 { 1 }" in aud_patch
+
+            # 1b. Verifier repeated REJECT -> Suggester escalation (P0-2) on clean repo/state
+            d1b = tmp_path / "p0_esc_repo"
+            d1b.mkdir()
+            r1b = _setup_fake_repo(d1b)
+            t1b, st1b = tools_mod.make_tools(r1b, post_strip_check=False, require_reproduction=True)
+            try:
+                st1b._passed_regressions = {(Path("Cargo.toml"), "reg")}
+                st1b.get_regression_targets = lambda: {(Path("Cargo.toml"), "reg"): {"is_in_module": False, "path": Path("tests/r.rs"), "name": "reg", "content": ""}}
+                st1b._reproduced_regressions = {(Path("Cargo.toml"), "reg"): {"clean_red": True}}
+                st1b._verified_revision = st1b._revision
+                edit_n = {"n": 0}
+
+                def fake_qa_esc(s, ic, **kw):
+                    return {
+                        "ok": True, "reason": "", "selected": [Path("src/lib.rs")],
+                        "hygiene": {"patch": f"diff --git a/src/lib.rs b/src/lib.rs\n+#{edit_n['n']}\n", "doctest_shifts": []},
+                        "missing_contract_apis": [], "existing_test_failures": [],
+                        "added_inline_tests": [], "modified_inline_tests": [],
+                        "static_manifest_tests": [], "existing_test_smoke": [],
+                        "untouched_paired_siblings": ["src/other_dummy.rs"],
+                        "reproduction": "paired_red_green", "passed_on_original": False,
+                        "post_strip_status": "passed",
+                    }
+
+                def fake_role_esc(role, sys_p, user_p, *a, **kw):
+                    role_seq.append(role)
+                    if role == "fixer":
+                        edit_n["n"] += 1
+                        st1b.originals[Path("src/lib.rs")] = (b"pub fn bug() -> i32 { 0 }\n", 0o644, 0)
+                        (st1b.root / "src" / "lib.rs").write_text(f"pub fn bug() -> i32 {{ {edit_n['n']} }}\n", encoding="utf-8")
+                        return {"action": "qa", "summary": "edited"}, "handoff"
+                    if role == "verifier":
+                        if "suggester" not in role_seq:
+                            return {
+                                "decision": "REJECT", "summary": "Still literal cfg check",
+                                "missing_requirements": ["Parse cfg attribute AST"],
+                                "objections": ["Literal #[cfg(test)] check fails for cfg(all(test, x))"],
+                            }, "handoff"
+                        return {"decision": "APPROVE", "summary": "verified parsed cfg"}, "handoff"
+                    sug_prompts.append(user_p)
+                    return {
+                        "action": "plan", "selected_chain_id": "C1",
+                        "arbitration_rationale": "Use AST cfg parsing",
+                        "ordered_edits": [{"file": "src/lib.rs", "description": "parse cfg"}],
+                    }, "handoff"
+
+                role_seq.clear()
+                mp.setattr(ma, "_run_role_agent", fake_role_esc)
+                mp.setattr(ma, "run_deterministic_qa_checks", fake_qa_esc)
+                out_patch = ma.run_graph_agent(
+                    r1b, "Fix bug", "m", "k", tools=t1b, state=st1b,
+                    client=SimpleNamespace(_calls_made=0, _max_calls=120, remaining_calls=90),
+                    trace=None, max_api_calls=120, compress_fn=lambda m: m,
+                    create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+                    prompts_mod=prompts_stub, skip_initial_navigator=True,
+                )
+                assert role_seq == ["fixer", "verifier", "fixer", "verifier", "suggester", "fixer", "verifier"]
+                assert sug_prompts and "VERIFIER QA REJECTION FEEDBACK TO RESOLVE" in sug_prompts[0]
+                assert out_patch
+            finally:
+                st1b.close()
+    finally:
+        st1.close()
+
+    # 2. P1-1: proc-macro facade skips direct_fixer_entry; _has_high_fanout catches >=2 struct_literal consumers & cross_binary
+    pm_repo = tmp_path / "pm_repo"
+    (pm_repo / "src").mkdir(parents=True)
+    (pm_repo / "Cargo.toml").write_text('[package]\nname = "pm_demo"\nversion = "0.1.0"\n\n[lib]\nproc-macro = true\n', encoding="utf-8")
+    (pm_repo / "src" / "lib.rs").write_text("pub fn pm_attr() {}\n", encoding="utf-8")
+    (pm_repo / "src" / "expand.rs").write_text("pub fn expand_item() {}\n", encoding="utf-8")
+    t_pm, st_pm = tools_mod.make_tools(pm_repo, post_strip_check=False, require_reproduction=False)
+    try:
+        ctx_pm = ma._init_orchestration_ctx(
+            pm_repo, "Fix `pm_attr` expansion bug with `Fn`", "m", "k", None,
+            tools=t_pm, state=st_pm, client=SimpleNamespace(_calls_made=0, _max_calls=80),
+            trace=None, max_api_calls=80, compress_fn=lambda m: m,
+            create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+            prompts_mod=prompts_stub, role_callback_cls=None, skip_initial_navigator=True,
+        )
+        assert ma._graph._init_direct_fixer_state(ctx_pm) == "navigator"
+    finally:
+        st_pm.close()
+
+    # 3. P1-2: cousin submodule sibling discovery + Unverified Fixer Excuse banner
+    cousin_repo = tmp_path / "cousin_repo"
+    (cousin_repo / "src" / "maps" / "array").mkdir(parents=True)
+    (cousin_repo / "src" / "maps" / "hash_map").mkdir(parents=True)
+    (cousin_repo / "Cargo.toml").write_text('[package]\nname = "maps_demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (cousin_repo / "src" / "lib.rs").write_text("pub mod maps;\n", encoding="utf-8")
+    (cousin_repo / "src" / "maps" / "mod.rs").write_text("pub mod array;\npub mod hash_map;\n", encoding="utf-8")
+    (cousin_repo / "src" / "maps" / "array" / "array.rs").write_text("pub fn update() {}\n", encoding="utf-8")
+    (cousin_repo / "src" / "maps" / "hash_map" / "per_cpu_hash_map.rs").write_text("pub fn update() {}\n", encoding="utf-8")
+    ckg_c = ckg_mod.RustCodeGraph(cousin_repo)
+    sibs_c = ma._contracts._collect_horizontal_sibling_candidates(
+        ckg_c, {"src/maps/array/array.rs"}, [], "Update all maps to accept borrowed values",
+    )
+    assert "src/maps/hash_map/per_cpu_hash_map.rs" in sibs_c
+    v_prompt_exc = ma._pt._build_verifier_prompt(
+        "Fix all branches", {},
+        {
+            "selected": [Path("src/lib.rs")],
+            "hygiene": {"patch": "+x"},
+            "sibling_pattern_matches": [{"path": "src/lib.rs", "line": 370, "same_enclosing_fn": True}],
+        },
+        SimpleNamespace(root=cousin_repo, _revision=1, stuck_status=lambda: {}, get_regression_targets=lambda: {}, _executed_test_targets=[]),
+        {"nudge_resolution_note": "Skipped line 370 deliberately"},
+    )
+    assert "Unverified Fixer Excuse" in v_prompt_exc
+
+    # 4. P1-3: _classify_tdd_waiver waives lifetime cleanup even with inconclusive post-strip timeout
+    waived, w_label, _ = ma._qa._classify_tdd_waiver(
+        SimpleNamespace(),
+        {"signals": {"mentions_lifetime_cleanup": True}},
+        [Path("src/lib.rs")],
+        blackboard={"scope_audit_mode": "lifetime"},
+        post_strip_status="inconclusive",
+    )
+    assert waived and w_label == "not_applicable_refactor"
+
+    # 5. P2-1 & P2-2: CoSIL search_code observation, symbol focus windowing, top-header bulk insert warning, and integration target gate
+    nav_act_sc = {"read_excerpts": {}, "ckg_notes": {}, "files_read": [], "symbols_queried": [], "cosil_enabled": True}
+    keep_sc, _ = ma._cosil.observe_navigation_tool(
+        "search_code", (), {"query": "per_cpu_hash_map"},
+        "src/maps/hash_map/per_cpu_hash_map.rs:1: pub fn update() {}",
+        activity=nav_act_sc, blackboard={"issue_contract": {"requested_symbols": ["update"]}},
+        state=SimpleNamespace(ckg=ckg_c), cache_hit=False, graph_provider=ckg_c, cosil_enabled=True,
+    )
+    assert not keep_sc and any(cn.get("path") == "src/maps/hash_map/per_cpu_hash_map.rs" for cn in nav_act_sc.get("context_nodes", []))
+
+    warn_hdr = tools_mod._top_use_rewrite_warning(
+        "use crate::a::Foo;\n\npub fn existing() {}\n",
+        "use crate::a::Foo;\npub enum AddedA { X }\npub trait AddedB {}\npub struct AddedC;\npub fn helper() {}\npub impl AddedC {}\n\npub fn existing() {}\n",
+        "src/round.rs",
+    )
+    assert "[Top-Header Conflict Warning" in warn_hdr
+
+    # Untested related integration target blocks Verifier APPROVE until probed
+    ver_int_tools, _ = ma._make_handoff_tools(
+        "verifier",
+        SimpleNamespace(root=cousin_repo, _revision=1, require_reproduction=False, _reproduction_notes={}, _compile_failed_regressions=set(), _passed_regression_configs={}),
+        {
+            "_last_det_qa": {
+                "ok": True, "reproduction": "paired_red_green", "selected": [Path("src/lib.rs")],
+                "existing_test_smoke": [], "untested_integration_targets": ["Cargo.toml:test"],
+                "related_existing_tests": ["tests/test.rs::gnu_smoke"],
+            },
+        },
+        {"files_read": ["src/lib.rs"], "probe_results": []},
+    )
+    int_err = {t.name: t for t in ver_int_tools}["submit_qa_decision"].invoke({"decision": "APPROVE", "summary": "looks ok"})
+    assert "related/snapshot integration test target(s)" in int_err
+
+
+def test_round2_fixes_proc_macro_smoke_target_macro_sibling_impl_mismatch_and_fallback(tmp_path, monkeypatch):
+    """Verify round-2 fixes: proc-macro summary, smoke test target matching, macro sibling detection, trait-impl mismatch suppression, and non-substantive fallback/replan."""
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+
+    # 1. _build_workspace_summary emits `proc-macro` for proc-macro crates and Verifier prompt warns on consumer-only edits
+    pm_ws = tmp_path / "pm_ws"
+    (pm_ws / "pm-macros" / "src").mkdir(parents=True)
+    (pm_ws / "consumer" / "src").mkdir(parents=True)
+    (pm_ws / "Cargo.toml").write_text('[workspace]\nmembers = ["pm-macros", "consumer"]\n', encoding="utf-8")
+    (pm_ws / "pm-macros" / "Cargo.toml").write_text(
+        '[package]\nname = "pm-macros"\nversion = "0.1.0"\n\n[lib]\nproc-macro = true\n', encoding="utf-8",
+    )
+    (pm_ws / "pm-macros" / "src" / "lib.rs").write_text("pub fn pm() {}\n", encoding="utf-8")
+    (pm_ws / "consumer" / "Cargo.toml").write_text('[package]\nname = "consumer"\nversion = "0.1.0"\n', encoding="utf-8")
+    (pm_ws / "consumer" / "src" / "lib.rs").write_text("pub fn parse_sec() {}\n", encoding="utf-8")
+    t_pm, st_pm = tools_mod.make_tools(pm_ws, post_strip_check=False, require_reproduction=False)
+    try:
+        ws_txt = ma._graph._build_workspace_summary(st_pm, issue="#[my_attr] failed")
+        assert "pm-macros (import: pm_macros, manifest: pm-macros/Cargo.toml, proc-macro)" in ws_txt
+        v_pm_prompt = ma._pt._build_verifier_prompt(
+            "#[my_attr] failed", {},
+            {
+                "selected": [Path("consumer/src/lib.rs")], "hygiene": {"patch": "+x"},
+                "unverified_proc_macro_producer": True, "proc_macro_crates": ["pm-macros/Cargo.toml"],
+            },
+            st_pm, {},
+        )
+        assert "Proc-Macro Producer vs Consumer Warning" in v_pm_prompt and "pm-macros/Cargo.toml" in v_pm_prompt
+    finally:
+        st_pm.close()
+
+    # 2. _find_untested_integration_targets recognizes passed `test:<target>` from smoke cache & normalizes `test:` prefix
+    int_repo = tmp_path / "int_repo"
+    (int_repo / "src").mkdir(parents=True)
+    (int_repo / "tests").mkdir(parents=True)
+    (int_repo / "Cargo.toml").write_text('[package]\nname = "int_demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (int_repo / "src" / "lib.rs").write_text("pub fn f() {}\n", encoding="utf-8")
+    (int_repo / "tests" / "test.rs").write_text("#[test] fn smoke() {}\n", encoding="utf-8")
+    (int_repo / "tests" / "extra.rs").write_text("#[test] fn more() {}\n", encoding="utf-8")
+    st_int = SimpleNamespace(
+        root=int_repo,
+        _executed_test_targets=[{"manifest": "Cargo.toml", "target": "test:extra", "status": "passed"}],
+        _existing_test_smoke_cache=((1,), [{"manifest": "Cargo.toml", "target": "test:test", "status": "passed"}]),
+    )
+    assert ma._qa._find_untested_integration_targets(st_int, [Path("src/lib.rs")]) == []
+
+    # 3. _detect_untouched_paired_methods catches macro invocation sibling with paired modifier variant in same file
+    mac_repo = tmp_path / "mac_repo"
+    (mac_repo / "src").mkdir(parents=True)
+    (mac_repo / "src" / "maps.rs").write_text(
+        "pub enum Map { HashMap, LruHashMap, PerCpuHashMap, PerCpuLruHashMap }\n"
+        "macro_rules! impl_try_from_map { ($t:tt) => {} }\n"
+        "impl_try_from_map!((K, V) {\n"
+        "    HashMap from HashMap|LruHashMap,\n"
+        "    PerCpuHashMap,\n"
+        "});\n",
+        encoding="utf-8",
+    )
+    mac_diff = (
+        "diff --git a/src/maps.rs b/src/maps.rs\n"
+        "--- a/src/maps.rs\n"
+        "+++ b/src/maps.rs\n"
+        "@@ -3,4 +3,4 @@ macro_rules! impl_try_from_map\n"
+        " impl_try_from_map!((K, V) {\n"
+        "-    HashMap,\n"
+        "+    HashMap from HashMap|LruHashMap,\n"
+        "     PerCpuHashMap,\n"
+    )
+    paired_hits = ma._detect_untouched_paired_methods(mac_diff, SimpleNamespace(root=mac_repo))
+    assert any("PerCpuHashMap" in h and "PerCpuLruHashMap" in h for h in paired_hits), paired_hits
+
+    # 4. E0491 with child trait-impl mismatch does NOT poison lifetime_error_files; fallback rejects comment-only patches
+    lt_repo = tmp_path / "lt_repo"
+    (lt_repo / "src").mkdir(parents=True)
+    (lt_repo / "Cargo.toml").write_text('[package]\nname = "lt_demo"\nversion = "0.1.0"\n', encoding="utf-8")
+    (lt_repo / "src" / "loader.rs").write_text("pub trait Loader { fn load(&self); }\n", encoding="utf-8")
+    (lt_repo / "src" / "loaders.rs").write_text("impl Loader for () { fn load(&self) {} }\n", encoding="utf-8")
+    t_lt2, st_lt2 = tools_mod.make_tools(lt_repo, post_strip_check=False, require_reproduction=False)
+    try:
+        diags_child = [{
+            "level": "error",
+            "code": "E0491",
+            "message": "in type `&mut LoadContext<'_>`, reference has a longer lifetime",
+            "spans": [{"file_name": "src/loaders.rs", "line_start": 1, "is_primary": True}],
+            "children": [{"level": "help", "message": "the lifetime requirements from the `impl` do not correspond to the requirements in the `trait`"}],
+        }]
+        st_lt2.record_check_result(101, diags_child)
+        assert st_lt2.lifetime_error_files() == {}
+        coord_lt2 = ma._repair_units.RepairUnitCoordinator(st_lt2, {t.name: t for t in t_lt2}, {})
+        unit_lt2 = {"unit_id": "u1", "paths": ["src/loader.rs", "src/loaders.rs"], "strict_scope": True, "baseline": {"files": {}}}
+        coord_lt2._record_unit_lifetime_errors(unit_lt2, json.dumps({"exit_code": 101, "diagnostics": diags_child}))
+        assert st_lt2.lifetime_error_files() == {}
+
+        # Non-substantive comment-only fallback is rejected cleanly even with no hygiene_conflicts
+        st_lt2.originals[Path("src/loader.rs")] = (b"pub trait Loader { fn load(&self); }\n", 0o644, 0)
+        (st_lt2.root / "src" / "loader.rs").write_bytes(b"// only a comment\npub trait Loader { fn load(&self); }\n")
+        fb_comment = ma._try_degraded_patch_fallback(st_lt2, allow_unverified_compiling=False, issue_contract={})
+        assert fb_comment == "" and st_lt2._fallback_blocked_regression is True
+    finally:
+        st_lt2.close()
+
+    # 5. Non-substantive comment-only det_qa retries once cleanly then escalates to suggester instead of looping to fallback
+    ns_dir = tmp_path / "ns_repo"
+    ns_dir.mkdir()
+    ns_repo = _setup_fake_repo(ns_dir)
+    t_ns, st_ns = tools_mod.make_tools(ns_repo, post_strip_check=False, require_reproduction=False)
+    try:
+        ns_seq = []
+        fix_cnt = 0
+        orig_bytes = (st_ns.root / "src" / "lib.rs").read_bytes()
+
+        def fake_role_ns(role, sys_p, user_p, *a, **kw):
+            nonlocal fix_cnt
+            ns_seq.append(role)
+            if role == "fixer":
+                fix_cnt += 1
+                st_ns.originals[Path("src/lib.rs")] = (orig_bytes, 0o644, 0)
+                if fix_cnt <= 2:
+                    (st_ns.root / "src" / "lib.rs").write_bytes(b"// dangling comment\n" + orig_bytes)
+                else:
+                    (st_ns.root / "src" / "lib.rs").write_bytes(b"pub fn add(a: i32, b: i32) -> i32 { a + b }\n")
+                return {"action": "qa", "summary": "done"}, "handoff"
+            if role == "suggester":
+                return {
+                    "action": "plan", "selected_chain_id": "C1",
+                    "arbitration_rationale": "Apply real code fix",
+                    "ordered_edits": [{"file": "src/lib.rs", "description": "fix add"}],
+                }, "handoff"
+            return {"decision": "APPROVE", "summary": "ok"}, "handoff"
+
+        with monkeypatch.context() as mp:
+            mp.setattr(ma, "_run_role_agent", fake_role_ns)
+            out_ns = ma.run_graph_agent(
+                ns_repo, "Fix add", "m", "k",
+                tools=t_ns, state=st_ns, client=SimpleNamespace(_calls_made=0, _max_calls=80, remaining_calls=60),
+                compress_fn=lambda m: m, create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+                prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="n", SUGGESTER_PROMPT="s", FIXER_PROMPT="f", VERIFIER_PROMPT="v"),
+                skip_initial_navigator=True, ckg_enabled=False, cosil_enabled=False, max_api_calls=80,
+            )
+        assert ns_seq == ["fixer", "fixer", "suggester", "fixer", "verifier"], ns_seq
+        assert "a + b" in out_ns
+    finally:
+        st_ns.close()
+
+
+def test_moderntestset_bugfixes_rpitit_units_smoke_and_diagnostics(tmp_path, monkeypatch):
+    import subprocess
+    ma = _load("multi_agent")
+    tools_mod = _load("tools")
+    diag_mod = _load("rust_diagnostics")
+    cargo_mod = _load("cargo_testing")
+
+    # 1. Long >2500-char cargo_check output in RepairUnitCoordinator.verify() preserves JSON parsing
+    #    and does NOT mark loader.rs with E0491 when untouched meta.rs has impl mismatch;
+    #    submit_repair_plan nudges when a [suspect] RPITIT trait unit omits its workspace impl file.
+    repo = tmp_path / "rpitit_long"
+    (repo / "src").mkdir(parents=True)
+    (repo / "Cargo.toml").write_text('[package]\nname = "rpitit_long"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text("pub mod loader;\npub mod meta;\n", encoding="utf-8")
+    (repo / "src" / "loader.rs").write_text(
+        "pub trait AssetLoader { fn load<'a>(&'a self, ctx: &'a mut u8) -> impl core::future::Future<Output = ()>; }\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "meta.rs").write_text(
+        "pub struct Dummy;\nimpl crate::loader::AssetLoader for Dummy { fn load<'a>(&'a self, _ctx: &'a mut u8) {} }\n",
+        encoding="utf-8",
+    )
+    t_list, st = tools_mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
+    try:
+        long_pad = "x" * 2200
+        long_payload = {
+            "status": "failed",
+            "exit_code": 101,
+            "diagnostics": [
+                {
+                    "level": "error",
+                    "code": "E0491",
+                    "message": f"in type `&mut Ctx`, reference has a longer lifetime ({long_pad})",
+                    "spans": [{"file_name": "src/meta.rs", "line_start": 2, "is_primary": True}],
+                    "children": [],
+                },
+                {
+                    "level": "error",
+                    "code": "E0195",
+                    "message": "`impl` item signature doesn't match `trait` item signature",
+                    "spans": [{"file_name": "src/meta.rs", "line_start": 2, "is_primary": True}],
+                    "children": [],
+                },
+            ],
+        }
+        tools_map = {t.name: t for t in t_list}
+        tools_map["cargo_check"] = SimpleNamespace(invoke=lambda args: json.dumps(long_payload))
+        coord = ma._repair_units.RepairUnitCoordinator(st, tools_map, {})
+        coord.configure({
+            "ordered_edits": [{"file": "src/loader.rs", "description": "elide loader"}],
+            "repair_units": [{
+                "unit_id": "u_loader", "description": "loader", "edit_indices": [0],
+                "depends_on": [], "refutation_signals": ["E0491"],
+                "verification": [{"tool": "cargo_check", "arguments": {"tests": True}}],
+            }],
+        }, [])
+        coord.select()
+        st.originals[Path("src/loader.rs")] = ((st.root / "src" / "loader.rs").read_bytes(), 0o644, 0)
+        (st.root / "src" / "loader.rs").write_text(
+            "pub trait AssetLoader { fn load(&self, ctx: &mut u8) -> impl core::future::Future<Output = ()>; }\n",
+            encoding="utf-8",
+        )
+        ok_v, _ = coord.verify(complete=False, summary="loader")
+        assert ok_v is False
+        assert st.lifetime_error_files() == {}
+        assert "src/meta.rs" in coord._unit("u_loader")["blocker"]
+
+        # Empty/preserve-only placeholder units are dropped in normalize_units
+        norm = ma._repair_units.normalize_units({
+            "ordered_edits": [
+                {"file": "src/loader.rs", "action": "preserve", "description": "keep closed"},
+                {"file": "src/meta.rs", "action": "modify", "description": "fix meta"},
+            ],
+            "repair_units": [
+                {"unit_id": "closed_refuted", "description": "refuted", "edit_indices": [0], "depends_on": []},
+                {"unit_id": "real_fix", "description": "fix", "edit_indices": [1], "depends_on": ["closed_refuted"]},
+            ],
+        }, [])
+        assert [u["unit_id"] for u in norm] == ["real_fix"]
+        assert norm[0]["depends_on"] == []
+
+        # submit_repair_plan lifetime impl co-unit check
+        scope_txt = (
+            "Crate-Wide Lifetime / Trait Inventory:\n"
+            "  * src/loader.rs: traits/trait-fns=1, pub-lt=2\n"
+            "- src/loader.rs:1 [suspect] [fn] load (pub trait AssetLoader): fn load<'a>(&'a self) -> impl Future<Output = ()>\n\n"
+            "Workspace Trait Impls:\n"
+            "- src/meta.rs:2 impl AssetLoader for Dummy\n"
+        )
+        bb_imp = {"scope_audit_mode": "lifetime", "horizontal_scope_text": scope_txt, "issue_contract": {}}
+        sug_t, sug_h = ma._make_handoff_tools("suggester", st, bb_imp, {"files_read": ["src/loader.rs", "src/meta.rs"]})
+        sub_p = next(t for t in sug_t if t.name == "submit_repair_plan")
+        imp_nudge = sub_p.invoke({
+            "selected_chain_id": "C1",
+            "arbitration_rationale": "Split trait and impl",
+            "ordered_edits": [
+                {"file": "src/loader.rs", "description": "elide"},
+                {"file": "src/meta.rs", "description": "sync impl"},
+            ],
+            "repair_units": [
+                {"unit_id": "u_trait", "description": "trait", "edit_indices": [0], "depends_on": []},
+                {"unit_id": "u_impl", "description": "impl", "edit_indices": [1], "depends_on": ["u_trait"]},
+            ],
+        })
+        assert "Scope Check Gate (lifetime impls)" in imp_nudge and "src/meta.rs" in imp_nudge and not sug_h["done"]
+    finally:
+        st.close()
+
+    # 2. _smoke_gate_report surfaces command_hint + schema snapshot hint;
+    #    direct_fixer_entry det_qa_exhausted escalates to navigator when budget allows.
+    st_sm = SimpleNamespace(
+        _revision=1,
+        _existing_test_failures=[],
+        _existing_test_smoke_cache=None,
+        get_regression_targets=lambda: {},
+        reproduced_cleanly=lambda: False,
+        _passed_regressions=set(),
+    )
+    gate = ma._smoke_gate_report(st_sm, [{
+        "manifest": "Cargo.toml",
+        "target": "test:federation",
+        "command_hint": "cargo test --manifest-path Cargo.toml --all-features --test federation",
+        "status": "failed",
+        "classification": "code",
+        "baseline_status": "passed",
+        "tests_executed": 1,
+        "details": "thread 'test_link_directive' panicked: schema was not up-to-date",
+        "observed_revision": 1,
+    }])
+    assert gate["blocking"]
+    assert "--all-features" in gate["blocking"][0]
+    assert "export_sdl" in gate["blocking"][0]
+
+    nav_dir = tmp_path / "nav_esc"
+    nav_dir.mkdir()
+    nav_repo = _setup_fake_repo(nav_dir)
+    t_nv, st_nv = tools_mod.make_tools(nav_repo, post_strip_check=False, require_reproduction=False)
+    try:
+        seq = []
+
+        def fake_role_nv(role, sp, up, *a, **kw):
+            seq.append(role)
+            if role == "fixer":
+                if "navigator" not in seq:
+                    return {"action": "qa", "summary": "try"}, "handoff"
+                st_nv.originals[Path("src/lib.rs")] = ((st_nv.root / "src" / "lib.rs").read_bytes(), 0o644, 0)
+                (st_nv.root / "src" / "lib.rs").write_text("pub fn add(a: i32, b: i32) -> i32 { a + b }\n", encoding="utf-8")
+                return {"action": "qa", "summary": "fixed"}, "handoff"
+            if role == "navigator":
+                return {
+                    "action": "localize",
+                    "summary": "Found src/lib.rs",
+                    "candidate_chains": [{"chain_id": "C1", "rationale": "x", "nodes": [{"path": "src/lib.rs", "symbol": "add", "role": "root_candidate"}]}],
+                    "reproduction_status": "not_reproduced",
+                }, "handoff"
+            return {"decision": "APPROVE", "summary": "ok"}, "handoff"
+
+        with monkeypatch.context() as mp:
+            mp.setattr(ma, "_run_role_agent", fake_role_nv)
+            out_nv = ma.run_graph_agent(
+                nav_repo, "Fix add", "m", "k",
+                tools=t_nv, state=st_nv, client=SimpleNamespace(_calls_made=0, _max_calls=150, remaining_calls=120),
+                compress_fn=lambda m: m, create_agent_fn=lambda **k: None, chat_model_factory=lambda *a, **kw: None,
+                prompts_mod=SimpleNamespace(NAVIGATOR_PROMPT="n", SUGGESTER_PROMPT="s", FIXER_PROMPT="f", VERIFIER_PROMPT="v"),
+                skip_initial_navigator=True, ckg_enabled=False, cosil_enabled=False, max_api_calls=150,
+            )
+        assert seq == ["fixer", "fixer", "fixer", "navigator", "fixer", "verifier"], seq
+        assert "a + b" in out_nv
+    finally:
+        st_nv.close()
+
+    # 3. Diagnostics prioritization puts errors ahead of warnings & captures runtime_abort
+    diags_many_warn = [
+        {"level": "warning", "code": "unused", "message": f"w{i}", "spans": [{"file_name": "a.rs", "line_start": i}]}
+        for i in range(15)
+    ] + [{"level": "error", "code": "E0308", "message": "mismatched types", "spans": [{"file_name": "b.rs", "line_start": 1}]}]
+    kept_c, _ = cargo_mod._compact_diagnostics(diags_many_warn, max_warnings=5, max_errors=12)
+    kept_r, _ = diag_mod.compact_diagnostics(diags_many_warn, max_warnings=5, max_errors=12)
+    assert kept_c[0]["level"] == "error" and kept_r[0]["level"] == "error"
+
+    abort_details = cargo_mod._extract_test_failure_details(
+        "", stderr="thread 'large_pod' has overflowed its stack\nfatal runtime error: stack overflow, aborting\n",
+        failed_target="test_regression_large_pod",
+    )
+    assert abort_details and abort_details[0]["kind"] == "runtime_abort"
+    assert "overflowed its stack" in abort_details[0]["output"]
+
+
+
+
+

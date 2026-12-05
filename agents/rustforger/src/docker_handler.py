@@ -272,6 +272,7 @@ def process_instance(instance_info):
         str(data_dir / 'rb_all_bug_report.json'): {'bind': '/RTAgent/data/rb_all_bug_report.json', 'mode': 'ro'},
         os.path.join(base_dir, 'src'): {'bind': '/RTAgent/src', 'mode': 'ro'},
         os.path.join(base_dir, 'rustforger-tracer'): {'bind': '/RTAgent/rustforger-tracer', 'mode': 'ro'},
+        os.path.join(os.path.dirname(base_dir), 'shared'): {'bind': '/RTAgent/shared', 'mode': 'ro'},
         '/home/xupeicai/xpc/envs/rustbench': {'bind': '/home/xupeicai/xpc/envs/rustbench', 'mode': 'ro'},
         '/home/xupeicai/xpc/glibc-2.28-runtime': {'bind': '/home/xupeicai/xpc/glibc-2.28-runtime', 'mode': 'ro'},
         '/home/xupeicai/xpc/gcc-12': {'bind': '/home/xupeicai/xpc/gcc-12', 'mode': 'ro'},
@@ -307,7 +308,7 @@ def process_instance(instance_info):
         network_mode=network,
         volumes=volumes_map,
         environment={
-            **{key: os.environ[key] for key in ("BASE_URL", "API_KEY", "MODEL", "GITHUB_TOKEN", "API_LIMIT", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NO_PROXY", "no_proxy") if key in os.environ},
+            **{key: os.environ[key] for key in ("BASE_URL", "API_KEY", "MODEL", "GITHUB_TOKEN", "API_LIMIT", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NO_PROXY", "no_proxy", "RUSTBENCH_FALLBACK_PROXY") if key in os.environ},
             "CARGO_TARGET_DIR": "/home/rust_target",
             "LD_LIBRARY_PATH": "/home/xupeicai/xpc/gcc-12/lib:/home/xupeicai/xpc/gcc-12/x86_64-conda-linux-gnu/lib",
             "LANGCHAIN_OPENAI_TCP_KEEPALIVE": "0",

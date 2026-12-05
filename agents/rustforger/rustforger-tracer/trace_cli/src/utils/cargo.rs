@@ -90,8 +90,10 @@ pub fn update_cargo_toml_with_deps(
         }
     }
 
-    fs::write(cargo_toml_path, doc.to_string())
-        .with_context(|| format!("Failed to write Cargo.toml: {}", cargo_toml_path.display()))?;
+    if !stats.added.is_empty() {
+        fs::write(cargo_toml_path, doc.to_string())
+            .with_context(|| format!("Failed to write Cargo.toml: {}", cargo_toml_path.display()))?;
+    }
 
     Ok(stats)
 }
@@ -140,8 +142,10 @@ pub fn remove_dependencies_from_cargo_toml(cargo_toml_path: &Path) -> Result<Dep
         }
     }
 
-    fs::write(cargo_toml_path, doc.to_string())
-        .with_context(|| format!("Failed to write Cargo.toml: {}", cargo_toml_path.display()))?;
+    if !stats.added.is_empty() {
+        fs::write(cargo_toml_path, doc.to_string())
+            .with_context(|| format!("Failed to write Cargo.toml: {}", cargo_toml_path.display()))?;
+    }
 
     Ok(stats)
 }

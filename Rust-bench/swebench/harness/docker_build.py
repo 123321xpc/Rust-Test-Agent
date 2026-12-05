@@ -1,3 +1,4 @@
+import collections
 import logging
 import os
 import re
@@ -31,6 +32,20 @@ from swebench.harness.docker_utils import (
 
 ansi_escape = re.compile(r"\x1B\[[0-?]*[ -/]*[@-~]")
 _evaluated_tasks_lock = threading.Lock()
+
+DEFAULT_EVAL_CPUS = "8"
+DEFAULT_EVAL_MEMORY = "16g"
+DEFAULT_EVAL_CARGO_BUILD_JOBS = "4"
+DEFAULT_EVAL_PIDS_LIMIT = "2048"
+
+
+def _resolve_eval_setting(key: str, default: str | None) -> str | None:
+    """Return an optional evaluation container setting, treating empty or '0' as disabled."""
+    raw = os.environ.get(key, default)
+    if raw is None:
+        return None
+    value = str(raw).strip()
+    return value if value and value != "0" else None
 
 
 def _record_evaluated_task(instance_id: str) -> None:
@@ -171,15 +186,16 @@ def build_image(
             text=True,
             env=build_env,
         )
-        buildlog = ""
+        buildlog_tail = collections.deque(maxlen=200)
         for line in process.stdout:
             chunk_stream = ansi_escape.sub("", line)
-            logger.info(chunk_stream.strip())
-            buildlog += chunk_stream
+            stripped_line = chunk_stream.strip()
+            logger.info(stripped_line)
+            buildlog_tail.append(stripped_line)
         returncode = process.wait()
         if returncode != 0:
             raise docker.errors.BuildError(
-                f"docker build exited with status {returncode}", buildlog
+                f"docker build exited with status {returncode}", "\n".join(buildlog_tail)
             )
         logger.info("Image built successfully!")
     except docker.errors.BuildError as e:
@@ -580,6 +596,22 @@ def build_container(
         # config = MAP_REPO_VERSION_TO_SPECS[test_spec.repo]
         user = "root" if not config.get("execute_test_as_nonroot", False) else "nonroot"
         nano_cpus = config.get("nano_cpus")
+        if nano_cpus is None:
+            cpus_setting = _resolve_eval_setting("RUSTBENCH_EVAL_CPUS", DEFAULT_EVAL_CPUS)
+            if cpus_setting:
+                nano_cpus = int(float(cpus_setting) * 1_000_000_000)
+        mem_limit = _resolve_eval_setting("RUSTBENCH_EVAL_MEMORY", DEFAULT_EVAL_MEMORY)
+        memswap_limit = (
+            _resolve_eval_setting("RUSTBENCH_EVAL_MEMORY_SWAP", mem_limit)
+            if mem_limit
+            else None
+        )
+        pids_setting = _resolve_eval_setting("RUSTBENCH_EVAL_PIDS_LIMIT", DEFAULT_EVAL_PIDS_LIMIT)
+        pids_limit = int(pids_setting) if pids_setting else None
+        cargo_jobs = _resolve_eval_setting("RUSTBENCH_EVAL_CARGO_BUILD_JOBS", DEFAULT_EVAL_CARGO_BUILD_JOBS)
+        test_threads = _resolve_eval_setting("RUSTBENCH_EVAL_TEST_THREADS", None)
+        tmpfs_size = _resolve_eval_setting("RUSTBENCH_EVAL_TMPFS_SIZE", None)
+
         host_btf_dir = Path("/sys/kernel/btf")
         volumes = {}
         if (host_btf_dir / "vmlinux").is_file():
@@ -591,47 +623,61 @@ def build_container(
         else:
             logger.info("Host kernel BTF file is unavailable; container will not have /sys/kernel/btf/vmlinux")
         cache_root = os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT")
-        container_environment = network_proxy_environment()
+        network_mode = os.environ.get("RUSTBENCH_EVAL_NETWORK_MODE", "").strip() or (
+            "none" if cache_root else "host"
+        )
+        container_environment = {} if network_mode == "none" else network_proxy_environment()
+        if cargo_jobs:
+            container_environment["CARGO_BUILD_JOBS"] = cargo_jobs
+        if test_threads:
+            container_environment["RUST_TEST_THREADS"] = test_threads
         if cache_root:
             for source, target, mode in (
-                ("registry/cache", "/root/.cargo/registry/cache", "rw"),
+                ("registry/cache", "/root/.cargo/registry/cache", "ro"),
                 ("registry/src", "/root/.cargo/registry/src", "rw"),
                 ("git", "/root/.cargo/git", "rw"),
                 ("lockfiles", "/cargo-cache/lockfiles", "ro"),
             ):
                 volumes[f"{cache_root}/{source}"] = {"bind": target, "mode": mode}
+            cache_dir = Path(cache_root)
+            for lock_name in (".package-cache", ".package-cache-mutate"):
+                host_lock = cache_dir / lock_name
+                try:
+                    if cache_dir.is_dir():
+                        host_lock.touch(exist_ok=True)
+                except OSError:
+                    pass
+                if host_lock.is_file() or not cache_dir.exists():
+                    volumes[f"{cache_root}/{lock_name}"] = {
+                        "bind": f"/root/.cargo/{lock_name}",
+                        "mode": "rw",
+                    }
             container_environment["CARGO_NET_OFFLINE"] = "true"
         # Create the container
         logger.info(f"Creating container for {test_spec.instance_id}...")
-        # if test_spec.repo == "asterinas/asterinas":
-        #     container = client.containers.create(
-        #         image=test_spec.instance_image_key,
-        #         name=test_spec.get_instance_container_name(run_id),
-        #         user=user,
-        #         privileged=True,
-        #         devices=["/dev/kvm:/dev/kvm"],
-        #         detach=True,
-        #         command="tail -f /dev/null",
-        #         nano_cpus=nano_cpus,
-        #         platform=test_spec.platform,
-        #     )
-        # else:
-        tmpfs_mount_options = {
-            "/workspace": "size=40g,exec"
+        create_kwargs = {
+            "image": test_spec.instance_image_key,
+            "name": test_spec.get_instance_container_name(run_id),
+            "user": user,
+            "detach": True,
+            "init": True,
+            "command": "tail -f /dev/null",
+            "platform": test_spec.platform,
+            "volumes": volumes,
+            "network_mode": network_mode,
+            "environment": container_environment,
         }
-        container = client.containers.create(
-            image=test_spec.instance_image_key,
-            name=test_spec.get_instance_container_name(run_id),
-            user=user,
-            detach=True,
-            command="tail -f /dev/null",
-            nano_cpus=nano_cpus,
-            platform=test_spec.platform,
-            tmpfs=tmpfs_mount_options,
-            volumes=volumes,
-            network_mode="host",
-            environment=container_environment,
-        )
+        if nano_cpus is not None:
+            create_kwargs["nano_cpus"] = nano_cpus
+        if mem_limit is not None:
+            create_kwargs["mem_limit"] = mem_limit
+        if memswap_limit is not None:
+            create_kwargs["memswap_limit"] = memswap_limit
+        if pids_limit is not None:
+            create_kwargs["pids_limit"] = pids_limit
+        if tmpfs_size:
+            create_kwargs["tmpfs"] = {"/workspace": f"size={tmpfs_size},exec"}
+        container = client.containers.create(**create_kwargs)
         logger.info(f"Container for {test_spec.instance_id} created: {container.id}")
         return container
     except Exception as e:

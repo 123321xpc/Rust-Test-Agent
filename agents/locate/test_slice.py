@@ -249,3 +249,53 @@ def test_summarize_horizontal_scope_prioritizes_centrality_and_traits(tmp_path):
     assert "AssetLoader" in lifetime
     assert "src/loader.rs" in lifetime
     assert "[suspect]" in lifetime
+
+
+def test_slicer_is_standalone_from_ckg_and_supports_contiguous_window_fallback(tmp_path):
+    """Verify rust_slicer loads without rust_ckg and renders contiguous [WINDOW] excerpts."""
+    import sys
+
+    removed_ckg = sys.modules.pop("rust_ckg", None)
+    try:
+        spec = importlib.util.spec_from_file_location("standalone_slicer_test", Path(__file__).with_name("rust_slicer.py"))
+        slicer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(slicer)
+        assert "rust_ckg" not in sys.modules
+    finally:
+        if removed_ckg is not None:
+            sys.modules["rust_ckg"] = removed_ckg
+
+    (tmp_path / "src").mkdir(parents=True)
+    body_lines = "\n".join(f"    let v_{i} = {i};" for i in range(1, 90))
+    (tmp_path / "src" / "big.rs").write_text(
+        f"pub struct BigCfg;\npub fn long_work(cfg: &BigCfg) -> i32 {{\n{body_lines}\n    v_45\n}}\n",
+        encoding="utf-8",
+    )
+    chains = [{
+        "chain_id": "C1",
+        "nodes": [{"path": "src/big.rs", "symbol": "long_work", "line_start": 2, "line_end": 92, "line": 46, "role": "root_candidate"}],
+    }]
+    bb_off = {"dynamic_observations": {"frames": [{"path": "src/big.rs", "line": 46, "symbol": "long_work"}], "symbols": ["long_work"]}}
+    win_txt, win_stats = slicer.build_sliced_snippet_context(
+        tmp_path, chains, blackboard=bb_off, max_display_lines=20, verbatim_root_max_lines=20,
+    )
+    assert "[WINDOW]" in win_txt and "[SLICED]" not in win_txt
+    assert "46: " in win_txt
+    assert win_stats["verbatim_ranges"] == []
+    assert "long_work" in win_stats["active_symbols"]
+
+    numbered_raw = "\n".join(f"{i}: let x_{i} = {i};" for i in range(1, 80))
+    ex_win = slicer.slice_shared_read_excerpt(
+        "src/big.rs:1-79", numbered_raw, blackboard=bb_off, chains=chains, max_display_lines=20,
+    )
+    assert ex_win["sliced"] is False and ex_win["truncated"] is True
+    assert "[SLICED]" not in ex_win["text"]
+
+    fake_state = SimpleNamespace(
+        ckg=None,
+        root=tmp_path,
+        _red_observations=[{"frames": [{"path": "src/big.rs", "line": 46, "symbol": "long_work"}], "failures": ["t1"]}],
+        _reproduced_regressions={},
+    )
+    dyn = slicer.extract_dynamic_observations(fake_state)
+    assert dyn["files"] == ["src/big.rs"] and dyn["symbols"] == ["long_work"]

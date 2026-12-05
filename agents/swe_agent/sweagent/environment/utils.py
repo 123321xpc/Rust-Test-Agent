@@ -99,14 +99,51 @@ def _cargo_cache_config(image_name: str = "") -> tuple[dict[str, str], dict[str,
     if shared_cache_root:
         env_vars["CARGO_NET_OFFLINE"] = "true"
         for source, target, mode in (
-            ("registry/cache", "/root/.cargo/registry/cache", "rw"),
+            ("registry/cache", "/root/.cargo/registry/cache", "ro"),
             ("registry/src", "/root/.cargo/registry/src", "rw"),
             ("git", "/root/.cargo/git", "rw"),
         ):
             host_path = str(Path(shared_cache_root) / source)
             volumes[host_path] = {"bind": target, "mode": mode}
             cli_mount_args.extend(["-v", f"{host_path}:{target}:{mode}"])
+        cache_dir = Path(shared_cache_root)
+        for lock_name in (".package-cache", ".package-cache-mutate"):
+            host_lock = cache_dir / lock_name
+            try:
+                if cache_dir.is_dir():
+                    host_lock.touch(exist_ok=True)
+            except OSError:
+                pass
+            if host_lock.is_file() or not cache_dir.exists():
+                host_path = str(host_lock)
+                target = f"/root/.cargo/{lock_name}"
+                volumes[host_path] = {"bind": target, "mode": "rw"}
+                cli_mount_args.extend(["-v", f"{host_path}:{target}:rw"])
     return env_vars, volumes, cli_mount_args
+
+
+def _resolve_resource_setting(key: str, default: str | None) -> str | None:
+    """Return an optional container resource limit, treating empty or '0' as disabled."""
+    raw = os.environ.get(key, default)
+    if raw is None:
+        return None
+    value = str(raw).strip()
+    return value if value and value != "0" else None
+
+
+def _container_resource_settings() -> dict[str, str | bool | None]:
+    """Resolve Docker resource limits aligned with suites/common/runner.py."""
+    memory = _resolve_resource_setting("RUSTBENCH_DOCKER_MEMORY", "32g")
+    memory_swap = _resolve_resource_setting("RUSTBENCH_DOCKER_MEMORY_SWAP", memory) if memory else None
+    privileged = os.environ.get("SWE_AGENT_PRIVILEGED", "").strip().lower() in {"1", "true", "yes"}
+    return {
+        "cpus": _resolve_resource_setting("RUSTBENCH_DOCKER_CPUS", "16"),
+        "memory": memory,
+        "memory_swap": memory_swap,
+        "pids_limit": _resolve_resource_setting("RUSTBENCH_DOCKER_PIDS_LIMIT", "2048"),
+        "cargo_jobs": _resolve_resource_setting("RUSTBENCH_CARGO_BUILD_JOBS", "8"),
+        "privileged": privileged,
+    }
 
 
 
@@ -369,14 +406,26 @@ def get_background_pids(container_obj: Container):
 
 def _get_non_persistent_container(ctr_name: str, image_name: str) -> tuple[subprocess.Popen, set[str]]:
     cargo_env, _, cargo_mount_args = _cargo_cache_config(image_name)
+    res = _container_resource_settings()
+    if res["cargo_jobs"]:
+        cargo_env["CARGO_BUILD_JOBS"] = str(res["cargo_jobs"])
     startup_cmd = [
         "docker",
         "run",
         "-i",
         "--rm",
-        "--privileged",
         "--net=host",
     ]
+    if res["privileged"]:
+        startup_cmd.append("--privileged")
+    if res["cpus"]:
+        startup_cmd.extend(("--cpus", str(res["cpus"])))
+    if res["memory"]:
+        startup_cmd.extend(("--memory", str(res["memory"])))
+    if res["memory_swap"]:
+        startup_cmd.extend(("--memory-swap", str(res["memory_swap"])))
+    if res["pids_limit"]:
+        startup_cmd.extend(("--pids-limit", str(res["pids_limit"])))
     startup_cmd.extend(cargo_mount_args)
     for key, value in _proxy_environment().items():
         startup_cmd.extend(("-e", f"{key}={value}"))
@@ -407,8 +456,11 @@ def _get_persistent_container(
     ctr_name: str, image_name: str, persistent: bool = False
 ) -> tuple[subprocess.Popen, set[str]]:
     cargo_env, cargo_volumes, _ = _cargo_cache_config(image_name)
+    res = _container_resource_settings()
     combined_env = _proxy_environment()
     combined_env.update(cargo_env)
+    if res["cargo_jobs"]:
+        combined_env["CARGO_BUILD_JOBS"] = str(res["cargo_jobs"])
 
     client = _docker_client()
     containers = client.containers.list(all=True, filters={"name": ctr_name})
@@ -426,25 +478,36 @@ def _get_persistent_container(
             msg = f"Unexpected container status: {container_obj.status}"
             raise RuntimeError(msg)
     else:
-        container_obj = client.containers.run(
-            image_name,
-            command="/bin/bash -l -m",
-            name=ctr_name,
-            stdin_open=True,
-            tty=True,
-            detach=True,
-            auto_remove=not persistent,
-            environment=combined_env,
-            volumes=cargo_volumes,
-            network_mode="host",
-        )
+        run_kwargs: dict[str, Any] = {
+            "command": "/bin/bash -l -m",
+            "name": ctr_name,
+            "stdin_open": True,
+            "tty": True,
+            "detach": True,
+            "auto_remove": not persistent,
+            "environment": combined_env,
+            "volumes": cargo_volumes,
+            "network_mode": "host",
+        }
+        if res["privileged"]:
+            run_kwargs["privileged"] = True
+        if res["cpus"]:
+            run_kwargs["nano_cpus"] = int(float(str(res["cpus"])) * 1_000_000_000)
+        if res["memory"]:
+            run_kwargs["mem_limit"] = str(res["memory"])
+        if res["memory_swap"]:
+            run_kwargs["memswap_limit"] = str(res["memory_swap"])
+        if res["pids_limit"]:
+            run_kwargs["pids_limit"] = int(str(res["pids_limit"]))
+        container_obj = client.containers.run(image_name, **run_kwargs)
         container_obj.start()
     startup_cmd = [
         "docker",
         "exec",
         "-i",
-        "--privileged",
     ]
+    if res["privileged"]:
+        startup_cmd.append("--privileged")
     for key, value in combined_env.items():
         startup_cmd.extend(("-e", f"{key}={value}"))
     startup_cmd.extend((ctr_name, "/bin/bash", "-l"))

@@ -171,3 +171,90 @@ def test_build_fault_chains_respects_owner_qualifier(tmp_path):
     paths = [n["path"] for ch in chains for n in ch.get("nodes", [])]
     assert "crates/train/src/progress.rs" in paths
     assert "crates/autodiff/src/lib.rs" not in paths
+
+
+def test_ckg_confidence_hub_damping_and_excluded_nodes(tmp_path):
+    """Verify BM25 raw/margin confidence fields, upward-only capped test slicing, hub damping, and excluded_nodes."""
+    ckg = _load_ckg()
+    root = tmp_path / "hub_ws"
+    (root / "crates" / "core" / "src").mkdir(parents=True)
+    (root / "crates" / "app" / "src").mkdir(parents=True)
+    (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/core", "crates/app"]\n', encoding="utf-8")
+    (root / "crates" / "core" / "Cargo.toml").write_text('[package]\nname = "my_core"\nversion = "0.1.0"\n', encoding="utf-8")
+    (root / "crates" / "app" / "Cargo.toml").write_text('[package]\nname = "my_app"\nversion = "0.1.0"\n', encoding="utf-8")
+    hub_callers = "\n".join(f"pub fn caller_{i}() {{ hub_fn(); }}" for i in range(35))
+    (root / "crates" / "core" / "src" / "lib.rs").write_text(
+        f"pub fn hub_fn() {{}}\n{hub_callers}\npub fn target_x() {{}}\n"
+        "pub fn entry_hub() { hub_fn(); target_x(); }\n",
+        encoding="utf-8",
+    )
+    (root / "crates" / "app" / "src" / "lib.rs").write_text(
+        "use my_core::target_x;\npub fn run_app() { target_x(); }\n",
+        encoding="utf-8",
+    )
+
+    graph = ckg.RustCodeGraph(root)
+    hits = graph.retrieve_relevant_items("run_app", top_k=3)
+    assert hits and hits[0]["exact_name_match"] is True
+    assert hits[0]["raw_struct_score"] >= 4.0 and hits[0]["top_margin"] > 1.0
+
+    sel = graph.select_tests_for_slice(["hub_fn"], ["crates/core/src/lib.rs"], max_hops=2)
+    assert len(sel["slice_symbols"]) <= 120
+    sel_upward_only = graph.select_tests_for_slice(["run_app"], ["crates/app/src/lib.rs"], max_hops=2)
+    assert "target_x" not in sel_upward_only["slice_symbols"]
+
+    chains_hub = graph.build_fault_chains(["hub_fn", "target_x"], issue_symbols=["target_x"])
+    assert len(chains_hub) == 2
+    assert "hub_damped" in chains_hub[0]["nodes"][0].get("slice_reasons", [])
+    assert chains_hub[0]["nodes"][0]["suspiciousness"] < chains_hub[1]["nodes"][0]["suspiciousness"]
+
+    chains_hop = graph.build_fault_chains(["entry_hub"], max_chains=1, max_depth=1)
+    assert chains_hop and [n["symbol"] for n in chains_hop[0]["nodes"]] == ["entry_hub", "target_x"]
+
+    chains_excl = graph.build_fault_chains(["target_x"], excluded_nodes={"crates/core/src/lib.rs"})
+    assert all(n["path"] != "crates/core/src/lib.rs" for ch in chains_excl for n in ch.get("nodes", []))
+
+
+def test_ckg_public_decoupled_interfaces(tmp_path):
+    """Verify CKG public query, alignment, and frontier-expansion interfaces are free of CoSIL coupling."""
+    import inspect
+
+    ckg = _load_ckg()
+    root = tmp_path / "decoupled_ckg"
+    (root / "src").mkdir(parents=True)
+    (root / "Cargo.toml").write_text('[package]\nname = "dec"\nversion = "0.1.0"\n', encoding="utf-8")
+    (root / "src" / "helper.rs").write_text(
+        "pub fn leaf_compute(x: i32) -> i32 {\n    x + 1\n}\n",
+        encoding="utf-8",
+    )
+    (root / "src" / "lib.rs").write_text(
+        "pub mod helper;\nuse crate::helper::leaf_compute;\npub fn entry_api(x: i32) -> i32 {\n    leaf_compute(x)\n}\n",
+        encoding="utf-8",
+    )
+
+    tool, graph = ckg.make_rust_ckg_tool(root)
+    assert "discard_node" not in inspect.signature(tool.func).parameters
+    assert len(graph.iter_parsed_files(exclude_tests=True)) == 2
+    assert "clone" in graph.generic_stopwords()
+
+    nb_plain = graph.query_neighborhood("src/lib.rs", include_structure_tree=False)
+    assert "structure_tree" not in nb_plain
+
+    aligned = graph.align_fault_chains([{
+        "chain_id": "C1",
+        "nodes": [{"path": "missing/path.rs", "symbol": "leaf_compute", "line_start": 1, "role": "root_candidate"}],
+    }])
+    assert aligned[0]["nodes"][0]["path"] == "src/helper.rs"
+    assert aligned[0]["nodes"][0]["line_start"] == 1
+
+    exp_file = graph.expand_frontier_neighbors(path="src/lib.rs")
+    assert exp_file["structured_hint"] is True
+    assert any("src/helper.rs" in nb for nb in exp_file["neighbors"])
+
+    exp_sym = graph.expand_frontier_neighbors(target="leaf_compute")
+    assert exp_sym["resolved_path"] == "src/helper.rs"
+    assert any("src/lib.rs:entry_api" == nb for nb in exp_sym["neighbors"])
+
+    (root / "src" / "extra.rs").write_text("pub fn extra_fn() {}\n", encoding="utf-8")
+    graph.invalidate_cache()
+    assert any(pf.rel_path == "src/extra.rs" for pf in graph.iter_parsed_files(exclude_tests=True))

@@ -293,7 +293,6 @@ def _contains_compression_placeholder(text: str) -> bool:
         "[earlier write omitted" in text
         or "[earlier read of '" in text
         or "... [omitted " in text
-        or "[slice omitted lines " in text
     )
 
 
@@ -976,7 +975,7 @@ def _apply_one_replacement(
             near_matches = [idx + 1 for idx, l in enumerate(target_lines) if first_line in l]
             if near_matches:
                 locs = ", ".join(str(m) for m in near_matches[:4])
-                extra_hint = f"\n[Region hint: the first line of old_text ('{first_line[:40]}...') was found near line(s): {locs}. Use read_lines to verify exact line contents]"
+                extra_hint = f"\n[Region hint: the first line of old_text ('{first_line[:40]}...') was found near line(s): {locs}. Use read_file(..., start_line=..., end_line=...) to verify exact line contents]"
     raise ValueError(f"old_text was not found.{extra_hint}")
 
 
@@ -1140,7 +1139,7 @@ def _edited_inline_test_warning(orig_code: str, updated_code: str, path_str: str
             f"[Inline-Test Isolation Warning in {path_str}]: edit touches pre-existing #[cfg(test)]/mod tests lines ({span_str}). "
             "Submission gate BLOCKS patches that modify pre-existing inline tests (which also risk test_patch merge conflicts). "
             "Leave existing inline tests untouched; if adding a struct field triggers E0063 only inside untouched #[cfg(test)] "
-            "lines, verify via cargo_check(tests=False) and a standalone tests/test_regression_*.rs test instead."
+            "lines, verify via cargo_test(check_only=True, tests=False) and a standalone tests/test_regression_*.rs test instead."
         )
     return ""
 
@@ -1208,28 +1207,46 @@ _TOP_USE_LINE_RE = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?use\s+[^;\n]+;$")
 
 
 def _top_use_rewrite_warning(orig_code: str, updated_code: str, path_str: str) -> str:
-    """Warn when pre-existing top-of-file module `use ...;` lines are removed or rewritten in place."""
+    """Warn when pre-existing top-of-file module `use ...;` lines are rewritten or items are bulk-inserted into the top import header."""
     if _is_non_prod_rust_path(path_str) or not orig_code or not updated_code:
         return ""
     orig_top_uses: list[str] = []
-    for raw_ln in orig_code.splitlines():
+    first_item_idx: int | None = None
+    orig_lines = orig_code.splitlines()
+    for idx, raw_ln in enumerate(orig_lines):
         stripped = raw_ln.strip()
         if raw_ln[:1] not in ("", " ", "\t") and _TOP_USE_LINE_RE.match(stripped) and stripped not in orig_top_uses:
             orig_top_uses.append(stripped)
         elif re.match(r"^(?:#\[cfg\(test\)\]|pub\s+(?:fn|struct|enum|trait|mod)\b|(?:async\s+|unsafe\s+)?(?:fn|struct|enum|trait|impl)\b)", raw_ln):
+            first_item_idx = idx
             break
     if not orig_top_uses:
         return ""
-    updated_stripped = {ln.strip() for ln in updated_code.splitlines()}
+    updated_lines = updated_code.splitlines()
+    updated_stripped = {ln.strip() for ln in updated_lines}
     rewritten = [u for u in orig_top_uses if u not in updated_stripped]
-    if not rewritten:
-        return ""
-    sample = ", ".join(repr(x) for x in rewritten[:3])
-    return (
-        f"[Top-Use Import Conflict Warning in {path_str}]: removed or rewrote pre-existing top-level `use` line(s) ({sample}). "
-        "Evaluation `test_patch` often adds imports next to original `use` lines and hits three-way merge conflicts if modified; "
-        "keep existing `use` lines verbatim and add new imports as separate `use` lines or qualified paths instead."
-    )
+    if rewritten:
+        sample = ", ".join(repr(x) for x in rewritten[:3])
+        return (
+            f"[Top-Use Import Conflict Warning in {path_str}]: removed or rewrote pre-existing top-level `use` line(s) ({sample}). "
+            "Evaluation `test_patch` often adds imports next to original `use` lines and hits three-way merge conflicts if modified; "
+            "keep existing `use` lines verbatim and add new imports as separate `use` lines or qualified paths instead."
+        )
+    if first_item_idx is not None and first_item_idx <= 30:
+        anchor_line = orig_lines[first_item_idx]
+        new_item_pos = next((i for i, ln in enumerate(updated_lines) if ln == anchor_line), None)
+        if new_item_pos is not None and new_item_pos - first_item_idx >= 5:
+            inserted_top = "\n".join(updated_lines[:new_item_pos])
+            if re.search(
+                r"(?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+|unsafe\s+)?(?:fn|struct|enum|trait|impl|mod)\b",
+                inserted_top,
+            ):
+                return (
+                    f"[Top-Header Conflict Warning in {path_str}]: inserted new item block(s) into the top module/import header "
+                    f"before original line {first_item_idx + 1}. Place new definitions below existing imports/items (before #[cfg(test)]) "
+                    "to avoid evaluation `test_patch` header merge conflicts."
+                )
+    return ""
 
 
 _UNTOUCHED_TEST_ADAPT_CODES = frozenset({
@@ -1746,6 +1763,22 @@ def _detect_modified_fn_names(replacements: list[tuple]) -> tuple[list[str], lis
             if name in new_types and (old_item != new_item) and (name, kind) not in changed_types:
                 changed_types.append((name, kind))
     return changed_fns, changed_types
+
+
+def diag_is_impl_trait_mismatch(err: dict[str, Any]) -> bool:
+    """Return True when a rustc error diagnostic or its child notes indicate a trait/impl signature mismatch."""
+    texts = [str(err.get("message") or "")]
+    for ch in (err.get("children") or ()):
+        if isinstance(ch, dict) and ch.get("message"):
+            texts.append(str(ch["message"]))
+    return any(
+        re.search(
+            r"(?:doesn't match|do not match|do not correspond|incompatible type).*?\btrait\b",
+            txt,
+            re.IGNORECASE,
+        )
+        for txt in texts
+    )
 
 
 def _remove_readonly(func, path, exc_info):
