@@ -29,6 +29,25 @@ def _load_proxy_fallback():
 
 _PROXY_FALLBACK = _load_proxy_fallback()
 ProxyFallbackHelper = _PROXY_FALLBACK.ProxyFallbackHelper
+resolve_fallback_proxy = _PROXY_FALLBACK.resolve_fallback_proxy
+resolve_llm_timeout = _PROXY_FALLBACK.resolve_llm_timeout
+
+
+def _extract_cached_tokens(usage):
+    """Extract provider-reported cached prompt token count when present."""
+    if not isinstance(usage, dict):
+        return None
+    prompt_details = usage.get('prompt_tokens_details')
+    input_details = usage.get('input_tokens_details')
+    candidates = (
+        prompt_details.get('cached_tokens') if isinstance(prompt_details, dict) else None,
+        input_details.get('cached_tokens') if isinstance(input_details, dict) else None,
+        usage.get('cache_read_input_tokens'),
+    )
+    for val in candidates:
+        if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+            return val
+    return None
 
 
 class TraceRecorder(BaseCallbackHandler):
@@ -43,6 +62,7 @@ class TraceRecorder(BaseCallbackHandler):
         self.input_tokens = 0
         self.output_tokens = 0
         self.total_tokens = 0
+        self.cached_tokens = 0
         self.responses_without_usage = 0
         self.transient_failures = 0
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -87,6 +107,9 @@ class TraceRecorder(BaseCallbackHandler):
                     self.output_tokens += out_tok
                     total = usage.get('total_tokens')
                     self.total_tokens += total if isinstance(total, int) and not isinstance(total, bool) else in_tok + out_tok
+                    cached = _extract_cached_tokens(usage)
+                    if cached is not None:
+                        self.cached_tokens += cached
                 elif 200 <= data.get('status', 0) < 300:
                     self.responses_without_usage += 1
             with self.path.open('a', encoding='utf-8') as handle:
@@ -96,6 +119,7 @@ class TraceRecorder(BaseCallbackHandler):
         with self.lock:
             return dict(api_calls=self.api_calls, input_tokens=self.input_tokens,
                         output_tokens=self.output_tokens, total_tokens=self.total_tokens,
+                        cached_tokens=self.cached_tokens,
                         responses_without_usage=self.responses_without_usage,
                         transient_failures=self.transient_failures)
 
@@ -169,24 +193,32 @@ class TraceHTTPClient(httpx.Client):
         server_error_retry_interval=DEFAULT_SERVER_ERROR_RETRY_INTERVAL,
         auth_error_retries=DEFAULT_AUTH_ERROR_RETRIES,
         transport_error_retries=DEFAULT_TRANSPORT_ERROR_RETRIES,
+        rate_limit_max_wait_seconds=None,
+        retry_backoff_max_interval=None,
         fallback_proxy=None,
+        base_url=None,
+        timeout=None,
     ):
-        super().__init__(timeout=180, follow_redirects=True)
+        resolved_timeout = resolve_llm_timeout(base_url) if timeout is None else timeout
+        resolved_proxy = resolve_fallback_proxy(fallback_proxy)
+        super().__init__(timeout=resolved_timeout, follow_redirects=True, trust_env=(resolved_proxy is None))
         self.recorder = recorder
         self.max_calls = max_calls
         self.server_error_retries = None if server_error_retries is None else max(0, int(server_error_retries))
         self.server_error_retry_interval = float(server_error_retry_interval)
         self.auth_error_retries = None if auth_error_retries is None else max(0, int(auth_error_retries))
         self.transport_error_retries = None if transport_error_retries is None else max(0, int(transport_error_retries))
+        self.rate_limit_max_wait_seconds = None if rate_limit_max_wait_seconds is None else max(0.0, float(rate_limit_max_wait_seconds))
+        self.retry_backoff_max_interval = None if retry_backoff_max_interval is None else max(self.server_error_retry_interval, float(retry_backoff_max_interval))
         self._calls = 0
         self._transient_failures = 0
         self._retried_server_errors = 0
         self._calls_lock = threading.Lock()
         self._active_request_id = threading.local()
         self._proxy_fallback = ProxyFallbackHelper(
-            fallback_proxy=fallback_proxy,
+            fallback_proxy=resolved_proxy,
             follow_redirects=True,
-            timeout=180,
+            timeout=resolved_timeout,
             on_fallback=self._record_proxy_fallback,
         )
 
@@ -200,7 +232,7 @@ class TraceHTTPClient(httpx.Client):
                 proxy=proxy_url,
                 error=clean_err,
             )
-        print(f"[API proxy fallback] Direct request failed ({clean_err}); switching to {proxy_url}", flush=True)
+        print(f"[API proxy fallback] Proxy {proxy_url} failed ({clean_err}); switching to direct", flush=True)
 
     def close(self):
         try:
@@ -208,7 +240,23 @@ class TraceHTTPClient(httpx.Client):
         finally:
             super().close()
 
-    def _wait_for_retry(self, request_id, retry_kind, status_code, retry_idx, retry_max, *, error=None):
+    def _compute_retry_wait(self, retry_idx, response=None):
+        if self.retry_backoff_max_interval is None:
+            return self.server_error_retry_interval
+        if response is not None:
+            raw_ra = response.headers.get("retry-after")
+            if raw_ra is not None:
+                try:
+                    ra_val = float(raw_ra.strip())
+                    if ra_val > 0:
+                        return min(self.retry_backoff_max_interval, max(self.server_error_retry_interval, ra_val))
+                except ValueError:
+                    pass
+        exp = max(0, min(int(retry_idx) - 1, 6))
+        return min(self.retry_backoff_max_interval, self.server_error_retry_interval * (2 ** exp))
+
+    def _wait_for_retry(self, request_id, retry_kind, status_code, retry_idx, retry_max, *, error=None, wait_seconds=None):
+        wait_s = self.server_error_retry_interval if wait_seconds is None else float(wait_seconds)
         with self._calls_lock:
             self._retried_server_errors += 1
         if self.recorder:
@@ -217,7 +265,7 @@ class TraceHTTPClient(httpx.Client):
                 status=status_code,
                 retry=retry_idx,
                 max_retries=retry_max,
-                wait_seconds=self.server_error_retry_interval,
+                wait_seconds=wait_s,
             )
             if error is not None:
                 payload["error"] = error
@@ -230,10 +278,11 @@ class TraceHTTPClient(httpx.Client):
             detail = clean_err or "transport error"
         print(
             f"[API {retry_kind}] {detail}; retrying in "
-            f"{self.server_error_retry_interval:g}s ({retry_idx}/{limit_label})...",
+            f"{wait_s:g}s ({retry_idx}/{limit_label})...",
             flush=True,
         )
-        time.sleep(self.server_error_retry_interval)
+        time.sleep(wait_s)
+        return wait_s
 
     @property
     def calls_made(self):
@@ -262,6 +311,7 @@ class TraceHTTPClient(httpx.Client):
         attempt = 0
         auth_attempt = 0
         transport_attempt = 0
+        rate_limit_waited = 0.0
         while True:
             with self._calls_lock:
                 self._calls += 1
@@ -313,6 +363,24 @@ class TraceHTTPClient(httpx.Client):
                 auth_attempt += 1
                 retry_kind, retry_idx, retry_max = "401", auth_attempt, self.auth_error_retries
             elif (transient_status or 500 <= response.status_code < 600) and self.server_error_retries != 0:
+                if (
+                    response.status_code == 429
+                    and self.rate_limit_max_wait_seconds is not None
+                    and rate_limit_waited >= self.rate_limit_max_wait_seconds
+                ):
+                    if self.recorder:
+                        self.recorder.record(
+                            'api_server_abort',
+                            request_id=request_id,
+                            status=429,
+                            retries=attempt,
+                            waited_seconds=rate_limit_waited,
+                        )
+                    raise APIServerError(
+                        429,
+                        attempt,
+                        f"Model API returned HTTP 429 after waiting {rate_limit_waited:.1f}s across {attempt} retries; aborting task",
+                    )
                 if self.server_error_retries is None or attempt < self.server_error_retries:
                     attempt += 1
                     retry_kind = str(response.status_code) if transient_status else "5xx"
@@ -327,7 +395,15 @@ class TraceHTTPClient(httpx.Client):
                         )
                     raise APIServerError(response.status_code, self.server_error_retries)
             if retry_kind is not None:
-                self._wait_for_retry(request_id, retry_kind, response.status_code, retry_idx, retry_max)
+                wait_s = self._compute_retry_wait(retry_idx, response)
+                if response.status_code == 429 and self.rate_limit_max_wait_seconds is not None:
+                    rem_wait = max(0.0, self.rate_limit_max_wait_seconds - rate_limit_waited)
+                    wait_s = min(wait_s, rem_wait)
+                waited = self._wait_for_retry(
+                    request_id, retry_kind, response.status_code, retry_idx, retry_max, wait_seconds=wait_s,
+                )
+                if response.status_code == 429:
+                    rate_limit_waited += waited
                 continue
             return response
 

@@ -1,1 +1,1 @@
-"""Multi-agent orchestration modules for agents/locate."""
+"""Multi-agent orchestration modules for agents/dsh-impr."""

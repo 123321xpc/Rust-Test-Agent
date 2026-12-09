@@ -76,3 +76,19 @@ def scheduled(tmp_path):
         yield ma, fixture, state, tools, p, coord
     finally:
         state.close()
+
+
+def test_cargo_test_check_only_supersedes_failed_cargo_check(policy):
+    p, state = policy
+    e1 = cargo(p, state, code=101, runtime=False, args={"manifest_path": "Cargo.toml"})
+    state._revision = 2
+    e2 = p.observe(
+        "cargo_test",
+        {"check_only": True, "manifest_path": "Cargo.toml", "timeout": 120},
+        json.dumps({"exit_code": 0, "status": "passed", "tests_executed": 0}),
+    )
+    assert e2 is not None
+    by_id = {e["evidence_id"]: e for e in p.data["evidence"]}
+    assert by_id[e2]["tool"] == "cargo_check"
+    assert by_id[e2]["arguments"] == {"manifest_path": "Cargo.toml"}
+    assert by_id[e1]["superseded_by"] == e2

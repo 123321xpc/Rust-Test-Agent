@@ -4,7 +4,6 @@ import json
 import os
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -36,7 +35,7 @@ def test_cli_appends_prediction(agent_module, monkeypatch, tmp_path):
     agent_module.main()
     assert json.loads(output.read_text(encoding="utf-8")) == {
         "instance_id": "owner__repo-1",
-        "model_name_or_path": "test__example-model",
+        "model_name_or_path": "dsh-impr__example-model",
         "model_patch": "diff --git a/a.rs b/a.rs\n",
     }
     assert run.call_args.args == (tmp_path.resolve(), "issue text", "example-model", "example-key", None)
@@ -45,36 +44,72 @@ def test_cli_appends_prediction(agent_module, monkeypatch, tmp_path):
     assert run.call_args.kwargs["rust_version"] == "1.72.0"
 
 
-def test_compress_history_messages_trims_old_tool_outputs(agent_module):
-    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+def test_cli_ablation_flags_and_portable_defaults(agent_module, monkeypatch, tmp_path):
+    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "http_proxy", "https_proxy", "DSH_IMPR_NETWORK_PROXY"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(agent_module, "NETWORK_PROXY", "")
+    agent_module.configure_network_proxy()
+    assert "HTTP_PROXY" not in os.environ and "HTTPS_PROXY" not in os.environ
 
-    msgs = [HumanMessage(content="issue text")]
-    for i in range(10):
-        msgs.append(AIMessage(content="", tool_calls=[{"id": f"call_{i}", "name": "read_lines", "args": {}}]))
-        if i == 0:
-            content = json.dumps({
-                "status": "passed",
-                "tests_executed": 42,
-                "failed_tests": [],
-                "test_output": "test " * 300,
-                "cargo_output": "Compiling " * 100,
-            })
-        else:
-            content = "\n".join(f"{j}: code line" for j in range(1, 40))
-        msgs.append(ToolMessage(content=content, tool_call_id=f"call_{i}"))
+    issue = tmp_path / "issue.txt"
+    issue.write_text("issue text", encoding="utf-8")
+    output = tmp_path / "results" / "predictions.jsonl"
+    monkeypatch.delenv("API_LIMIT", raising=False)
+    monkeypatch.setenv("MODEL", "example-model")
+    monkeypatch.setenv("API_KEY", "example-key")
+    monkeypatch.setattr(agent_module, "load_dotenv", lambda *_: None)
+    run = Mock(return_value="diff --git a/a.rs b/a.rs\n")
+    monkeypatch.setattr(agent_module, "run_agent", run)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "agent.py",
+            "--repo", str(tmp_path),
+            "--instance-id", "owner__repo-2",
+            "--issue-file", str(issue),
+            "--output", str(output),
+            "--rust-toolchain", "1.72.0",
+            "--topology", "single",
+            "--no-ckg",
+            "--no-cosil",
+            "--no-verifier-probe",
+            "--no-repair-units",
+            "--no-candidate-comparison",
+            "--no-diag-enrichment",
+            "--model-name-prefix", "custom",
+        ],
+    )
+    agent_module.main()
+    record = json.loads(output.read_text(encoding="utf-8").splitlines()[-1])
+    assert record["model_name_or_path"] == "custom__example-model"
+    ablat = run.call_args.kwargs["ablation"]
+    assert ablat.topology == "single"
+    assert not ablat.ckg_enabled and not ablat.cosil_enabled
+    assert not ablat.verifier_probe_enabled
+    assert not ablat.repair_units_enabled and not ablat.candidate_comparison_enabled
+    assert not ablat.diag_enrichment_enabled
 
-    compressed = agent_module._compress_history_messages(msgs, keep_recent_steps=3)
-    assert len(compressed) == len(msgs)
-    # First tool message (index 2) was cargo_test JSON -> compressed JSON
-    old_json = json.loads(compressed[2].content)
-    assert old_json["status"] == "passed"
-    assert old_json["tests_executed"] == 42
-    assert "note" in old_json
-    assert compressed[2].tool_call_id == "call_0"
-    # Second tool message (index 4) was multiline text -> compressed preview
-    assert "omitted" in compressed[4].content
-    assert len(compressed[4].content) < len(msgs[4].content)
-    # Recent tool messages (last 3: indices -5, -3, -1) kept intact
-    assert compressed[-1].content == msgs[-1].content
-    assert compressed[-3].content == msgs[-3].content
-    assert compressed[-5].content == msgs[-5].content
+    # --no-ckg alone automatically disables --no-cosil and --no-diag-enrichment
+    run_nockg = Mock(return_value="diff --git a/a.rs b/a.rs\n")
+    monkeypatch.setattr(agent_module, "run_agent", run_nockg)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "agent.py",
+            "--repo", str(tmp_path),
+            "--instance-id", "owner__repo-3",
+            "--issue-file", str(issue),
+            "--output", str(output),
+            "--rust-toolchain", "1.72.0",
+            "--no-ckg",
+        ],
+    )
+    agent_module.main()
+    nockg_ablat = run_nockg.call_args.kwargs["ablation"]
+    assert not nockg_ablat.ckg_enabled
+    assert not nockg_ablat.cosil_enabled
+    assert not nockg_ablat.diag_enrichment_enabled
+    assert run_nockg.call_args.kwargs["cosil_enabled"] is False
+    assert nockg_ablat.repair_units_enabled and nockg_ablat.candidate_comparison_enabled

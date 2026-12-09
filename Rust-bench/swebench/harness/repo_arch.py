@@ -90,13 +90,14 @@ class RepoArchitecture:
         assert module is not None
         return module
 
-    def get_full_path(self):
+    def get_full_path(self) -> str:
         current, path = self.parent, self.name
+        parts = [path] if path else []
         while current:
             if current.name:
-                path = f"{current.name}/{path}"
+                parts.append(current.name)
             current = current.parent
-        return path
+        return "/".join(reversed(parts))
 
 
 def get_repo_arch(
@@ -127,126 +128,71 @@ def get_repo_arch(
     return root
 
 
-def get_cargo_test_cmd(
-        root: RepoArchitecture, tests: list[str], flags: Optional[str] = None
-) -> list[str]:
+def _build_cargo_test_cmd(
+        root: RepoArchitecture,
+        tests: list[str],
+        flags: Optional[str] = None,
+        *,
+        all_features: bool = True,
+) -> Optional[list[str]]:
+    features_flag = " --all-features" if all_features else ""
     try:
-        submodule_test_dict = dict()
+        submodule_test_dict: dict[str, Optional[list[str]]] = {}
         for test_path in tests:
-            # assert .rs file
             if not test_path.endswith(".rs"):
                 continue
             test_segments = test_path.split("/")
-            test_dir, test_file, test_name = test_segments[:-1], test_segments[-1], test_segments[-1].removesuffix(".rs")
-            # find nearest cargo submodule
+            test_dir, test_file, test_name = (
+                test_segments[:-1],
+                test_segments[-1],
+                test_segments[-1].removesuffix(".rs"),
+            )
             module_path = root.find_module(test_dir).get_full_path()
-            # init submodule tests
+            prefix = f"{module_path}/" if module_path else ""
             if module_path not in submodule_test_dict:
-                submodule_test_dict[module_path] = list()
-            # try integration test
-            if f"{module_path}/tests/{test_file}" == test_path:
+                submodule_test_dict[module_path] = []
+            targets = (
+                (f"{prefix}tests/{test_file}", "--test"),
+                (f"{prefix}src/bin/{test_file}", "--bin"),
+                (f"{prefix}examples/{test_file}", "--example"),
+                (f"{prefix}benches/{test_file}", "--bench"),
+            )
+            matched_flag = next((flag for expected, flag in targets if expected == test_path), None)
+            if matched_flag is not None:
                 if isinstance(submodule_test_dict[module_path], list):
                     submodule_test_dict[module_path].append(
-                        f'cargo test --no-fail-fast --all-features --test "{test_name}"'
+                        f'cargo test --no-fail-fast{features_flag} {matched_flag} "{test_name}"'
                     )
-            # try bin test
-            elif f"{module_path}/src/bin/{test_file}" == test_path:
-                if isinstance(submodule_test_dict[module_path], list):
-                    submodule_test_dict[module_path].append(
-                        f'cargo test --no-fail-fast --all-features --bin "{test_name}"'
-                    )
-            # try example test
-            elif f"{module_path}/examples/{test_file}" == test_path:
-                if isinstance(submodule_test_dict[module_path], list):
-                    submodule_test_dict[module_path].append(
-                        f'cargo test --no-fail-fast --all-features --example "{test_name}"'
-                    )
-            # try bench test
-            elif f"{module_path}/benches/{test_file}" == test_path:
-                if isinstance(submodule_test_dict[module_path], list):
-                    submodule_test_dict[module_path].append(
-                        f'cargo test --no-fail-fast --all-features --bench "{test_name}"'
-                    )
-            # test all
             else:
                 submodule_test_dict[module_path] = None
-        cmds = list()
+        cmds: list[str] = []
         if flags:
             cmds.append(f'export RUSTFLAGS="{flags}"')
             cmds.append(f'export RUSTDOCFLAGS="{flags}"')
-        for module_path in submodule_test_dict:
+        for module_path, sub_cmds in submodule_test_dict.items():
             if module_path:
                 cmds.append(f'cd "{module_path}"')
-            if submodule_test_dict[module_path]:
-                cmds.extend(submodule_test_dict[module_path])
+            if sub_cmds:
+                cmds.extend(sub_cmds)
             else:
-                cmds.append(f"cargo test --no-fail-fast --all-features")
+                cmds.append(f"cargo test --no-fail-fast{features_flag}")
             if module_path:
                 cmds.append(f'cd {"../" * (module_path.count("/") + 1)}')
         return cmds
     except AssertionError:
         return None
+
+
+def get_cargo_test_cmd(
+        root: RepoArchitecture, tests: list[str], flags: Optional[str] = None
+) -> Optional[list[str]]:
+    return _build_cargo_test_cmd(root, tests, flags=flags, all_features=True)
 
 
 def get_cargo_test_cmd_wo_features(
         root: RepoArchitecture, tests: list[str], flags: Optional[str] = None
-) -> list[str]:
-    try:
-        submodule_test_dict = dict()
-        for test_path in tests:
-            # assert .rs file
-            if not test_path.endswith(".rs"):
-                continue
-            test_segments = test_path.split("/")
-            test_dir, test_file, test_name = test_segments[:-1], test_segments[-1], test_segments[-1].removesuffix(".rs")
-            # find nearest cargo submodule
-            module_path = root.find_module(test_dir).get_full_path()
-            # init submodule tests
-            if module_path not in submodule_test_dict:
-                submodule_test_dict[module_path] = list()
-            # try integration test
-            if f"{module_path}/tests/{test_file}" == test_path:
-                if isinstance(submodule_test_dict[module_path], list):
-                    submodule_test_dict[module_path].append(
-                        f'cargo test --no-fail-fast --test "{test_name}"'
-                    )
-            # try bin test
-            elif f"{module_path}/src/bin/{test_file}" == test_path:
-                if isinstance(submodule_test_dict[module_path], list):
-                    submodule_test_dict[module_path].append(
-                        f'cargo test --no-fail-fast --bin "{test_name}"'
-                    )
-            # try example test
-            elif f"{module_path}/examples/{test_file}" == test_path:
-                if isinstance(submodule_test_dict[module_path], list):
-                    submodule_test_dict[module_path].append(
-                        f'cargo test --no-fail-fast --example "{test_name}"'
-                    )
-            # try bench test
-            elif f"{module_path}/benches/{test_file}" == test_path:
-                if isinstance(submodule_test_dict[module_path], list):
-                    submodule_test_dict[module_path].append(
-                        f'cargo test --no-fail-fast --bench "{test_name}"'
-                    )
-            # test all
-            else:
-                submodule_test_dict[module_path] = None
-        cmds = list()
-        if flags:
-            cmds.append(f'export RUSTFLAGS="{flags}"')
-            cmds.append(f'export RUSTDOCFLAGS="{flags}"')
-        for module_path in submodule_test_dict:
-            if module_path:
-                cmds.append(f'cd "{module_path}"')
-            if submodule_test_dict[module_path]:
-                cmds.extend(submodule_test_dict[module_path])
-            else:
-                cmds.append(f"cargo test --no-fail-fast")
-            if module_path:
-                cmds.append(f'cd {"../" * (module_path.count("/") + 1)}')
-        return cmds
-    except AssertionError:
-        return None
+) -> Optional[list[str]]:
+    return _build_cargo_test_cmd(root, tests, flags=flags, all_features=False)
 
 
 def test_bitflags():

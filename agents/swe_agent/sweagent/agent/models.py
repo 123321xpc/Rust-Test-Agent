@@ -172,26 +172,31 @@ def _load_proxy_fallback():
     return mod
 
 
-ProxyFallbackHelper = _load_proxy_fallback().ProxyFallbackHelper
+_PROXY_FALLBACK = _load_proxy_fallback()
+ProxyFallbackHelper = _PROXY_FALLBACK.ProxyFallbackHelper
+resolve_fallback_proxy = _PROXY_FALLBACK.resolve_fallback_proxy
+resolve_llm_timeout = _PROXY_FALLBACK.resolve_llm_timeout
 
 
 class BudgetHTTPClient(httpx.Client):
     SERVER_ERROR_RETRY_INTERVAL = 5.0
 
-    def __init__(self, model, *, fallback_proxy: str | None = None):
+    def __init__(self, model, *, fallback_proxy: str | None = None, base_url: str | None = None):
+        resolved_timeout = resolve_llm_timeout(base_url)
+        resolved_proxy = resolve_fallback_proxy(fallback_proxy)
         # Avoid implicit redirect requests outside the task budget.
-        super().__init__(follow_redirects=False)
+        super().__init__(timeout=resolved_timeout, follow_redirects=False, trust_env=(resolved_proxy is None))
         self.model = model
         self._proxy_fallback = ProxyFallbackHelper(
-            fallback_proxy=fallback_proxy,
+            fallback_proxy=resolved_proxy,
             follow_redirects=False,
-            timeout=180.0,
+            timeout=resolved_timeout,
             on_fallback=self._log_proxy_fallback,
         )
 
     @staticmethod
     def _log_proxy_fallback(proxy_url: str, exc: BaseException) -> None:
-        logger.warning("[API proxy fallback] Direct request failed (%s); switching to %s", exc, proxy_url)
+        logger.warning("[API proxy fallback] Proxy %s failed (%s); switching to direct", proxy_url, exc)
 
     def close(self):
         try:
@@ -597,7 +602,7 @@ class InstantEmptySubmitTestModel(BaseModel):
         return action
 
 
-API_PROFILE_PREFIXES = {"yj": "YJ", "ollama1": "OLLAMA_1", "ollama2": "OLLAMA_2"}
+API_PROFILE_PREFIXES = {"yj": "YJ", "aliyun": "ALIYUN", "ollama2": "OLLAMA_2"}
 
 
 def resolve_api_env(api: str | None = None, api_limit: int | None = None, model: str | None = None) -> None:
@@ -646,5 +651,5 @@ def get_model(args: ModelArguments, commands: list[Command] | None = None):
     resolve_api_env()
     model_name = keys_config.get("MODEL")
     if not model_name:
-        raise ValueError("Set YJ_*/OLLAMA_1_*/OLLAMA_2_* (or MODEL and API_KEY) in the repository root .env file")
+        raise ValueError("Set YJ_*/ALIYUN_*/OLLAMA_2_* (or MODEL and API_KEY) in the repository root .env file")
     return OpenAIModel(replace(args, model_name=model_name), commands)

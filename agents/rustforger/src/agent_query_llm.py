@@ -68,29 +68,34 @@ def _load_proxy_fallback():
     raise ImportError("Cannot locate shared/proxy_fallback.py")
 
 
-ProxyFallbackHelper = _load_proxy_fallback().ProxyFallbackHelper
+_PROXY_FALLBACK = _load_proxy_fallback()
+ProxyFallbackHelper = _PROXY_FALLBACK.ProxyFallbackHelper
+resolve_fallback_proxy = _PROXY_FALLBACK.resolve_fallback_proxy
+resolve_llm_timeout = _PROXY_FALLBACK.resolve_llm_timeout
 
 
 class LimitedHTTPClient(httpx.Client):
     """Count HTTP attempts, including retries, for one repair task."""
 
-    def __init__(self, limit, trace=None, *, fallback_proxy=None):
-        super().__init__(timeout=180, follow_redirects=True)
+    def __init__(self, limit, trace=None, *, fallback_proxy=None, base_url=None, timeout=None):
+        resolved_timeout = resolve_llm_timeout(base_url) if timeout is None else timeout
+        resolved_proxy = resolve_fallback_proxy(fallback_proxy)
+        super().__init__(timeout=resolved_timeout, follow_redirects=True, trust_env=(resolved_proxy is None))
         self.trace = trace
         self.limit = limit
         self.calls = 0
         self.lock = threading.Lock()
         self._proxy_fallback = ProxyFallbackHelper(
-            fallback_proxy=fallback_proxy,
+            fallback_proxy=resolved_proxy,
             follow_redirects=True,
-            timeout=180,
+            timeout=resolved_timeout,
             on_fallback=self._record_proxy_fallback,
         )
 
     def _record_proxy_fallback(self, proxy_url, exc):
         if self.trace:
             self.trace.record("api_proxy_fallback", proxy=proxy_url, error=str(exc))
-        print(f"[API proxy fallback] Direct request failed ({exc}); switching to {proxy_url}", flush=True)
+        print(f"[API proxy fallback] Proxy {proxy_url} failed ({exc}); switching to direct", flush=True)
 
     def close(self):
         try:
@@ -136,14 +141,15 @@ def get_session_history(session_id: str):
     return message_history_store[session_id]
 
 def init_runnable(workspace_path: str, model_name: str, context_config: Optional[ContextConfig] = None, trace=None):
+    base_url = os.environ.get("BASE_URL") or None
     llm = ChatOpenAI(
         model_name=model_name,
         api_key=os.environ["API_KEY"],
-        base_url=os.environ.get("BASE_URL") or None,
+        base_url=base_url,
         temperature=0,
-        request_timeout=180,
+        request_timeout=resolve_llm_timeout(base_url),
         max_retries=3,
-        http_client=LimitedHTTPClient(get_api_limit(), trace=trace),
+        http_client=LimitedHTTPClient(get_api_limit(), trace=trace, base_url=base_url),
     )
 
     prompt_template = ChatPromptTemplate.from_messages([

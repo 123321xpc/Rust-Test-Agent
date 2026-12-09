@@ -34,6 +34,8 @@ def _load_mod(name: str, path: Path):
 
 
 _CONSTRAINTS = _load_mod("shared_file_constraints", _SHARED_DIR / "file_constraints.py")
+_PROXY_FALLBACK = _load_mod("shared_proxy_fallback", _SHARED_DIR / "proxy_fallback.py")
+resolve_llm_timeout = _PROXY_FALLBACK.resolve_llm_timeout
 _BACKEND = _load_mod("specrover_rust_search_backend", Path(__file__).with_name("rust_search_backend.py"))
 RustSearchBackend = _BACKEND.RustSearchBackend
 BugLocation = _BACKEND.BugLocation
@@ -258,7 +260,7 @@ def _call_chat(
         api_key=api_key,
         base_url=base_url,
         temperature=temperature,
-        timeout=180,
+        timeout=resolve_llm_timeout(base_url),
         max_retries=3,
         http_client=client,
         **kwargs,
@@ -282,7 +284,7 @@ def _call_chat(
                 api_key=api_key,
                 base_url=base_url,
                 temperature=temperature,
-                timeout=180,
+                timeout=resolve_llm_timeout(base_url),
                 max_retries=3,
                 http_client=client,
             )

@@ -1,4 +1,9 @@
+"""Select and verify the benchmark Rust toolchain and cache environment for one repair."""
+
+from __future__ import annotations
+
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -7,6 +12,18 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+_loader = sys.modules.get("_dsh_impr_loader")
+if _loader is None:
+    _spec = importlib.util.spec_from_file_location("_dsh_impr_loader", Path(__file__).with_name("_loader.py"))
+    _loader = importlib.util.module_from_spec(_spec)
+    sys.modules["_dsh_impr_loader"] = _loader
+    _spec.loader.exec_module(_loader)
+
+_config_mod = _loader.load_locate_module("config.py")
+_regex_mod = _loader.load_locate_module("regex_catalog.py")
+_ENV_CFG = _config_mod.DEFAULT_CONFIG.env
+
 
 def find_repo_crate_names(repo_path: Path) -> list[str]:
     """Find crate names declared in the repository's Cargo.toml manifests."""
@@ -20,7 +37,7 @@ def find_repo_crate_names(repo_path: Path) -> list[str]:
             m_path = Path(root_dir) / "Cargo.toml"
             try:
                 content = m_path.read_text(encoding="utf-8", errors="replace")
-                m = re.search(r'''\[package\][^\[]*?name\s*=\s*["']([^"']+)["']''', content, re.DOTALL)
+                m = _regex_mod.CARGO_PACKAGE_NAME_RE.search(content)
                 if m:
                     names.append(m.group(1).strip())
             except Exception:
@@ -54,45 +71,28 @@ def clean_crate_artifacts(target_dir: Path, crate_names: list[str]):
         pdir = target_path / profile
         if not pdir.is_dir():
             continue
-        # 1. Clean .fingerprint
         fp_dir = pdir / ".fingerprint"
         if fp_dir.is_dir():
             for item in list(fp_dir.iterdir()):
-                for pfx in prefixes:
-                    if item.name == pfx or item.name.startswith(f"{pfx}-") or item.name.startswith(f"lib-{pfx}-"):
-                        _rm_path(item)
-                        break
+                if any(item.name == pfx or item.name.startswith((f"{pfx}-", f"lib-{pfx}-")) for pfx in prefixes):
+                    _rm_path(item)
 
-        # 2. Clean deps
         deps_dir = pdir / "deps"
         if deps_dir.is_dir():
             for item in list(deps_dir.iterdir()):
-                for pfx in prefixes:
-                    if (item.name.startswith(f"lib{pfx}") or item.name.startswith(f"{pfx}-")
-                            or item.name.startswith(f"{pfx}.")):
-                        _rm_path(item)
-                        break
+                if any(item.name.startswith((f"lib{pfx}", f"{pfx}-", f"{pfx}.")) for pfx in prefixes):
+                    _rm_path(item)
 
-        # 3. Clean root of profile dir (compiled binaries, d files)
         for item in list(pdir.iterdir()):
-            if item.is_file():
-                for pfx in prefixes:
-                    if item.name.startswith(f"{pfx}-") or item.name.startswith(f"lib{pfx}-"):
-                        _rm_path(item)
-                        break
+            if item.is_file() and any(item.name.startswith((f"{pfx}-", f"lib{pfx}-")) for pfx in prefixes):
+                _rm_path(item)
 
-        # 4. Clean incremental & build
         for sub in ("incremental", "build"):
             sdir = pdir / sub
             if sdir.is_dir():
                 for item in list(sdir.iterdir()):
-                    for pfx in prefixes:
-                        if item.name == pfx or item.name.startswith(f"{pfx}-"):
-                            _rm_path(item)
-                            break
-
-
-"""Select and verify the benchmark Rust toolchain for one repair."""
+                    if any(item.name == pfx or item.name.startswith(f"{pfx}-") for pfx in prefixes):
+                        _rm_path(item)
 
 
 def benchmark_toolchain(dataset, instance_id, harness_root):
@@ -127,13 +127,7 @@ def benchmark_toolchain(dataset, instance_id, harness_root):
 
 
 def _default_cargo_cache_root() -> Path:
-    explicit_cache = os.environ.get("RUSTBENCH_CARGO_CACHE_DIR", "").strip()
-    if explicit_cache:
-        return Path(explicit_cache)
-    jifang_xpc = Path("/home/xupeicai/xpc")
-    if jifang_xpc.is_dir():
-        return jifang_xpc / "cache" / "cargo_target"
-    return Path.home() / ".cache" / "rustbench" / "cargo_target"
+    return _ENV_CFG.cargo_cache_root()
 
 
 def resolve_repo_cache_key(repo_path: Path | None = None, instance_id: str | None = None) -> str:
@@ -219,7 +213,7 @@ def configure_cargo_cache(
     use_clean_repo_target = (
         not explicit_target
         and not pre_existing_target
-        and Path("/run/task").is_dir()
+        and Path(_ENV_CFG.container_task_marker).is_dir()
         and repo_target is not None
         and repo_target.is_dir()
         and any((repo_target / sub).is_dir() for sub in ("debug", "release"))
@@ -231,7 +225,7 @@ def configure_cargo_cache(
     else:
         target_dir.mkdir(parents=True, exist_ok=True)
         seed_sources = []
-        explicit_seed = os.environ.get("RUSTBENCH_CARGO_SEED_DIR", "").strip()
+        explicit_seed = _ENV_CFG.cargo_seed_dir()
         if explicit_seed:
             seed_sources.append(Path(explicit_seed))
         if repo_path is not None:
@@ -241,7 +235,6 @@ def configure_cargo_cache(
     env["CARGO_TARGET_DIR"] = str(target_dir)
     env.setdefault("CARGO_INCREMENTAL", "1")
 
-    # Clean stale crate artifacts only when reusing a pre-populated target cache
     if pre_existing_target:
         crate_names = find_repo_crate_names(repo_path or Path("."))
         if crate_names:
@@ -277,10 +270,10 @@ def _max_cargo_lock_version(root: Path) -> int:
         if "Cargo.lock" not in files:
             continue
         try:
-            head = (Path(dirpath) / "Cargo.lock").read_text(encoding="utf-8", errors="replace")[:1024]
+            head = (Path(dirpath) / "Cargo.lock").read_text(encoding="utf-8", errors="replace")[: _ENV_CFG.lockfile_scan_head_bytes]
         except OSError:
             continue
-        m = re.search(r"(?m)^\s*version\s*=\s*(\d+)\s*$", head)
+        m = _regex_mod.CARGO_LOCK_VERSION_RE.search(head)
         if m:
             max_ver = max(max_ver, int(m.group(1)))
     return max_ver
@@ -290,21 +283,21 @@ def prepare_rust_environment(root, benchmark_version, repo_path=None, instance_i
     root = Path(root)
     env = os.environ.copy()
     env.pop("RUSTUP_TOOLCHAIN", None)
-    pinned = next((name for name in ("rust-toolchain.toml", "rust-toolchain")
-                   if (root / name).is_file()), None)
+    pinned = next((name for name in ("rust-toolchain.toml", "rust-toolchain") if (root / name).is_file()), None)
     forced_version = env.pop("RUSTBENCH_EVAL_TOOLCHAIN_OVERRIDE", "").strip()
     selected_version = forced_version or (benchmark_version if not pinned else None)
     compat_source = None
     if not forced_version and not pinned and selected_version:
         sel_ver = _parse_cargo_semver(selected_version)
-        if sel_ver is not None and sel_ver < (1, 78) and _max_cargo_lock_version(root) >= 4:
+        if sel_ver is not None and sel_ver < _ENV_CFG.lockfile_v4_min_toolchain and _max_cargo_lock_version(root) >= 4:
             try:
                 ambient_cargo = subprocess.run(
                     ["cargo", "--version"], cwd=root, env=env,
-                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=_ENV_CFG.ambient_cargo_timeout_sec,
                 )
                 amb_ver = _parse_cargo_semver(ambient_cargo.stdout) if ambient_cargo.returncode == 0 else None
-                if amb_ver is not None and amb_ver >= (1, 78):
+                if amb_ver is not None and amb_ver >= _ENV_CFG.lockfile_v4_min_toolchain:
                     selected_version = None
                     compat_source = "ambient_lockfile_v4"
             except (OSError, subprocess.SubprocessError):
@@ -321,21 +314,25 @@ def prepare_rust_environment(root, benchmark_version, repo_path=None, instance_i
     versions = []
     for executable in ("rustc", "cargo"):
         result = None
-        for attempt in range(3):
+        for attempt in range(_ENV_CFG.toolchain_verify_attempts):
             try:
-                result = subprocess.run([executable, "--version"], cwd=root, env=env,
-                                        capture_output=True, text=True, encoding="utf-8",
-                                        errors="replace", timeout=60, check=True)
+                result = subprocess.run(
+                    [executable, "--version"], cwd=root, env=env,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=_ENV_CFG.toolchain_verify_timeout_sec, check=True,
+                )
                 break
             except (OSError, subprocess.SubprocessError) as exc:
                 detail = getattr(exc, "stderr", "") or str(exc)
+                if isinstance(detail, (bytes, bytearray)):
+                    detail = detail.decode("utf-8", errors="replace")
                 low_detail = detail.lower()
-                is_transient = attempt < 2 and any(
+                is_transient = attempt < (_ENV_CFG.toolchain_verify_attempts - 1) and any(
                     tok in low_detail
                     for tok in ("could not download file", "unsuccessful status code", "timed out", "connection")
                 )
                 if is_transient:
-                    time.sleep(2)
+                    time.sleep(_ENV_CFG.toolchain_retry_sleep_sec)
                     continue
                 raise RuntimeError(f"Cannot verify {executable} for the evaluation toolchain: {detail}") from exc
         versions.append(result.stdout.strip())

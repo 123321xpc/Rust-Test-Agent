@@ -88,3 +88,28 @@ def test_doctest_ordered_pairing_across_uniform_line_shift():
     partial_sm = {"src/lib.rs - Foo::new (line 8) - compile": "PASSED"}
     partial_report = grading.get_eval_tests_report(partial_sm, {FAIL_TO_PASS: f2p, PASS_TO_PASS: []})
     assert partial_report[FAIL_TO_PASS]["failure"] == f2p
+
+
+def test_unnamed_doctests_ordered_pairing_when_unique_and_exact_count():
+    log = "\n".join([
+        "test src/lib.rs - (line 17) ... ok",
+        "test src/lib.rs - (line 167) ... ok",
+    ])
+    sm = parse_log_cargo(log)
+    f2p = [
+        "src/lib.rs -  (line 15)",
+        "src/lib.rs -  (line 165)",
+    ]
+    report = grading.get_eval_tests_report(sm, {FAIL_TO_PASS: f2p, PASS_TO_PASS: []})
+    assert report[FAIL_TO_PASS]["success"] == f2p
+    assert report[FAIL_TO_PASS]["failure"] == []
+
+    # Ambiguous multi-crate unnamed doctests still fail
+    ambig_sm = {
+        "crate_a/src/lib.rs - (line 17)": "PASSED",
+        "crate_b/src/lib.rs - (line 17)": "FAILED",
+    }
+    ambig_report = grading.get_eval_tests_report(
+        ambig_sm, {FAIL_TO_PASS: ["src/lib.rs - (line 15)"], PASS_TO_PASS: []}
+    )
+    assert ambig_report[FAIL_TO_PASS]["failure"] == ["src/lib.rs - (line 15)"]

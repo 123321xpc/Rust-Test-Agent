@@ -26,7 +26,7 @@ def normal(tmp_path):
 
 def test_edits_produce_applicable_complete_patch_without_mutating_checkout(normal, tmp_path):
     repo, tools, state = normal
-    assert set(tools) == {"read_file", "write_file", "write_regression_test", "edit_file", "revert_file",
+    assert set(tools) == {"read_file", "write_file", "edit_file", "revert_file",
                           "checkpoint", "generate_patch", "read_lines", "search_code", "cargo_workspace",
                           "cargo_check", "cargo_test", "rust_symbols", "inspect_rust_neighborhood", "rust_error_explain",
                           "verifier_probe"}
@@ -35,9 +35,7 @@ def test_edits_produce_applicable_complete_patch_without_mutating_checkout(norma
     write.invoke({"path": "edit.rs", "content": "after\n"})
     write.invoke({"path": "new/file.rs", "content": "no newline"})
     write.invoke({"path": "delete.rs", "content": None})
-    tools["write_regression_test"].invoke({"path": "tests/normal_regression_fix.rs", "content": "test"})
     assert tools["read_file"].invoke({"path": "edit.rs"}) == "after\n"
-    state.pass_test(state.start_test(), test_target="normal_regression_fix")
     state.pass_test(state.start_test())
     preview = tools["generate_patch"].invoke({})
     assert "Unsubmitted preview" in preview and not state.patch
@@ -53,46 +51,9 @@ def test_edits_produce_applicable_complete_patch_without_mutating_checkout(norma
     assert not (copy / "delete.rs").exists()
     write.invoke({"path": "edit.rs", "content": "again\n"})
     assert not state.patch
-    state.pass_test(state.start_test(), test_target="normal_regression_fix")
     state.pass_test(state.start_test())
     patch = tools["generate_patch"].invoke({"paths": ["edit.rs", "new/file.rs", "delete.rs"]})
     assert "+again\n" in patch
-
-
-def test_single_regression_test_and_no_auto_red_lock(tmp_path):
-    spec = importlib.util.spec_from_file_location("tools_single_reg", Path(__file__).with_name("tools.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    repo = tmp_path / "repo"
-    (repo / "src").mkdir(parents=True)
-    (repo / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
-    (repo / "src" / "lib.rs").write_text("pub fn f() -> i32 { 1 }\n", encoding="utf-8")
-    tlist, state = mod.make_tools(repo, post_strip_check=False)
-    tools = {t.name: t for t in tlist}
-    try:
-        tools["write_regression_test"].invoke({
-            "path": "tests/test_regression_first.rs",
-            "content": "#[test] fn a() { assert_eq!(1, 2); }\n",
-        })
-        state.fail_test(
-            state.start_test(), manifest_path="Cargo.toml", test_target="test_regression_first",
-            executed=1, failures=["a"], returncode=101,
-        )
-        # No auto Red-phase lock
-        assert not state._locked_regressions
-
-        # Writing a second regression test replaces the first so only 1 remains active
-        tools["write_regression_test"].invoke({
-            "path": "tests/test_regression_second.rs",
-            "content": "#[test] fn b() { assert_eq!(1, 1); }\n",
-        })
-        targets = state.get_regression_targets()
-        assert len(targets) == 1
-        assert (Path("Cargo.toml"), "test_regression_second") in targets
-        assert not (state.root / "tests" / "test_regression_first.rs").exists()
-    finally:
-        state.close()
 
 
 def test_unified_read_file_and_merged_check_tools(monkeypatch, tmp_path):
@@ -109,7 +70,7 @@ def test_unified_read_file_and_merged_check_tools(monkeypatch, tmp_path):
         "\n".join(f"pub fn f_{i}() -> i32 {{ {i} }}" for i in range(1, 451)) + "\n",
         encoding="utf-8",
     )
-    tlist, state = mod.make_tools(repo, post_strip_check=False, require_reproduction=False)
+    tlist, state = mod.make_tools(repo, post_strip_check=False)
     tools = {t.name: t for t in tlist}
     try:
         # 1. read_file supports start_line/end_line, batch ranges, and >400-line preview points to read_file
@@ -121,11 +82,7 @@ def test_unified_read_file_and_merged_check_tools(monkeypatch, tmp_path):
         batch_rng = tools["read_file"].invoke({"path": "src/lib.rs", "ranges": [[10, 11], [300, 301]]})
         assert "10: pub fn f_10()" in batch_rng and "301: pub fn f_301()" in batch_rng and "\n---\n" in batch_rng
 
-        # 2. write_regression_test defaults run_now=True
-        sig = inspect.signature(tools["write_regression_test"].func)
-        assert sig.parameters["run_now"].default is True
-
-        # 3. cargo_test(check_only=True) and edit_file(check=True) delegate to cargo_check
+        # 2. cargo_test(check_only=True) and edit_file(check=True) delegate to cargo_check
         import subprocess as _sp
 
         seen_cmds = []
@@ -161,36 +118,70 @@ def test_unified_read_file_and_merged_check_tools(monkeypatch, tmp_path):
         assert calls["n"] == 2
         assert probe_out["baseline_status"] == "passed_on_baseline"
         assert probe_out["baseline_confirmed_red_green"] is False
+        assert probe_out["differential_quadrant"] == "vacuous_pass"
+        assert probe_out["probe_compile_defect"] is False
+        assert "assert_eq!(1, 1);" in probe_out["assertion_code"]
         assert not (state.root / "tests" / "test_verifier_probe_tmp.rs").exists()
     finally:
         state.close()
 
 
-def test_make_tools_can_disable_ckg(tmp_path):
-    repo = tmp_path / "no_ckg_repo"
+def test_verifier_probe_four_quadrants_and_compile_defect(tmp_path, monkeypatch):
+    """verifier_probe classifies red_green_confirmed, induced_regression, dual_fail, and probe_compile_defect."""
+    import subprocess as _sp
+    from types import SimpleNamespace
+
+    spec = importlib.util.spec_from_file_location("test_tools_quads", Path(__file__).with_name("tools.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    repo = tmp_path / "quad_repo"
     (repo / "src").mkdir(parents=True)
-    (repo / "Cargo.toml").write_text('[package]\nname = "nockg"\nversion = "0.1.0"\n', encoding="utf-8")
-    (repo / "src" / "lib.rs").write_text("pub fn ok() -> i32 { 1 }\n", encoding="utf-8")
-    spec = importlib.util.spec_from_file_location("test_tools_no_ckg", Path(__file__).with_name("tools.py"))
-    tools_mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tools_mod)
-    tools_list, state = tools_mod.make_tools(repo, post_strip_check=False, enable_ckg=False)
+    (repo / "Cargo.toml").write_text('[package]\nname = "quad"\nversion = "0.1.0"\n', encoding="utf-8")
+    (repo / "src" / "lib.rs").write_text("pub fn v() -> i32 { 1 }\n", encoding="utf-8")
+    tlist, state = mod.make_tools(repo, post_strip_check=False, enable_ckg=False)
+    tools = {t.name: t for t in tlist}
     try:
-        assert state.ckg is None
-        assert "inspect_rust_neighborhood" not in {t.name for t in tools_list}
+        tools["edit_file"].invoke({"path": "src/lib.rs", "old_text": "{ 1 }", "new_text": "{ 2 }"})
+
+        # 1. red_green_confirmed (Patched=Pass, Base=Fail)
+        seq = iter([
+            SimpleNamespace(returncode=0, stdout="test result: ok. 1 passed; 0 failed; 0 ignored;\n", stderr=""),
+            SimpleNamespace(returncode=101, stdout="test __verifier_probe__ ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", stderr=""),
+        ])
+        monkeypatch.setattr(_sp, "run", lambda *a, **kw: next(seq))
+        rg = json.loads(tools["verifier_probe"].invoke({"probe_type": "assertion", "assertion_code": "assert_eq!(2, 2);"}))
+        assert rg["differential_quadrant"] == "red_green_confirmed"
+        assert rg["baseline_confirmed_red_green"] is True
+
+        # 2. induced_regression (Patched=Fail, Base=Pass)
+        seq = iter([
+            SimpleNamespace(returncode=101, stdout="test __verifier_probe__ ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", stderr=""),
+            SimpleNamespace(returncode=0, stdout="test result: ok. 1 passed; 0 failed; 0 ignored;\n", stderr=""),
+        ])
+        monkeypatch.setattr(_sp, "run", lambda *a, **kw: next(seq))
+        reg = json.loads(tools["verifier_probe"].invoke({"probe_type": "assertion", "assertion_code": "assert_eq!(1, 2);"}))
+        assert reg["differential_quadrant"] == "induced_regression"
+        assert reg["baseline_status"] == "passed_on_baseline"
+
+        # 3. dual_fail (Patched=Fail, Base=Fail)
+        seq = iter([
+            SimpleNamespace(returncode=101, stdout="test __verifier_probe__ ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", stderr=""),
+            SimpleNamespace(returncode=101, stdout="test __verifier_probe__ ... FAILED\ntest result: FAILED. 0 passed; 1 failed; 0 ignored;\n", stderr=""),
+        ])
+        monkeypatch.setattr(_sp, "run", lambda *a, **kw: next(seq))
+        df = json.loads(tools["verifier_probe"].invoke({"probe_type": "assertion", "assertion_code": "assert_eq!(0, 9);"}))
+        assert df["differential_quadrant"] == "dual_fail"
+
+        # 4. probe_compile_defect (0 tests ran, compile/import error -> skips baseline compare)
+        calls = {"n": 0}
+        def fake_compile_err(*a, **kw):
+            calls["n"] += 1
+            return SimpleNamespace(returncode=101, stdout="", stderr="error[E0432]: unresolved import `quad::private_fn`")
+        monkeypatch.setattr(_sp, "run", fake_compile_err)
+        cd = json.loads(tools["verifier_probe"].invoke({"probe_type": "assertion", "assertion_code": "use quad::private_fn;"}))
+        assert calls["n"] == 1
+        assert cd["probe_compile_defect"] is True
+        assert cd["differential_quadrant"] == "probe_compile_defect"
     finally:
         state.close()
-
-    (repo / "src" / "long.rs").write_text(
-        "pub fn long_fn() -> i32 {\n" + "\n".join(f"    let x_{i} = {i};" for i in range(60)) + "\n    0\n}\n",
-        encoding="utf-8",
-    )
-    tools_ckg, st_ckg = tools_mod.make_tools(repo, post_strip_check=False, enable_ckg=True)
-    try:
-        assert st_ckg.ckg is not None
-        tmap = {t.name: t for t in tools_ckg}
-        res = json.loads(tmap["inspect_rust_neighborhood"].invoke({"target": "long_fn"}))
-        assert res["definitions"] and "slice_text" not in res
-    finally:
-        st_ckg.close()
 

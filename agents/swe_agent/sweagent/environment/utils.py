@@ -48,15 +48,16 @@ logger = get_logger("env_utils")
 
 
 def _proxy_environment() -> dict[str, str]:
-    proxy_url = os.environ.get("NETWORK_PROXY", "http://127.0.0.1:11321")
+    proxy_url = os.environ.get("NETWORK_PROXY", "").strip()
     proxy_keys = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY")
-    environment = {
-        key: os.environ.get(key, os.environ.get(key.lower(), proxy_url))
-        for key in proxy_keys
-    }
-    environment["NO_PROXY"] = os.environ.get(
-        "NO_PROXY", os.environ.get("no_proxy", "localhost,127.0.0.1,::1")
-    )
+    environment = {}
+    for key in proxy_keys:
+        val = os.environ.get(key, os.environ.get(key.lower(), proxy_url))
+        if val:
+            environment[key] = val
+    no_proxy = os.environ.get("NO_PROXY", os.environ.get("no_proxy", "localhost,127.0.0.1,::1"))
+    if environment or no_proxy:
+        environment["NO_PROXY"] = no_proxy
     return {
         key: value
         for name, value in environment.items()
@@ -93,6 +94,9 @@ def _cargo_cache_config(image_name: str = "") -> tuple[dict[str, str], dict[str,
 
     container_target_path = "/cargo_cache/target"
     env_vars = {"CARGO_TARGET_DIR": container_target_path}
+    tc_override = os.environ.get("RUSTBENCH_EVAL_TOOLCHAIN_OVERRIDE", "").strip()
+    if tc_override:
+        env_vars["RUSTUP_TOOLCHAIN"] = tc_override
     volumes = {str(host_target_dir): {"bind": container_target_path, "mode": "rw"}}
     cli_mount_args = ["-v", f"{host_target_dir}:{container_target_path}:rw"]
     shared_cache_root = os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT", "").strip()
@@ -284,12 +288,15 @@ def read_with_timeout(container: subprocess.Popen, pid_func: Callable, timeout_d
         time.sleep(0.05)  # Prevents CPU hogging
 
     if container.poll() is not None:
-        msg = f"Subprocess exited unexpectedly.\nCurrent buffer: {buffer.decode()}"
+        msg = f"Subprocess exited unexpectedly.\nCurrent buffer: {buffer.decode('utf-8', errors='replace')}"
         raise RuntimeError(msg)
     if time.time() >= end_time:
-        msg = f"Timeout reached while reading from subprocess.\nCurrent buffer: {buffer.decode()}\nRunning PIDs: {pids}"
+        msg = (
+            f"Timeout reached while reading from subprocess.\n"
+            f"Current buffer: {buffer.decode('utf-8', errors='replace')}\nRunning PIDs: {pids}"
+        )
         raise TimeoutError(msg)
-    return buffer.decode()
+    return buffer.decode("utf-8", errors="replace")
 
 
 PROCESS_DONE_MARKER_START = "///PROCESS-DONE:"
@@ -431,7 +438,10 @@ def _get_non_persistent_container(ctr_name: str, image_name: str) -> tuple[subpr
         startup_cmd.extend(("-e", f"{key}={value}"))
     for key, value in cargo_env.items():
         startup_cmd.extend(("-e", f"{key}={value}"))
-    startup_cmd.extend(("--name", ctr_name, image_name, "/bin/bash"))
+    label = os.environ.get("RUSTBENCH_CONTAINER_LABEL", "").strip()
+    if label:
+        startup_cmd.extend(("--label", label))
+    startup_cmd.extend(("--entrypoint", "", "--name", ctr_name, image_name, "/bin/bash"))
     logger.debug("Starting container with command: %s", shlex.join(startup_cmd))
     container = subprocess.Popen(
         startup_cmd,
@@ -479,6 +489,7 @@ def _get_persistent_container(
             raise RuntimeError(msg)
     else:
         run_kwargs: dict[str, Any] = {
+            "entrypoint": "",
             "command": "/bin/bash -l -m",
             "name": ctr_name,
             "stdin_open": True,
@@ -489,6 +500,10 @@ def _get_persistent_container(
             "volumes": cargo_volumes,
             "network_mode": "host",
         }
+        label = os.environ.get("RUSTBENCH_CONTAINER_LABEL", "").strip()
+        if label and "=" in label:
+            lk, lv = label.split("=", 1)
+            run_kwargs["labels"] = {lk: lv}
         if res["privileged"]:
             run_kwargs["privileged"] = True
         if res["cpus"]:

@@ -1,9 +1,23 @@
 """Demand-driven comparison of two short mechanisms, within existing role budgets."""
 
 import json
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
+
+
+def coerce_json_list(value: Any) -> Any:
+    """Parse JSON-encoded array strings into Python lists for permissive tool validation."""
+    if isinstance(value, str):
+        s = value.strip()
+        if s.startswith("["):
+            try:
+                parsed = json.loads(s)
+                if isinstance(parsed, list):
+                    return parsed
+            except json.JSONDecodeError:
+                pass
+    return value
 
 
 class RepairCandidate(BaseModel):
@@ -13,11 +27,11 @@ class RepairCandidate(BaseModel):
     contract: Literal["satisfies", "uncertain", "conflict"]
     contract_reason: str = Field(min_length=1, max_length=300, description="Map to explicit issue requirements; no scope/cost arguments")
     execution: Literal["supported", "untested", "refuted"] = "untested"
-    evidence_ids: list[str] = Field(default_factory=list, description="Observed Cargo evidence IDs; required for supported/refuted")
+    evidence_ids: Annotated[list[str], BeforeValidator(coerce_json_list)] = Field(default_factory=list, description="Observed Cargo evidence IDs; required for supported/refuted")
     execution_reason: str = Field(default="", max_length=300, description="Explain how observed results distinguish this mechanism; this is not proof that unimplemented B passes")
     dependencies: Literal["compatible", "uncertain", "incompatible"] = "uncertain"
     dependency_reason: str = Field(min_length=1, max_length=300, description="Concrete Rust interface/feature/lockfile compatibility evidence")
-    affected_paths: list[str] = Field(min_length=1, max_length=24)
+    affected_paths: Annotated[list[str], BeforeValidator(coerce_json_list)] = Field(min_length=1, max_length=24)
     verification_cost: Literal["targeted_check", "targeted_tests", "workspace_tests"] = "targeted_tests"
 
 
@@ -89,6 +103,13 @@ class CandidatePolicy:
             raw = raw[raw.find("{"):]
             name = "regression_auto_run"
             arguments = {k: v for k, v in arguments.items() if k != "content"}
+        elif name == "cargo_test" and arguments.get("check_only"):
+            raw = str(output)
+            name = "cargo_check"
+            arguments = {
+                k: v for k, v in arguments.items()
+                if k in {"manifest_path", "package", "features", "all_features", "no_default_features", "target", "tests", "all_targets"}
+            }
         elif name in ("cargo_check", "cargo_test"):
             raw = str(output)
         else:

@@ -47,7 +47,7 @@ from multi_swe_bench.harness.build_dataset import CliArgs
 from unidiff import PatchSet
 
 from sweagent.agent.agents import Agent, AgentArguments
-from sweagent.agent.models import ModelArguments, resolve_api_env
+from sweagent.agent.models import API_PROFILE_PREFIXES, ModelArguments, resolve_api_env
 from sweagent.environment.swe_env import EnvironmentArguments, SWEEnv
 from sweagent.environment.utils import (
     InvalidGithubURL,
@@ -120,8 +120,8 @@ class ScriptArguments(FlattenedAccess, FrozenSerializable):
     api_limit: int | None = None
 
     def __post_init__(self):
-        if self.api is not None and self.api.strip().lower() not in ("yj", "ollama1", "ollama2"):
-            raise ValueError("--api must be one of yj, ollama1, ollama2")
+        if self.api is not None and self.api.strip().lower() not in API_PROFILE_PREFIXES:
+            raise ValueError(f"--api must be one of {', '.join(API_PROFILE_PREFIXES)}")
         if self.model is not None and not self.model.strip():
             raise ValueError("--model must not be empty")
         if self.api_limit is not None and self.api_limit < 1:

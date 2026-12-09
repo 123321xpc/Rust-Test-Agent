@@ -77,7 +77,7 @@ def test_dependency_order_and_partial_state_ledger(setup):
     assert ledger["units"][0]["completed_changes"] == ["src/a.rs"]
     assert ledger["units"][0]["evidence"][0]["kind"] == "compile"
     assert ledger["units"][1]["depends_on"] == ["a"]
-    assert not state.verified()  # A type check is not final behavioral evidence.
+    assert not state._passed_suites  # A type check is not final test evidence.
 
 
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="Cargo unavailable")
@@ -90,7 +90,6 @@ def test_full_orchestrator_closes_units_and_preserves_prerequisite_on_escalation
     def make(*args, **kwargs):
         tools, state = original_make(*args, **kwargs)
         state.post_strip_check = False
-        state.require_reproduction = False
         states.append(state)
         return tools, state
 
@@ -101,13 +100,12 @@ def test_full_orchestrator_closes_units_and_preserves_prerequisite_on_escalation
     def create(model, tools, system_prompt):
         nonlocal failed_b
         t = {x.name: x for x in tools}
-        role = "navigator" if "Navigator & Reproducer" in system_prompt else "suggester" if "Rust Architect / Suggester" in system_prompt else "fixer" if "Rust Fixer" in system_prompt else "verifier"
+        role = "navigator" if "**Navigator** agent" in system_prompt else "suggester" if "Rust Architect / Suggester" in system_prompt else "fixer" if "Rust Fixer" in system_prompt else "verifier"
         events.append(role)
 
         def invoke(inputs, config):
             nonlocal failed_b
             if role == "navigator":
-                t["write_regression_test"].invoke({"path": "tests/test_regression_unit.rs", "content": "#[test] fn result() {}"})
                 t["submit_localization_bundle"].invoke({"summary": "cross-module repair", "needs_architecture_planning": True,
                         "candidate_chains": [
                             {"chain_id": "C1", "hypothesis": "fix dependent modules", "nodes": [
@@ -142,7 +140,7 @@ def test_full_orchestrator_closes_units_and_preserves_prerequisite_on_escalation
                         edit(t, unit)
                     t["complete_repair_unit"].invoke({"summary": f"fixed {unit}"})
                 else:
-                    states[-1].pass_test(states[-1].start_test(), test_target="test_regression_unit")
+                    states[-1].pass_test(states[-1].start_test())
                     t["submit_for_qa"].invoke({"summary": "all units complete"})
             else:
                 t["submit_qa_decision"].invoke({"decision": "APPROVE", "summary": "complete", "plan_consistency": "consistent"})
@@ -160,42 +158,3 @@ def test_full_orchestrator_closes_units_and_preserves_prerequisite_on_escalation
     records = [json.loads(line) for line in trace_path.read_text().splitlines()]
     assert not any(e for e in records if e["event"] == "repair_unit_rollback" and e["affected_units"])
     assert any(e["event"] == "repair_unit_verification" and e["complete"] for e in records)
-
-
-def test_coordinator_excludes_non_prod_paths_from_units_and_scope(tmp_path):
-    ma = load("multi_agent")
-    repo = make_repo(tmp_path)
-    (repo / "src" / "snapshots").mkdir(parents=True)
-    (repo / "src" / "snapshots" / "case.snap").write_text("---\nsource: src/lib.rs\n---\nold\n", encoding="utf-8")
-    tool_list, state = load("tools").make_tools(repo, post_strip_check=False)
-    try:
-        tools = {t.name: t for t in tool_list}
-        policy = Mock()
-        policy.data = {"scope_initialized": True}
-        policy.observe.return_value = None
-        coord = ma._repair_units.RepairUnitCoordinator(state, tools, {}, candidate_policy=policy)
-        p = plan(b_description="Update b and snapshot tests")
-        coord.configure(p, [])
-        coord.strict_scope = False
-        unit_id = coord.select()["unit_id"]
-
-        assert coord.before_tool("edit_file", {"path": "tests/cmd/case.toml", "old_text": "old", "new_text": "new"}) is None
-        assert "tests/cmd/case.toml" not in coord._unit(unit_id)["paths"]
-        assert "tests/cmd/case.toml" not in coord.planned_scope
-
-        args = {"path": "src/snapshots/case.snap", "old_text": "old", "new_text": "new"}
-        rev_before = state._revision
-        assert coord.before_tool("edit_file", args) is None
-        out = tools["edit_file"].invoke(args)
-        assert "Updated" in out
-        coord.observe("edit_file", args, out, rev_before)
-
-        active_unit = coord._unit(unit_id)
-        assert "src/snapshots/case.snap" not in active_unit["paths"]
-        assert "src/snapshots/case.snap" not in active_unit["touched"]
-        assert "src/snapshots/case.snap" not in coord.planned_scope
-        assert policy.observe_scope.called
-        observed_scope = policy.observe_scope.call_args[0][0]
-        assert "src/snapshots/case.snap" not in observed_scope
-    finally:
-        state.close()

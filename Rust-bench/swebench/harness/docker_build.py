@@ -48,6 +48,30 @@ def _resolve_eval_setting(key: str, default: str | None) -> str | None:
     return value if value and value != "0" else None
 
 
+def _resolve_eval_sccache(cache_root: str | None) -> tuple[Path, Path] | None:
+    """Return (binary_path, cache_dir) when sccache is configured/available for eval containers."""
+    enabled = os.environ.get("RUSTBENCH_EVAL_SCCACHE", "").strip().lower()
+    if enabled in {"0", "false", "no", "off"}:
+        return None
+    explicit_bin = os.environ.get("RUSTBENCH_SCCACHE_BIN", "").strip()
+    candidates: list[Path] = []
+    if explicit_bin:
+        candidates.append(Path(explicit_bin))
+    if cache_root:
+        candidates.append(Path(cache_root) / "bin" / "sccache")
+    bin_path = next((p for p in candidates if p.is_file()), None)
+    if bin_path is None:
+        return None
+    explicit_dir = os.environ.get("RUSTBENCH_EVAL_SCCACHE_DIR", "").strip()
+    if explicit_dir:
+        sccache_dir = Path(explicit_dir)
+    elif cache_root:
+        sccache_dir = Path(cache_root) / "sccache"
+    else:
+        sccache_dir = Path.home() / "xpc" / "cache" / "cargo_target" / "sccache"
+    return bin_path, sccache_dir
+
+
 def _record_evaluated_task(instance_id: str) -> None:
     """Record an instance after its evaluation image is available."""
     prefix, separator, number = instance_id.rpartition("-")
@@ -632,8 +656,9 @@ def build_container(
         if test_threads:
             container_environment["RUST_TEST_THREADS"] = test_threads
         if cache_root:
+            registry_cache_mode = "ro" if network_mode == "none" else "rw"
             for source, target, mode in (
-                ("registry/cache", "/root/.cargo/registry/cache", "ro"),
+                ("registry/cache", "/root/.cargo/registry/cache", registry_cache_mode),
                 ("registry/src", "/root/.cargo/registry/src", "rw"),
                 ("git", "/root/.cargo/git", "rw"),
                 ("lockfiles", "/cargo-cache/lockfiles", "ro"),
@@ -652,7 +677,21 @@ def build_container(
                         "bind": f"/root/.cargo/{lock_name}",
                         "mode": "rw",
                     }
-            container_environment["CARGO_NET_OFFLINE"] = "true"
+            if network_mode == "none":
+                container_environment["CARGO_NET_OFFLINE"] = "true"
+        sccache_cfg = _resolve_eval_sccache(cache_root)
+        if sccache_cfg is not None:
+            sccache_bin, sccache_dir = sccache_cfg
+            try:
+                sccache_dir.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass
+            volumes[str(sccache_bin)] = {"bind": "/usr/local/bin/sccache", "mode": "ro"}
+            volumes[str(sccache_dir)] = {"bind": "/sccache", "mode": "rw"}
+            container_environment["RUSTC_WRAPPER"] = "/usr/local/bin/sccache"
+            container_environment["SCCACHE_DIR"] = "/sccache"
+            container_environment["SCCACHE_SERVER_UDS"] = "/tmp/sccache.sock"
+            container_environment["CARGO_INCREMENTAL"] = "0"
         # Create the container
         logger.info(f"Creating container for {test_spec.instance_id}...")
         create_kwargs = {

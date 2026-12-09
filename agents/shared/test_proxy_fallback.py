@@ -1,4 +1,4 @@
-"""Offline unit tests for direct-first HTTP transport with sticky 11322 proxy fallback."""
+"""Offline unit tests for 11322 proxy-first HTTP transport with sticky direct fallback."""
 
 from __future__ import annotations
 
@@ -48,11 +48,16 @@ def test_resolve_fallback_proxy_respects_primary_proxy(monkeypatch):
     monkeypatch.setenv("RUSTBENCH_FALLBACK_PROXY", "http://127.0.0.1:11322")
     assert proxy_fallback.resolve_fallback_proxy() == "http://127.0.0.1:11322"
 
+    # Matching HTTP_PROXY/HTTPS_PROXY keeps fallback helper active so runtime disconnects still fall back to direct.
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:11322")
+    assert proxy_fallback.resolve_fallback_proxy() == "http://127.0.0.1:11322"
+
+    # A different explicit primary proxy disables the fallback helper so the explicit proxy controls transport.
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:11321")
     assert proxy_fallback.resolve_fallback_proxy() is None
 
 
-def test_trace_http_client_sticky_fallback_against_local_proxy_server(tmp_path, monkeypatch):
+def test_trace_http_client_uses_11322_proxy_first_against_local_proxy_server(tmp_path, monkeypatch):
     _clear_proxy_env(monkeypatch)
     seen_proxy_paths = []
 
@@ -74,15 +79,18 @@ def test_trace_http_client_sticky_fallback_against_local_proxy_server(tmp_path, 
     server = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    monkeypatch.setenv("RUSTBENCH_FALLBACK_PROXY", f"http://127.0.0.1:{server.server_port}")
+    proxy_url = f"http://127.0.0.1:{server.server_port}"
+    monkeypatch.setenv("RUSTBENCH_FALLBACK_PROXY", proxy_url)
+    monkeypatch.setenv("HTTP_PROXY", proxy_url)
+    assert proxy_fallback.probe_http_proxy(proxy_url) is True
 
-    trace_path = tmp_path / "trace.jsonl"
+    trace_path = tmp_path / "proxy_first.jsonl"
     recorder = agent_trace.TraceRecorder(trace_path)
     direct_attempts = []
 
     def fail_direct(request):
         direct_attempts.append(str(request.url))
-        raise httpx.ConnectError("simulated direct network failure", request=request)
+        raise AssertionError("direct transport should not be called when proxy succeeds")
 
     client = agent_trace.TraceHTTPClient(recorder, max_calls=5, transport_error_retries=0)
     client._transport = httpx.MockTransport(fail_direct)
@@ -97,7 +105,7 @@ def test_trace_http_client_sticky_fallback_against_local_proxy_server(tmp_path, 
         assert r2.json()["choices"][0]["message"]["content"] == "ok-2"
 
         assert client.remaining_calls == 3
-        assert len(direct_attempts) == 1
+        assert direct_attempts == []
         assert seen_proxy_paths == [
             ("http://api.example.invalid/v1/chat/completions", 1),
             ("http://api.example.invalid/v1/chat/completions", 2),
@@ -111,6 +119,64 @@ def test_trace_http_client_sticky_fallback_against_local_proxy_server(tmp_path, 
     events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
     assert [e["event"] for e in events] == [
         "api_request",
+        "api_response",
+        "api_request",
+        "api_response",
+    ]
+
+
+def test_trace_http_client_sticky_direct_fallback_when_proxy_fails(tmp_path, monkeypatch):
+    _clear_proxy_env(monkeypatch)
+    monkeypatch.setenv("RUSTBENCH_FALLBACK_PROXY", "http://127.0.0.1:11322")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:11322")
+
+    trace_path = tmp_path / "trace_direct_fallback.jsonl"
+    recorder = agent_trace.TraceRecorder(trace_path)
+    proxy_attempts = []
+    direct_attempts = []
+
+    class BrokenProxyClient:
+        def send(self, request, **kwargs):
+            proxy_attempts.append(str(request.url))
+            raise httpx.ConnectError("simulated proxy connection failure", request=request)
+
+        def close(self):
+            pass
+
+    def ok_direct(request):
+        payload = json.loads(request.content)
+        direct_attempts.append((str(request.url), payload["step"]))
+        return httpx.Response(
+            200,
+            request=request,
+            json={"choices": [{"message": {"content": f"direct-{payload['step']}"}}]},
+        )
+
+    client = agent_trace.TraceHTTPClient(recorder, max_calls=5, transport_error_retries=0)
+    client._proxy_fallback._proxy_client_factory = lambda **kw: BrokenProxyClient()
+    client._transport = httpx.MockTransport(ok_direct)
+    client._mounts = {}
+    try:
+        r1 = client.post("http://api.example.invalid/v1/chat/completions", json={"step": 1})
+        assert r1.status_code == 200
+        assert r1.json()["choices"][0]["message"]["content"] == "direct-1"
+
+        r2 = client.post("http://api.example.invalid/v1/chat/completions", json={"step": 2})
+        assert r2.status_code == 200
+        assert r2.json()["choices"][0]["message"]["content"] == "direct-2"
+
+        assert client.remaining_calls == 3
+        assert len(proxy_attempts) == 1
+        assert direct_attempts == [
+            ("http://api.example.invalid/v1/chat/completions", 1),
+            ("http://api.example.invalid/v1/chat/completions", 2),
+        ]
+    finally:
+        client.close()
+
+    events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+    assert [e["event"] for e in events] == [
+        "api_request",
         "api_proxy_fallback",
         "api_response",
         "api_request",
@@ -118,44 +184,60 @@ def test_trace_http_client_sticky_fallback_against_local_proxy_server(tmp_path, 
     ]
 
 
-def test_trace_http_client_does_not_fallback_on_http_500_or_loopback(tmp_path, monkeypatch):
+def test_trace_http_client_does_not_fallback_on_http_500_or_private_hosts(tmp_path, monkeypatch):
     _clear_proxy_env(monkeypatch)
     monkeypatch.setenv("RUSTBENCH_FALLBACK_PROXY", "http://127.0.0.1:11322")
 
     recorder = agent_trace.TraceRecorder(tmp_path / "no_fallback.jsonl")
-    proxy_clients_created = []
+    proxy_calls = []
 
-    def bad_factory(**kwargs):
-        proxy_clients_created.append(kwargs)
-        raise AssertionError("fallback proxy should not be initialized")
+    class Fake500ProxyClient:
+        def send(self, request, **kwargs):
+            proxy_calls.append(str(request.url))
+            return httpx.Response(500, request=request, json={"err": "500"})
+
+        def close(self):
+            pass
 
     client = agent_trace.TraceHTTPClient(recorder, server_error_retries=0)
-    client._proxy_fallback._proxy_client_factory = bad_factory
-    client._transport = httpx.MockTransport(lambda req: httpx.Response(500, request=req, json={"err": "500"}))
+    client._proxy_fallback._proxy_client_factory = lambda **kw: Fake500ProxyClient()
+    client._transport = httpx.MockTransport(
+        lambda req: (_ for _ in ()).throw(AssertionError("HTTP 500 must not fall back to direct"))
+    )
     client._mounts = {}
     try:
         res = client.post("http://api.example.invalid/v1/chat/completions", json={})
         assert res.status_code == 500
     finally:
         client.close()
-    assert proxy_clients_created == []
+    assert proxy_calls == ["http://api.example.invalid/v1/chat/completions"]
 
-    # Loopback hosts (e.g. local Ollama) must stay direct even on ConnectError.
-    client_lb = agent_trace.TraceHTTPClient(recorder, transport_error_retries=0)
-    client_lb._proxy_fallback._proxy_client_factory = bad_factory
-    client_lb._transport = httpx.MockTransport(
+    # Loopback and private LAN hosts (e.g. local Ollama) must bypass the proxy completely.
+    proxy_clients_created = []
+
+    def bad_factory(**kwargs):
+        proxy_clients_created.append(kwargs)
+        raise AssertionError("proxy should not be initialized for local/private hosts")
+
+    client_priv = agent_trace.TraceHTTPClient(recorder, transport_error_retries=0)
+    client_priv._proxy_fallback._proxy_client_factory = bad_factory
+    client_priv._transport = httpx.MockTransport(
         lambda req: (_ for _ in ()).throw(httpx.ConnectError("refused", request=req))
     )
-    client_lb._mounts = {}
+    client_priv._mounts = {}
     try:
-        with pytest.raises(httpx.ConnectError):
-            client_lb.post("http://127.0.0.1:11434/v1/chat/completions", json={})
+        for url in (
+            "http://127.0.0.1:11434/v1/chat/completions",
+            "http://192.168.126.81:11438/v1/chat/completions",
+        ):
+            with pytest.raises(httpx.ConnectError):
+                client_priv.post(url, json={})
     finally:
-        client_lb.close()
+        client_priv.close()
     assert proxy_clients_created == []
 
 
-def test_limited_http_client_sticky_fallback_preserves_call_budget(tmp_path, monkeypatch):
+def test_limited_http_client_sticky_direct_fallback_preserves_call_budget(tmp_path, monkeypatch):
     import types
 
     _clear_proxy_env(monkeypatch)
@@ -176,23 +258,23 @@ def test_limited_http_client_sticky_fallback_preserves_call_budget(tmp_path, mon
     repair_trace_mod = _load("test_rf_repair_trace", rf_src / "repair_trace.py")
 
     trace = repair_trace_mod.RepairTrace(tmp_path, "inst-1", "model-x")
-    direct_calls = []
     proxy_calls = []
+    direct_calls = []
 
-    class FakeProxyClient:
+    class BrokenProxyClient:
         def send(self, request, **kwargs):
             proxy_calls.append(json.loads(request.content)["turn"])
-            return httpx.Response(200, request=request, json={"usage": {"prompt_tokens": 2, "completion_tokens": 3}})
+            raise httpx.ConnectTimeout("timeout", request=request)
 
         def close(self):
             pass
 
     client = agent_query_llm.LimitedHTTPClient(limit=5, trace=trace)
-    client._proxy_fallback._proxy_client_factory = lambda **kw: FakeProxyClient()
+    client._proxy_fallback._proxy_client_factory = lambda **kw: BrokenProxyClient()
     client._transport = httpx.MockTransport(
         lambda req: (
-            direct_calls.append(req.url.path)
-            or (_ for _ in ()).throw(httpx.ConnectTimeout("timeout", request=req))
+            direct_calls.append(json.loads(req.content)["turn"])
+            or httpx.Response(200, request=req, json={"usage": {"prompt_tokens": 2, "completion_tokens": 3}})
         )
     )
     client._mounts = {}
@@ -202,10 +284,66 @@ def test_limited_http_client_sticky_fallback_preserves_call_budget(tmp_path, mon
         assert r1.status_code == 200
         assert r2.status_code == 200
         assert client.calls == 2
-        assert len(direct_calls) == 1
-        assert proxy_calls == [1, 2]
+        assert proxy_calls == [1]
+        assert direct_calls == [1, 2]
     finally:
         client.close()
 
     events = [json.loads(line)["event"] for line in trace.path.read_text(encoding="utf-8").splitlines()]
     assert "api_proxy_fallback" in events
+
+
+def test_resolve_llm_timeout_relaxes_local_and_private_endpoints(monkeypatch):
+    monkeypatch.delenv("BASE_URL", raising=False)
+    assert proxy_fallback.resolve_llm_timeout() == 180.0
+    assert proxy_fallback.resolve_llm_timeout("https://api.openai.com/v1") == 180.0
+    assert proxy_fallback.resolve_llm_timeout("https://dashscope.aliyuncs.com/compatible-mode/v1") == 180.0
+
+    for url in (
+        "http://127.0.0.1:11437/v1",
+        "http://localhost:11434/v1",
+        "http://[::1]:11437/v1",
+        "http://192.168.126.81:11438/v1",
+        "http://10.0.0.5:8000/v1",
+        "http://gpu120:11438/v1",
+        "http://host.docker.internal:11437/v1",
+    ):
+        assert proxy_fallback.resolve_llm_timeout(url) == 600.0
+
+    monkeypatch.setenv("BASE_URL", "http://127.0.0.1:11437/v1")
+    assert proxy_fallback.resolve_llm_timeout() == 600.0
+
+
+def test_trace_http_client_lifts_default_timeout_only_for_private_requests(tmp_path, monkeypatch):
+    _clear_proxy_env(monkeypatch)
+    monkeypatch.delenv("BASE_URL", raising=False)
+    recorder = agent_trace.TraceRecorder(tmp_path / "timeout_trace.jsonl")
+    seen_timeouts = []
+
+    def inspect_transport(request):
+        seen_timeouts.append((str(request.url), dict(request.extensions.get("timeout", {}))))
+        return httpx.Response(200, request=request, json={"usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+
+    client_priv = agent_trace.TraceHTTPClient(recorder, base_url="http://127.0.0.1:11437/v1")
+    assert client_priv.timeout.read == 600.0
+    client_priv.close()
+
+    client = agent_trace.TraceHTTPClient(recorder)
+    assert client.timeout.read == 180.0
+    client._transport = httpx.MockTransport(inspect_transport)
+    client._mounts = {}
+    try:
+        client.post("http://127.0.0.1:11437/v1/chat/completions", json={}, timeout=180.0)
+        client.post("http://192.168.126.81:11438/v1/chat/completions", json={}, timeout=180.0)
+        client.post("https://api.example.invalid/v1/chat/completions", json={}, timeout=180.0)
+        client.post("http://127.0.0.1:11437/v1/chat/completions", json={}, timeout=2.0)
+    finally:
+        client.close()
+
+    assert seen_timeouts[0][1]["read"] == 600.0
+    assert seen_timeouts[0][1]["write"] == 600.0
+    assert seen_timeouts[0][1]["pool"] == 600.0
+    assert seen_timeouts[1][1]["read"] == 600.0
+    assert seen_timeouts[2][1]["read"] == 180.0
+    assert seen_timeouts[3][1]["read"] == 2.0
+

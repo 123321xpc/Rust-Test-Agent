@@ -156,6 +156,16 @@ def load_jsonl(path):
     return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
 
 
+def _atomic_write_text(path: Path, content: str) -> None:
+    tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
+    try:
+        tmp.write_text(content, encoding='utf-8')
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
 def cargo_test_workdirs(task):
     """Return the project directories in which this task runs Cargo tests."""
     command_file = (ROOT / 'Rust-bench/swebench/harness/save/test_commands' /
@@ -208,6 +218,14 @@ def docker_command(task, script, offline):
         args += ['-e', 'NO_PROXY=localhost,127.0.0.1,::1', '-e', 'no_proxy=localhost,127.0.0.1,::1']
     args += ['-w', '/testbed', '--entrypoint', '/bin/bash', task['image'], '-lc', script]
     return args
+
+
+def _inspect_image_id(image: str) -> str:
+    res = subprocess.run(
+        [*DOCKER, 'image', 'inspect', '--format', '{{.Id}}', image],
+        capture_output=True, text=True,
+    )
+    return res.stdout.strip() if res.returncode == 0 else ''
 
 
 def run_stage(task, stage, script, offline):
@@ -263,8 +281,15 @@ def main():
             raise RuntimeError('Jifang cannot download crates.io through the configured proxy')
         time.sleep(2)
     subprocess.run([*DOCKER, 'info'], stdout=subprocess.DEVNULL, check=True)
-    pending = [task for task in tasks if args.force or cache_state['tasks'].get(task['instance_id'], {}).get('status')
-               != 'offline_verified']
+    image_ids = {task['instance_id']: _inspect_image_id(task['image']) for task in tasks}
+    pending = []
+    for task in tasks:
+        iid = task['instance_id']
+        entry = cache_state['tasks'].get(iid, {})
+        cur_id = image_ids.get(iid, '')
+        stale = not entry.get('image_id') or (cur_id and entry.get('image_id') != cur_id)
+        if args.force or entry.get('status') != 'offline_verified' or stale:
+            pending.append(task)
     print(f'{len(pending)} tasks to pre-cache; {len(tasks) - len(pending)} already verified', flush=True)
 
     def process(task):
@@ -277,7 +302,7 @@ def main():
                 return {'instance_id': task['instance_id'], 'status': 'failed',
                         'failed_stage': stage, 'log': str(log_path), 'returncode': rc}
         return {'instance_id': task['instance_id'], 'status': 'offline_verified',
-                'image': task['image']}
+                'image': task['image'], 'image_id': image_ids.get(task['instance_id'], '')}
 
     failed = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
@@ -286,7 +311,7 @@ def main():
             result = future.result()
             cache_state['tasks'][result['instance_id']] = result
             cache_state['updated_at'] = dt.datetime.now().astimezone().isoformat()
-            cache_manifest_path.write_text(json.dumps(cache_state, indent=2) + '\n', encoding='utf-8')
+            _atomic_write_text(cache_manifest_path, json.dumps(cache_state, indent=2) + '\n')
             print(f"{result['status']}: {result['instance_id']}" +
                   (f" ({result['log']})" if result['status'] == 'failed' else ''), flush=True)
             if result['status'] != 'offline_verified':

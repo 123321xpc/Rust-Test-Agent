@@ -33,8 +33,6 @@ def test_edit_is_unique_and_integrates_with_write_and_patch(workspace, tmp_path)
     edit.invoke({"path": "extra.rs", "old_text": "before", "new_text": "after"})
     assert (state.root / "lib.rs").read_bytes() == b"fn a() { 2; }\r\nfn b() { 1; }\r\n"
     assert (repo / "lib.rs").read_bytes() == b"fn a() { 1; }\r\nfn b() { 1; }\r\n"
-    tools["write_regression_test"].invoke({"path": "tests/test_regression_fix.rs", "content": "test"})
-    state.pass_test(state.start_test(), test_target="test_regression_fix")
     state.pass_test(state.start_test())
     patch = tools["generate_patch"].invoke({"paths": ["lib.rs", "extra.rs"]})
     copy = tmp_path / "verify"
@@ -68,3 +66,33 @@ def test_edit_file_cross_file_atomic_commit_and_rollback(workspace):
     assert "Updated 2 files atomically: lib.rs, consumer.rs." in ok
     assert (state.root / "lib.rs").read_bytes() == b"fn a() { 9; }\r\nfn b() { 1; }\r\n"
     assert (state.root / "consumer.rs").read_text(encoding="utf-8") == "fn use_it() { 9; }\n"
+
+
+def test_edit_file_tree_sitter_delta_syntax_gate(workspace):
+    _, tools, state = workspace
+    edit = tools["edit_file"]
+
+    # Introducing a Rust AST syntax error on a valid baseline must be rejected.
+    bad_edit = edit.invoke({"path": "lib.rs", "old_text": "fn a() { 1; }", "new_text": "fn a() { let = 1; }"})
+    assert "Error editing" in bad_edit and "syntax error" in bad_edit.lower()
+    assert (state.root / "lib.rs").read_bytes() == b"fn a() { 1; }\r\nfn b() { 1; }\r\n"
+
+    # Pre-existing unparseable files still allow targeted edits if baseline already had syntax errors.
+    (state.root / "legacy_broken.rs").write_text("fn bad() { let = 1; }\nfn ok() { 1; }\n", encoding="utf-8")
+    ok_legacy = edit.invoke({"path": "legacy_broken.rs", "old_text": "fn ok() { 1; }", "new_text": "fn ok() { 2; }"})
+    assert "Updated" in ok_legacy
+
+
+def test_edit_and_write_reject_gateway_and_elided_placeholders(workspace):
+    _, tools, _ = workspace
+    edit, write = tools["edit_file"], tools["write_file"]
+    for marker in (
+        "fn a() {\n... [truncated 420 chars] ...\n}",
+        "fn a() { /* after API gateway safety filter] */ }",
+        "fn a() {\n... [earlier thought omitted (10 lines)] ...\n}",
+        "fn a() {\n[earlier read_file of 'lib.rs' (whole file) elided (50 lines); re-read]\n}",
+    ):
+        err_e = edit.invoke({"path": "lib.rs", "old_text": "fn a() { 1; }", "new_text": marker})
+        err_w = write.invoke({"path": "lib.rs", "content": marker})
+        assert "compression omission placeholder" in err_e
+        assert "compression omission placeholder" in err_w

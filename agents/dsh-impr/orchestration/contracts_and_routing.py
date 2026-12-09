@@ -21,6 +21,9 @@ def _load_locate_module(rel_path: str):
         spec.loader.exec_module(loader)
     return loader.load_locate_module(rel_path)
 
+_hooks = _load_locate_module("orchestration/facade_hooks.py")
+_common = _load_locate_module("orchestration/common.py")
+_bb_views = _load_locate_module("orchestration/blackboard_views.py")
 _rust_impact = _load_locate_module("rust_impact.py")
 
 
@@ -28,62 +31,20 @@ def _ctx_mod():
     return _load_locate_module("orchestration/context_and_handoff.py")
 
 
-def _qa_mod():
-    return _load_locate_module("orchestration/qa_checks.py")
-
-
-class _StageBudgetReached(Exception):
-    def __init__(self, role: str, used: int, cap: int):
-        super().__init__(f"Stage '{role}' reached its budget cap ({used}/{cap})")
-        self.role = role
-        self.used = used
-        self.cap = cap
-
-
-class _StageReserveReached(Exception):
-    def __init__(self, role: str, remaining: int, reserve: int):
-        super().__init__(f"Global API reserve reached during '{role}' (remaining={remaining}, reserve={reserve})")
-        self.role = role
-        self.remaining = remaining
-        self.reserve = reserve
-
-
-class _AutoEscalate(Exception):
-    def __init__(self, reason: str, detail: dict[str, Any]):
-        super().__init__(reason)
-        self.reason = reason
-        self.detail = detail
-
-
-_TRIVIAL_BACKTICKS = frozenset({
-    "true", "false", "none", "some", "ok", "err", "self", "mut", "pub", "fn",
-    "struct", "enum", "trait", "impl", "use", "mod", "crate", "super", "let",
-    "cargo", "rustc", "rust", "test", "tests", "lib", "main", "src", "str",
-    "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize",
-    "f32", "f64", "bool", "char", "vec", "string", "option", "result",
-    "apt", "brew", "pip", "npm", "yum", "dnf", "pacman", "snap", "choco", "scoop", "winget",
-})
-
-
-def _read_overlaps_cached(cached: dict[str, Any], path: str, start: Any, end: Any) -> bool:
-    """True when a line-range read overlaps an already cached excerpt of the same file."""
-    if start is None and end is None:
-        return False
-    s, e = int(start or 1), int(end or 10**9)
-    for key in cached:
-        key_path, _, rng = str(key).partition(":")
-        lo, _, hi = rng.partition("-")
-        if key_path == path and lo.isdigit() and hi.isdigit() and int(lo) <= e and s <= int(hi):
-            return True
-    return False
+_StageBudgetReached = _common._StageBudgetReached
+_StageReserveReached = _common._StageReserveReached
+_AutoEscalate = _common._AutoEscalate
+_TRIVIAL_BACKTICKS = _common._TRIVIAL_BACKTICKS
+_read_overlaps_cached = _common.read_overlaps_cached
 
 
 def extract_issue_contract(issue: str) -> dict[str, Any]:
-    """Extract lightweight lexical anchors (symbols and Rust file paths) from issue text."""
+    """Extract lightweight lexical anchors (symbols, files, and contract signals) from issue text."""
+    text = issue or ""
     backticked = re.findall(
-        r"\x60(?:(?:lint|clippy|nursery)/)?([A-Za-z_][A-Za-z0-9_:]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)"
+        r"\x60([A-Za-z_][A-Za-z0-9_:]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)"
         r"(?:\s*\([^`\n]{0,60}\)|\s*<[^`\n]{1,40}>)?\x60",
-        issue or "",
+        text,
     )
     requested_symbols: list[str] = []
     seen: set[str] = set()
@@ -96,7 +57,7 @@ def extract_issue_contract(issue: str) -> dict[str, Any]:
     _STD_DERIVES = frozenset({
         "debug", "clone", "copy", "default", "partialeq", "eq", "partialord", "ord", "hash", "send", "sync",
     })
-    for derive_grp in re.findall(r"\x60#\[derive\(([A-Za-z_][A-Za-z0-9_,\s:]*)\)\]\x60", issue or ""):
+    for derive_grp in re.findall(r"\x60#\[derive\(([A-Za-z_][A-Za-z0-9_,\s:]*)\)\]\x60", text):
         for raw_d in derive_grp.split(","):
             clean = raw_d.strip().strip(":")
             leaf = clean.split("::")[-1].lower()
@@ -104,12 +65,7 @@ def extract_issue_contract(issue: str) -> dict[str, Any]:
                 seen.add(clean)
                 requested_symbols.append(clean)
 
-    for directive in re.findall(r"\x60@([A-Za-z_][A-Za-z0-9_]{2,})\x60", issue or ""):
-        if directive.lower() not in _TRIVIAL_BACKTICKS and directive not in seen:
-            seen.add(directive)
-            requested_symbols.append(directive)
-
-    title_line = next((ln.strip() for ln in (issue or "").splitlines() if ln.strip()), "")
+    title_line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
     if title_line:
         for pat in (
             r"\b([A-Z][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*)\b",
@@ -117,16 +73,11 @@ def extract_issue_contract(issue: str) -> dict[str, Any]:
         ):
             for tok in re.findall(pat, title_line):
                 clean = tok.strip(":")
-                if (
-                    clean
-                    and clean.lower() not in _TRIVIAL_BACKTICKS
-                    and clean not in ("GitHub", "MacOS", "macOS", "JavaScript", "TypeScript")
-                    and clean not in seen
-                ):
+                if clean and clean.lower() not in _TRIVIAL_BACKTICKS and clean not in seen:
                     seen.add(clean)
                     requested_symbols.append(clean)
 
-    ref_scan_text = re.sub(r"(?m)^[^\n]*\b(?:TRACE|DEBUG|INFO|WARN|ERROR)\|[^\n]*$", "", issue or "")
+    ref_scan_text = re.sub(r"(?m)^[^\n]*\b(?:TRACE|DEBUG|INFO|WARN|ERROR)\|[^\n]*$", "", text)
     referenced_files: list[str] = []
     seen_files: set[str] = set()
     for m in re.finditer(r"(?:blob/[0-9a-fA-F]{7,40}/|(?<![A-Za-z0-9_./-]))([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.rs)\b", ref_scan_text):
@@ -135,9 +86,85 @@ def extract_issue_contract(issue: str) -> dict[str, Any]:
             seen_files.add(fpath)
             referenced_files.append(fpath)
 
+    new_api_candidates: list[str] = []
+    seen_new_apis: set[str] = set()
+
+    def _add_new_api(raw_cand: str) -> None:
+        tok = _common.normalize_api_symbol(raw_cand)
+        if not tok:
+            return
+        leaf = tok.split("::")[-1].lower()
+        if leaf in _TRIVIAL_BACKTICKS or tok in seen_new_apis:
+            return
+        seen_new_apis.add(tok)
+        new_api_candidates.append(tok)
+
+    for raw_pub_bt in re.findall(
+        r"\x60(pub(?:\([^`\n)]*\))?\s+(?:(?:async|unsafe|const)\s+)?(?:fn|struct|enum|trait|type)\s+[A-Za-z_][^`\n]{0,80})\x60",
+        text,
+    ):
+        _add_new_api(raw_pub_bt)
+    for raw_new_bt in re.findall(
+        r"\b(?:add|introduce|expose|implement)\s+(?:a\s+|an\s+|the\s+)?(?:new\s+)?(?:public|pub)\s+"
+        r"(?:(?:fn|method|function|struct|enum|trait|type|const|macro|api)\s+)?\x60([A-Za-z_][A-Za-z0-9_:<>]*(?:\s*\([^`\n]{0,60}\))?)\x60",
+        text,
+        re.IGNORECASE,
+    ):
+        _add_new_api(raw_new_bt)
+
+    mentions_new_api = bool(
+        new_api_candidates
+        or re.search(
+            r"\b(?:add|introduce|expose|provide|export|re-?export)\s+(?:a\s+|an\s+|the\s+)?(?:new\s+)?(?:public|pub)\s+"
+            r"(?:api|fn|function|method|struct|enum|trait|type|const|macro)\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
+    mentions_trait_or_lifetime = bool(
+        re.search(
+            r"\b(?:traits?|lifetimes?|impl(?:\s+<|\s+[A-Z]|\s+for\b))\b|'(?!static\b|_+\b)[A-Za-z_]\w*(?!\s*')|\brpitit\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
+    mentions_lifetime_cleanup = bool(
+        mentions_trait_or_lifetime
+        and re.search(
+            r"\b(?:remove|elide|drop|simplify|unnecessary|redundant|clean\s*up)\b[^\n]{0,80}\blifetimes?\b"
+            r"|\blifetimes?\b[^\n]{0,80}\b(?:remove|elide|drop|simplify|unnecessary|redundant)\b"
+            r"|\brpitit\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
+    mentions_cli_or_additive_flag = bool(
+        re.search(
+            r"\b(?:add|support|introduce|new)\b[^\n]{0,50}(?:--[a-z0-9][a-z0-9-]+|\b(?:cli\s+)?(?:flag|option|subcommand)\b)",
+            text,
+            re.IGNORECASE,
+        )
+    )
+    exp_m = re.search(
+        r"(?ims)^(?:#+\s*)?expected(?:\s+(?:result|behavior|behaviour|output))?\s*:?\s*\n?(.+?)(?:\n\s*\n|\Z)",
+        text,
+    )
+    expected_result_excerpt = _common.compact_text(exp_m.group(1), 260) if exp_m else ""
+
     return {
         "requested_symbols": requested_symbols[:20],
         "referenced_files": referenced_files[:10],
+        "new_api_candidates": new_api_candidates[:10],
+        "expected_result_excerpt": expected_result_excerpt,
+        "signals": {
+            "mentions_new_api": mentions_new_api,
+            "mentions_trait_or_lifetime": mentions_trait_or_lifetime,
+            "mentions_lifetime_cleanup": mentions_lifetime_cleanup,
+            "mentions_cli_or_additive_flag": mentions_cli_or_additive_flag,
+            "mentions_test_change": False,
+            "mentions_documentation": False,
+            "requests_documentation_change": False,
+        },
     }
 
 
@@ -183,15 +210,29 @@ def _apply_task_kind_to_context(
     return norm  # type: ignore[return-value]
 
 
-def allocate_stage_budgets(max_api_calls: int | None, *, skip_initial_navigator: bool = False) -> dict[str, int | None]:
+def allocate_stage_budgets(
+    max_api_calls: int | None,
+    *,
+    skip_initial_navigator: bool = False,
+    single_agent: bool = False,
+) -> dict[str, int | None]:
     """Allocate per-stage caps and final QA reserve from a single global API_LIMIT."""
+    if single_agent:
+        return {
+            "total": max_api_calls,
+            "navigator_cap": 0,
+            "suggester_cap": 0,
+            "fixer_attempt_cap": max_api_calls if max_api_calls is not None else 150,
+            "verifier_cap": 0,
+            "verifier_reserve": 0,
+        }
     if max_api_calls is None:
         return {
             "total": None,
             "navigator_cap": 20,
             "suggester_cap": 8,
             "fixer_attempt_cap": 85 if skip_initial_navigator else 65,
-            "verifier_cap": 8,
+            "verifier_cap": 4,
             "verifier_reserve": 5,
         }
     if max_api_calls <= 6:
@@ -219,40 +260,15 @@ def allocate_stage_budgets(max_api_calls: int | None, *, skip_initial_navigator:
         "navigator_cap": max(6, min(22, int(max_api_calls * 0.11))),
         "suggester_cap": max(3, min(12, int(max_api_calls * 0.06))),
         "fixer_attempt_cap": max(24, min(85, int(max_api_calls * 0.55))) if skip_initial_navigator else max(16, min(55, int(max_api_calls * 0.30))),
-        "verifier_cap": max(3, min(8, reserve + 5)),
+        "verifier_cap": max(3, min(4, reserve + 2)),
         "verifier_reserve": reserve,
     }
 
 
-def _client_calls_made(client: Any) -> int:
-    val = getattr(client, "stage_calls_made", None)
-    if not isinstance(val, int) or isinstance(val, bool):
-        val = getattr(client, "calls_made", None)
-    return val if isinstance(val, int) and not isinstance(val, bool) else 0
-
-
-def _client_remaining_calls(client: Any) -> int | None:
-    val = getattr(client, "remaining_calls", None)
-    return val if isinstance(val, int) and not isinstance(val, bool) else None
-
-
-def _is_non_prod_path(rel_path: str) -> bool:
-    norm = rel_path.replace("\\", "/").lstrip("./")
-    return (
-        norm.startswith(("tests/", "benches/", "examples/"))
-        or "/tests/" in norm
-        or "/benches/" in norm
-        or "/examples/" in norm
-    )
-
-
-def _is_shared_lib_path(rel_path: str) -> bool:
-    norm = str(rel_path or "").replace("\\", "/").lstrip("./")
-    return (
-        norm.endswith(".rs")
-        and not _is_non_prod_path(norm)
-        and (norm.endswith("lib.rs") or ("/src/bin/" not in norm and not norm.startswith("src/bin/")))
-    )
+_client_calls_made = _common.client_calls_made
+_client_remaining_calls = _common.client_remaining_calls
+_is_non_prod_path = _common.is_non_prod_path
+_is_shared_lib_path = _common.is_shared_lib_path
 
 
 def _localization_signature(localization: dict[str, Any] | None) -> tuple[tuple[str, str], ...]:
@@ -375,31 +391,6 @@ def _localization_impact_inputs(
     return {k: sorted(set(v)) for k, v in lines_by_file.items() if v}, contract_hits
 
 
-_PAIRED_SIBLING_SUFFIXES = ((".sh.j2", ".ps1.j2"), (".ps1.j2", ".sh.j2"), (".sh", ".ps1"), (".ps1", ".sh"))
-
-
-def _find_paired_sibling_files(root: Path | None, paths: Any, *, exclude: Any = ()) -> list[str]:
-    if root is None:
-        return []
-    root_p = Path(root).resolve()
-    excluded = {str(p).replace("\\", "/").lstrip("./") for p in exclude if p}
-    found: list[str] = []
-    for raw in paths or ():
-        rel = str(raw).replace("\\", "/").lstrip("./")
-        if not rel:
-            continue
-        p_obj = Path(rel)
-        for a, b in _PAIRED_SIBLING_SUFFIXES:
-            if p_obj.name.endswith(a):
-                sib = p_obj.with_name(p_obj.name[:-len(a)] + b).as_posix()
-                if sib not in excluded and (root_p / sib).is_file() and sib not in found:
-                    found.append(sib)
-    return found
-
-
-_WIDE_IMPACT_TESTS = 1000
-
-
 def _collect_horizontal_trait_scope(
     ckg: Any,
     seed_files: list[str],
@@ -421,7 +412,7 @@ def _collect_horizontal_trait_scope(
         "impl_summary": "",
     }
     clean_seeds = list(dict.fromkeys(
-        _ctx_mod()._norm_locate_node(f.split(":", 1)[0])
+        _common.norm_locate_node(f.split(":", 1)[0])
         for f in (seed_files or ())
         if f and not _is_non_prod_path(f.split(":", 1)[0])
     ))
@@ -452,26 +443,14 @@ def _collect_horizontal_trait_scope(
                     local_trait_names.append(str(it["name"]))
 
     issue_txt = str(issue_text or "")
-    pr_review_followup = bool(
-        re.search(r"Originally\s+posted\s+by\s+@|#pullrequestreview-|#discussion_r", issue_txt, re.I)
-        or (
-            re.search(r"(?m)^\s*>", issue_txt)
-            and re.search(
-                r"\b(?:can\s+probably\s+be\s+simplified|other\s+functions?|also\s+has\s+unused)\b",
-                issue_txt,
-                re.I,
-            )
-        )
-    )
     cleanup_wording = bool(
         signals.get("mentions_lifetime_cleanup")
         or (bundle or {}).get("is_lifetime_cleanup")
         or (
-            (localized_has_lt or localized_has_pub_trait or re.search(r"\b(?:lifetimes?|pub\s+trait|trait\s+signatures?)\b", issue_txt, re.I))
-            and re.search(
-                r"\b(?:simplif(?:y|ied|ication)|unneeded|unused|redundant|elide|elision|other\s+functions?|all\s+methods?|cleanup|clean\s+up)\b",
-                issue_txt,
-                re.I,
+            (localized_has_lt or localized_has_pub_trait)
+            and bool(
+                signals.get("mentions_trait_or_lifetime")
+                or re.search(r"\b(?:all|across|every|multiple|lifetimes?|trait\s+signatures?)\b", issue_txt, re.I)
             )
         )
     )
@@ -485,12 +464,10 @@ def _collect_horizontal_trait_scope(
         ) or {}
     except Exception:
         scope_info = {}
-    if pr_review_followup:
-        scope_info = {**scope_info, "pr_review_followup": True}
 
     active = bool(scope_info.get("crate_wide_lifetime_cleanup") or (localized_has_pub_trait and cleanup_wording))
     if not active:
-        return {**empty, "scope_info": scope_info, "pr_review_followup": pr_review_followup}
+        return {**empty, "scope_info": scope_info}
 
     scope_text = ""
     if hasattr(ckg, "summarize_horizontal_scope"):
@@ -541,7 +518,7 @@ def _collect_horizontal_trait_scope(
             impl_surfaces = _rust_impact._trait_impl_surfaces_many(ckg, trait_names[:12], limit=16)
             impl_lines: list[str] = []
             for surf in impl_surfaces:
-                p = _ctx_mod()._norm_locate_node(str(surf.get("path") or ""))
+                p = _common.norm_locate_node(str(surf.get("path") or ""))
                 if not p or _is_non_prod_path(p):
                     continue
                 if p not in impl_files:
@@ -558,7 +535,6 @@ def _collect_horizontal_trait_scope(
     return {
         "active": True,
         "scope_info": scope_info,
-        "pr_review_followup": pr_review_followup,
         "scope_text": scope_text,
         "trait_names": trait_names[:12],
         "trait_files": trait_files[:12],
@@ -568,26 +544,17 @@ def _collect_horizontal_trait_scope(
     }
 
 
-_ENTRYPOINT_WRAPPER_NAMES = frozenset({"main.rs", "app.rs", "args.rs", "cli.rs"})
-_TRIVIAL_ENTRY_SYMBOLS = frozenset({
-    "", "main", "try_main", "run", "execute", "dispatch",
-    "app", "args", "cli", "options", "opts", "config",
-})
-
-
 def _filter_core_implementation_files(
     effective_files: set[str],
     chains: list[dict[str, Any]],
     issue_contract: dict[str, Any],
+    ckg: Any = None,
 ) -> set[str]:
-    """Exclude pure CLI/entrypoint wrapper files when core implementation files remain."""
-    if len(effective_files) <= 1:
+    """Exclude pure re-export facade files when core implementation files remain."""
+    if len(effective_files) <= 1 or ckg is None or not hasattr(ckg, "is_facade_file"):
         return set(effective_files)
-    non_entry = {
-        p for p in effective_files
-        if Path(p).name.lower() not in _ENTRYPOINT_WRAPPER_NAMES
-    }
-    if not non_entry:
+    non_facade = {p for p in effective_files if not ckg.is_facade_file(p)}
+    if not non_facade:
         return set(effective_files)
 
     req_syms_low = {
@@ -602,31 +569,19 @@ def _filter_core_implementation_files(
             if p in effective_files:
                 nodes_by_path.setdefault(p, []).append(node)
 
-    core_files = set(non_entry)
-    for p in effective_files - non_entry:
+    core_files = set(non_facade)
+    for p in effective_files - non_facade:
         for node in nodes_by_path.get(p, []):
             nrole = (node.get("role") or "").strip().lower()
             leaf = str(node.get("symbol") or "").split("::")[-1].strip().lower()
-            if (
-                nrole in ("root_candidate", "modify", "")
-                and leaf
-                and leaf not in _TRIVIAL_ENTRY_SYMBOLS
-                and leaf in req_syms_low
-            ):
+            if nrole in ("root_candidate", "modify", "") and leaf and leaf in req_syms_low:
                 core_files.add(p)
                 break
     return core_files
 
 
-_HORIZONTAL_PLURAL_RE = re.compile(
-    r"\b(?:cross[-_\s]module|(?:all|every|each|both|other|multiple)\s+(?:[A-Za-z_]\w*\s+)?"
-    r"(?:subcommands?|commands?|handlers?|widgets?|lints?|rules?|loaders?|savers?|senders?|"
-    r"receivers?|streams?|codecs?|parsers?|formatters?|impls?|implementations?|modules?|"
-    r"backends?|drivers?|providers?|maps?|types?|variants?|collections?|endpoints?))\b",
-    re.I,
-)
-_BARE_IMPLS_RE = re.compile(r"\bimplementations\b", re.I)
 _PLURAL_QUANT_RE = re.compile(r"\b(?:all|every|each|both|other|multiple|across)\b", re.I)
+_scope_analyzer = _load_locate_module("ckg/scope_analyzer.py")
 
 
 def _collect_horizontal_sibling_candidates(
@@ -635,135 +590,257 @@ def _collect_horizontal_sibling_candidates(
     chains: list[dict[str, Any]],
     issue_txt: str,
 ) -> list[str]:
-    """Find same-crate sibling files when the issue targets a plural/category component group."""
+    """Find same-crate isomorphic sibling files using AST/CKG graph similarity."""
     if ckg is None or not effective_files or not (hasattr(ckg, "iter_parsed_files") or hasattr(ckg, "_all_parsed")):
         return []
-    dir_tokens = {
-        part.lower().rstrip("s")
-        for f in effective_files
-        for part in Path(str(f)).parent.parts
-        if part and part not in ("src", "crates", ".")
-    }
-    dir_plural_hit = bool(
-        _PLURAL_QUANT_RE.search(issue_txt or "")
-        and any(re.search(rf"\b{re.escape(dt)}s?\b", issue_txt or "", re.I) for dt in dir_tokens if len(dt) >= 3)
-    )
-    explicit_plural = bool(_HORIZONTAL_PLURAL_RE.search(issue_txt or "")) or dir_plural_hit
-    bare_impls = bool(_BARE_IMPLS_RE.search(issue_txt or ""))
-    if not explicit_plural and not bare_impls:
-        return []
-    try:
-        all_prod = ckg.iter_parsed_files(exclude_tests=True) if hasattr(ckg, "iter_parsed_files") else ckg._all_parsed(exclude_tests=True)
-        seed_manifests = {ckg.manifest_for_path(f) for f in effective_files}
-    except Exception:
-        return []
-
-    norm_effective = {str(f).replace("\\", "/").lstrip("./") for f in effective_files if f}
     chain_syms = {
         str(n.get("symbol") or "").split("::")[-1].removeprefix("r#")
         for ch in (chains or ())
         for n in (ch.get("nodes") or ())
         if isinstance(n, dict) and n.get("symbol")
     }
-    seed_traits: set[str] = set()
-    pub_fn_counts: dict[str, int] = {}
-    root_dir = Path(getattr(ckg, "root", "")) if getattr(ckg, "root", None) else None
-    seed_nonroot_dirs = {
-        Path(f).parent.as_posix()
-        for f in norm_effective
-        if Path(f).parent.name not in ("src", "")
-    }
-    seed_cousin_roots: set[str] = set()
-    for f in norm_effective:
-        pp = Path(f).parent.parent
-        if pp.name not in ("src", ".", "") and (root_dir is None or (root_dir / pp / "mod.rs").is_file()):
-            seed_cousin_roots.add(pp.as_posix())
-    dir_affixes: dict[str, tuple[set[str], set[str]]] = {}
-    for f in norm_effective:
-        p_obj = Path(f)
-        p_dir = p_obj.parent.as_posix()
-        stem = p_obj.stem
-        if stem in ("lib", "mod", "main", "build"):
-            continue
-        prefs, suffs = dir_affixes.setdefault(p_dir, (set(), set()))
-        if "_" in stem:
-            pref = stem.split("_", 1)[0] + "_"
-            suff = "_" + stem.rsplit("_", 1)[-1]
-            if len(pref) >= 4:
-                prefs.add(pref)
-            if len(suff) >= 4:
-                suffs.add(suff)
+    has_quantifier = bool(_PLURAL_QUANT_RE.search(issue_txt or ""))
+    min_group = 2 if (has_quantifier or len(effective_files) >= 2) else 3
+    if hasattr(ckg, "detect_isomorphic_siblings"):
+        return ckg.detect_isomorphic_siblings(
+            effective_files,
+            chain_symbols=chain_syms,
+            issue_text=issue_txt or "",
+            min_group=min_group,
+        )
+    return _scope_analyzer.detect_isomorphic_siblings(
+        ckg,
+        effective_files,
+        chain_symbols=chain_syms,
+        issue_text=issue_txt or "",
+        min_group=min_group,
+    )
 
-    crate_prod: list[Any] = []
+
+def _symbol_ref_sets(contract: dict[str, Any]) -> tuple[set[str], set[str], dict[str, set[str]], set[str]]:
+    req_raw = [str(s).strip().strip("`") for s in (contract.get("requested_symbols") or ()) if str(s).strip()]
+    req_leaves = {s.split("::")[-1].removeprefix("r#") for s in req_raw}
+    req_roots = {s.split("::")[0].removeprefix("r#") for s in req_raw if "::" in s and s.split("::")[0][:1].isupper()}
+    req_bare: set[str] = set()
+    req_owned: dict[str, set[str]] = {}
+    for s_raw in req_raw:
+        parts = [p.strip().removeprefix("r#") for p in s_raw.split("::") if p.strip()]
+        if not parts:
+            continue
+        leaf = parts[-1]
+        if len(parts) >= 2 and parts[-2][:1].isupper():
+            req_owned.setdefault(leaf, set()).add(parts[-2])
+            req_bare.add(parts[-2])
+        else:
+            req_bare.add(leaf)
+    return req_leaves, req_roots, req_owned, req_bare
+
+
+def apply_cached_impact_excerpts(blackboard: dict[str, Any], state: Any) -> bool:
+    """Preload CKG consumer excerpts from a cached impact surface without re-running routing."""
+    cached = blackboard.pop("_impact_surface_cache", None)
+    if not cached:
+        return False
+    effective_files, surface, extra_consumers = cached
+    if extra_consumers:
+        blackboard["ckg_impact_consumers"] = extra_consumers[:8]
+        _ctx_mod()._preload_consumer_excerpts(blackboard, state, surface, set(effective_files))
+    return True
+
+
+def _evaluate_trait_and_type_coupling(
+    blackboard: dict[str, Any],
+    state: Any,
+    ckg: Any,
+    effective_files: set[str],
+    chains: list[dict[str, Any]],
+    contract: dict[str, Any],
+    issue_txt: str,
+    *,
+    mentions_field_or_variant: bool,
+    preload_excerpts: bool,
+) -> tuple[list[str], list[str]]:
+    """Compute CKG structural coupling for trait impls, #[macro_export], and enum/struct consumers."""
+    planning_reasons: list[str] = []
+    info_reasons: list[str] = []
+    changed_lines, contract_hits = _localization_impact_inputs(ckg, chains, effective_files)
+    surface = _rust_impact.build_impact_surface(
+        ckg,
+        sorted(effective_files),
+        changed_lines=changed_lines or None,
+    )
+    extra_consumers = [
+        p for p in (surface.get("consumer_paths") or [])
+        if p not in effective_files and not _is_non_prod_path(p)
+    ]
+    if extra_consumers:
+        blackboard["_impact_surface_cache"] = (tuple(sorted(effective_files)), surface, extra_consumers)
+    if preload_excerpts and extra_consumers:
+        apply_cached_impact_excerpts(blackboard, state)
+
+    try:
+        all_prod = (ckg.iter_parsed_files(exclude_tests=True) if hasattr(ckg, "iter_parsed_files") else ckg._all_parsed(exclude_tests=True)) or []
+    except Exception as exc:
+        _common.record_internal_warning(None, "routing.iter_parsed_files", exc, blackboard=blackboard)
+        all_prod = []
+
+    req_leaves, req_roots, _, _ = _symbol_ref_sets(contract)
+    trait_contracts = set(contract_hits.get("trait_contracts") or ())
+    breaking_traits = set(trait_contracts)
+    target_traits = set(trait_contracts)
+    trait_def_files: set[str] = set()
+    export_macros: set[str] = set(contract_hits.get("export_macros") or ())
+    pub_enums = set(contract_hits.get("pub_enums") or ())
+    pub_structs = set(contract_hits.get("pub_structs") or ())
+    type_def_files: set[str] = set()
+    explicit_trait_cue = bool(re.search(r"\b(?:traits?|impls?|implementations?)\b", issue_txt, re.I))
+
     for pf in all_prod:
-        rel = str(getattr(pf, "rel_path", "") or "").replace("\\", "/").lstrip("./")
-        if not rel or _is_non_prod_path(rel) or Path(rel).name in ("lib.rs", "mod.rs", "main.rs", "build.rs"):
+        rel_pf = _common.normalize_rel_path(pf.rel_path)
+        if not rel_pf or _is_non_prod_path(rel_pf):
             continue
-        if ckg.manifest_for_path(rel) not in seed_manifests:
-            continue
-        crate_prod.append(pf)
-        if rel not in norm_effective:
-            continue
-        for ib in getattr(pf, "impl_blocks", ()) or ():
-            if not ib.get("is_test") and ib.get("trait"):
-                tr = str(ib["trait"]).split("::")[-1].split("<")[0].strip()
-                if tr:
-                    seed_traits.add(tr)
-        seen_pf_fns: set[str] = set()
         for it in getattr(pf, "items", ()) or ():
-            if not it.get("is_test") and it.get("kind") == "fn" and str(it.get("vis") or "").startswith("pub"):
-                fn_name = str(it.get("name") or "").removeprefix("r#")
-                if fn_name and fn_name not in seen_pf_fns:
-                    seen_pf_fns.add(fn_name)
-                    pub_fn_counts[fn_name] = pub_fn_counts.get(fn_name, 0) + 1
+            if it.get("is_test"):
+                continue
+            ikind = it.get("kind")
+            iname = str(it.get("name") or "").strip()
+            if not iname:
+                continue
+            if ikind == "trait" and str(it.get("vis") or "").startswith("pub"):
+                if (
+                    iname in target_traits
+                    or iname in req_leaves
+                    or iname in req_roots
+                    or (explicit_trait_cue and len(iname) >= 3 and re.search(rf"\b{re.escape(iname)}\b", issue_txt))
+                ):
+                    target_traits.add(iname)
+                    trait_def_files.add(rel_pf)
+            elif ikind == "macro" and it.get("is_macro_export") and not effective_files:
+                export_macros.add(iname)
+            elif ikind in ("enum", "struct") and iname in (pub_enums | pub_structs):
+                type_def_files.add(rel_pf)
 
-    seed_pub_fns = {
-        fn_name for fn_name, cnt in pub_fn_counts.items()
-        if fn_name in chain_syms or (len(norm_effective) >= 2 and cnt >= 2)
-    }
+    if target_traits:
+        trait_impls = _rust_impact._trait_impl_surfaces_many(ckg, sorted(target_traits), limit=32)
+        def_scope = trait_def_files or effective_files
+        ext_impl_files = {
+            _common.normalize_rel_path(impl.get("path"))
+            for impl in trait_impls
+            if impl.get("path")
+            and _common.normalize_rel_path(impl.get("path")) not in def_scope
+            and not _is_non_prod_path(str(impl.get("path")))
+            and str(impl.get("trait") or "").split("::")[-1].split("<")[0].strip() in target_traits
+        }
+        breaking_impl_files = {
+            _common.normalize_rel_path(impl.get("path"))
+            for impl in trait_impls
+            if impl.get("path")
+            and _common.normalize_rel_path(impl.get("path")) not in def_scope
+            and not _is_non_prod_path(str(impl.get("path")))
+            and str(impl.get("trait") or "").split("::")[-1].split("<")[0].strip() in breaking_traits
+        }
+        ext_bound_files: set[str] = set()
+        if breaking_traits and len(breaking_impl_files) < 3:
+            bound_pat = re.compile(
+                r"(?::|\+)\s*(?:[A-Za-z_]\w*::)*(?:"
+                + "|".join(re.escape(tr) for tr in sorted(breaking_traits))
+                + r")\b"
+            )
+            for pf in all_prod:
+                rel_pf = _common.normalize_rel_path(pf.rel_path)
+                if not rel_pf or rel_pf in def_scope or _is_non_prod_path(rel_pf):
+                    continue
+                if any(
+                    not it.get("is_test") and bound_pat.search(str(it.get("context") or ""))
+                    for it in (getattr(pf, "items", ()) or ())
+                ):
+                    ext_bound_files.add(rel_pf)
+                    if len(breaking_impl_files | ext_bound_files) >= 3:
+                        break
+        breaking_fanout = breaking_impl_files | ext_bound_files
+        if len(breaking_fanout) >= 3:
+            planning_reasons.append(
+                f"wide-fanout trait contract ({', '.join(sorted(breaking_traits)[:3])}) with {len(breaking_fanout)} external impl/bound file(s)"
+            )
+        elif breaking_fanout and breaking_traits:
+            info_reasons.append(
+                f"breaking trait contract ({', '.join(sorted(breaking_traits)[:3])}) with {len(breaking_fanout)} external impl/bound file(s)"
+            )
+        elif ext_impl_files and (trait_def_files & effective_files):
+            info_reasons.append(
+                f"referenced trait ({', '.join(sorted(target_traits)[:3])}) has {len(ext_impl_files)} external impl file(s)"
+            )
 
-    trait_dir_hits: list[str] = []
-    fn_hits: list[str] = []
-    for pf in crate_prod:
-        rel = str(pf.rel_path).replace("\\", "/").lstrip("./")
-        matched_trait = any(
-            not ib.get("is_test") and ib.get("trait")
-            and str(ib["trait"]).split("::")[-1].split("<")[0].strip() in seed_traits
-            for ib in (getattr(pf, "impl_blocks", ()) or ())
+    if export_macros and hasattr(_rust_impact, "_consumer_symbols"):
+        ext_macro_consumers = _rust_impact._consumer_symbols(
+            ckg, sorted(export_macros), exclude_paths=set(effective_files), limit=4,
         )
-        matched_dir_affix = False
-        if explicit_plural:
-            p_obj = Path(rel)
-            p_dir = p_obj.parent.as_posix()
-            p_parent_dir = p_obj.parent.parent.as_posix()
-            stem = p_obj.stem
-            prefs, suffs = dir_affixes.get(p_dir, (set(), set()))
-            if (
-                p_dir in seed_nonroot_dirs
-                or p_dir in seed_cousin_roots
-                or p_parent_dir in seed_cousin_roots
-                or any(stem.startswith(pr) for pr in prefs)
-                or any(stem.endswith(sf) for sf in suffs)
-            ):
-                matched_dir_affix = True
-        matched_fn = bool(seed_pub_fns) and any(
-            not it.get("is_test") and it.get("kind") == "fn" and str(it.get("vis") or "").startswith("pub")
-            and str(it.get("name") or "").removeprefix("r#") in seed_pub_fns
-            for it in (getattr(pf, "items", ()) or ())
-        )
-        if matched_trait or matched_dir_affix:
-            trait_dir_hits.append(rel)
-        if matched_fn:
-            fn_hits.append(rel)
+        if any(c.get("path") and not _is_non_prod_path(c["path"]) for c in (ext_macro_consumers or ())):
+            planning_reasons.append(f"cross-file #[macro_export] macro ({', '.join(sorted(export_macros)[:3])})")
 
-    sibling_set = set(trait_dir_hits)
-    if len(fn_hits) >= 3:
-        sibling_set.update(fn_hits)
-    sibling_group = sorted(sibling_set)
-    threshold = 2 if explicit_plural else 3
-    if len(sibling_group) < threshold:
+    if pub_enums or pub_structs:
+        probe_defs = sorted(type_def_files) if type_def_files else sorted(effective_files)
+        probe_surface = (
+            surface
+            if set(probe_defs) == set(effective_files)
+            else _rust_impact.build_impact_surface(ckg, probe_defs, changed_lines=changed_lines or None)
+        )
+        ext_data_consumers: set[str] = set()
+        direct_notes: list[str] = []
+        for c in probe_surface.get("consumers") or []:
+            cpath = _common.normalize_rel_path(c.get("path"))
+            if not cpath or cpath in (type_def_files or effective_files) or _is_non_prod_path(cpath):
+                continue
+            ckind = c.get("kind")
+            prod_sym = c.get("producer_symbol") or ""
+            if ckind == "enum_match" and not c.get("wildcard_match") and prod_sym in pub_enums:
+                ext_data_consumers.add(cpath)
+                if cpath not in effective_files:
+                    direct_notes.append(f"pub enum/struct contract ({prod_sym}) has exhaustive external consumers")
+            elif ckind == "struct_literal" and prod_sym in pub_structs:
+                ext_data_consumers.add(cpath)
+                if cpath not in effective_files:
+                    direct_notes.append(f"pub enum/struct contract ({prod_sym}) has external struct literal consumers")
+        consumer_min = 1 if (mentions_field_or_variant and (type_def_files & effective_files)) else 2
+        if len(ext_data_consumers) >= consumer_min:
+            planning_reasons.append(
+                f"wide-fanout pub enum/struct contract across {len(ext_data_consumers)} external consumer files"
+            )
+        elif direct_notes:
+            info_reasons.append(direct_notes[0])
+
+    return planning_reasons, info_reasons
+
+
+def _anchored_workspace_crates(
+    ckg: Any,
+    chains: list[dict[str, Any]],
+    contract: dict[str, Any],
+    core_files: set[str],
+) -> list[str]:
+    if not hasattr(ckg, "crate_for_path"):
         return []
-    return [p for p in sibling_group if p not in norm_effective] + [p for p in sibling_group if p in norm_effective]
+    _, _, req_owned, req_bare = _symbol_ref_sets(contract)
+    ref_files = {
+        _common.normalize_rel_path(f)
+        for f in (contract.get("referenced_files") or ())
+        if f and not _is_non_prod_path(str(f))
+    }
+    sym_anchored_files: set[str] = set()
+    for ch in chains:
+        for n in ch.get("nodes") or ():
+            npath = _common.normalize_rel_path(n.get("path"))
+            if npath not in core_files:
+                continue
+            nleaf = str(n.get("symbol") or "").split("::")[-1].removeprefix("r#")
+            nenc = str(n.get("enclosing") or "")
+            if nleaf in req_bare or (
+                nleaf in req_owned
+                and any(ow == nenc or nenc.startswith(ow + "<") or ow in re.findall(r"[A-Za-z_]\w*", nenc) for ow in req_owned[nleaf])
+            ):
+                sym_anchored_files.add(npath)
+    crates = {ckg.crate_for_path(p) for p in (ref_files | sym_anchored_files) if p} - {"", "crate"}
+    return sorted(crates)
 
 
 def route_after_navigation(
@@ -772,135 +849,81 @@ def route_after_navigation(
     *,
     preload_excerpts: bool = True,
 ) -> tuple[str, list[str]]:
-    """Contract-driven adaptive gate: choose 'fast' vs 'planned' (Suggester)."""
+    """Unified contract-driven topology gate (`Route(S_t)`): choose 'planned' (Suggester) vs 'fast' (Fixer)."""
+    blackboard.pop("_impact_surface_cache", None)
     bundle = blackboard.get("localization") or {}
     contract = blackboard.get("issue_contract") or {}
     chains = bundle.get("candidate_chains") or []
-    reasons: list[str] = []
+    planning_reasons: list[str] = []
+    info_reasons: list[str] = []
 
     distinct_files: set[str] = set()
     root_files: set[str] = set()
     for ch in chains:
         for node in ch.get("nodes", []):
-            p = node.get("path")
+            p = _common.normalize_rel_path(node.get("path"))
             if not p or _is_non_prod_path(p):
                 continue
             distinct_files.add(p)
-            nrole = (node.get("role") or "").strip().lower()
-            if nrole in ("root_candidate", "modify"):
+            if (node.get("role") or "").strip().lower() in ("root_candidate", "modify"):
                 root_files.add(p)
 
     effective_files = root_files if root_files else distinct_files
-    core_files = _filter_core_implementation_files(effective_files, chains, contract)
     ckg = getattr(state, "ckg", None) if blackboard.get("ckg_enabled", True) else None
+    core_files = _filter_core_implementation_files(effective_files, chains, contract, ckg=ckg)
     distinct_crates = (
         {ckg.crate_for_path(p) for p in core_files if p}
         if ckg is not None and hasattr(ckg, "crate_for_path") and core_files
         else set()
     )
 
-    # Precompute Rule 3 API signals so inherent Type::method additions can also exempt Rule 2.3 literal noise.
     new_apis = list(dict.fromkeys(
-        _qa_mod()._normalize_api_symbol(x) or str(x).strip().strip("`")
-        for x in (
-            list(bundle.get("new_public_apis") or [])
-            + list(contract.get("new_api_candidates") or [])
-        )
-        if _qa_mod()._normalize_api_symbol(x) or str(x).strip().strip("`")
+        _common.normalize_api_symbol(x) or str(x).strip().strip("`")
+        for x in (list(bundle.get("new_public_apis") or []) + list(contract.get("new_api_candidates") or []))
+        if _common.normalize_api_symbol(x) or str(x).strip().strip("`")
     ))
     issue_txt = str(blackboard.get("issue_text") or "")
-    has_registry_or_codegen = bool(
-        re.search(r"\x60(?:lint|clippy|nursery|rule)/[A-Za-z_]", issue_txt)
-        or re.search(
-            r"\b(?:pub\s+use|re-?export|registry|register(?:ing|ed)?\s+(?:the\s+)?(?:new\s+)?(?:lint|rule|command|plugin|pass)|code\s*gen|codegen)\b",
-            issue_txt,
-            re.I,
-        )
-    )
     has_top_level_reexport_file = len(core_files) >= 2 and any(Path(p).name == "lib.rs" for p in core_files)
-    inherent_method_only = (
-        bool(new_apis)
-        and all("::" in api and not api.startswith("crate::") for api in new_apis)
-        and len(core_files) <= 2
-        and len(distinct_crates) <= 1
-        and not has_registry_or_codegen
-    )
     mentions_field_or_variant = bool(
         re.search(
-            r"\b(?:struct\s+fields?|enum\s+variants?|add\s+(?:a\s+)?(?:new\s+)?(?:field|variant)|destructur|pattern\s+match)\b",
+            r"\b(?:struct\s+fields?|enum\s+variants?|add\s+(?:a\s+)?(?:new\s+)?(?:field|variant)|remove\s+(?:the\s+|a\s+)?(?:field|variant)|destructur|pattern\s+match)\b",
             issue_txt,
             re.I,
         )
     )
 
-    # Rule 2: Breaking cross-file contract/interface coupling (default trait methods & private macros exempt).
-    extra_consumers: list[str] = []
-    if ckg is not None and effective_files:
+    if ckg is not None:
         try:
-            changed_lines, contract_hits = _localization_impact_inputs(ckg, chains, effective_files)
-            surface = _rust_impact.build_impact_surface(
+            p_reasons, i_reasons = _evaluate_trait_and_type_coupling(
+                blackboard,
+                state,
                 ckg,
-                sorted(effective_files),
-                changed_lines=changed_lines or None,
+                effective_files,
+                chains,
+                contract,
+                issue_txt,
+                mentions_field_or_variant=mentions_field_or_variant,
+                preload_excerpts=preload_excerpts,
             )
-            extra_consumers = [
-                p for p in (surface.get("consumer_paths") or [])
-                if p not in effective_files and not _is_non_prod_path(p)
-            ]
-            if preload_excerpts and extra_consumers:
-                blackboard["ckg_impact_consumers"] = extra_consumers[:8]
-                _ctx_mod()._preload_consumer_excerpts(blackboard, state, surface, effective_files)
+            planning_reasons.extend(p_reasons)
+            info_reasons.extend(i_reasons)
+        except Exception as exc:
+            _common.record_internal_warning(None, "routing.trait_and_type_coupling", exc, blackboard=blackboard)
+        anchored_crates = _anchored_workspace_crates(ckg, chains, contract, core_files)
+        if len(anchored_crates) >= 2:
+            planning_reasons.append(f"multi-crate anchored root cause ({', '.join(anchored_crates[:3])})")
 
-            trait_contracts = contract_hits.get("trait_contracts") or set()
-            if trait_contracts:
-                trait_impls = _rust_impact._trait_impl_surfaces_many(ckg, sorted(trait_contracts))
-                ext_impl_files = {
-                    str(impl.get("path") or "")
-                    for impl in trait_impls
-                    if impl.get("path")
-                    and impl.get("path") not in effective_files
-                    and not _is_non_prod_path(str(impl.get("path")))
-                    and str(impl.get("trait") or "").split("::")[-1].split("<")[0].strip() in trait_contracts
-                }
-                if ext_impl_files:
-                    reasons.append(
-                        f"breaking trait contract ({', '.join(sorted(trait_contracts)[:3])}) with {len(ext_impl_files)} external impl file(s)"
-                    )
+    real_crates = sorted(c for c in distinct_crates if c and c != "crate")
+    if len(core_files) >= 5 or (len(real_crates) >= 2 and len(core_files) >= 4):
+        planning_reasons.append(f"multi-file localized root cause ({len(core_files)} core files)")
+    if len(real_crates) >= 2:
+        planning_reasons.append(f"multi-crate localized root cause ({', '.join(real_crates[:3])})")
+    if bool(bundle.get("needs_architecture_planning")) and len(core_files) >= 2:
+        planning_reasons.append("navigator flagged multi-file architecture planning")
 
-            export_macros = contract_hits.get("export_macros") or set()
-            if export_macros:
-                ext_macro_consumers = _rust_impact._consumer_symbols(
-                    ckg, sorted(export_macros), exclude_paths=set(effective_files), limit=4
-                )
-                if any(c.get("path") and not _is_non_prod_path(c["path"]) for c in ext_macro_consumers):
-                    reasons.append(f"cross-file #[macro_export] macro ({', '.join(sorted(export_macros)[:3])})")
+    if new_apis and (has_top_level_reexport_file or len(core_files) >= 3):
+        planning_reasons.append("issue requests a multi-module/re-exported new public API")
 
-            pub_enums = contract_hits.get("pub_enums") or set()
-            pub_structs = contract_hits.get("pub_structs") or set()
-            if (pub_enums or pub_structs) and not (inherent_method_only and not mentions_field_or_variant):
-                for c in surface.get("consumers") or []:
-                    cpath = c.get("path") or ""
-                    if not cpath or cpath in effective_files or _is_non_prod_path(cpath):
-                        continue
-                    ckind = c.get("kind")
-                    prod_sym = c.get("producer_symbol") or ""
-                    if ckind == "enum_match" and not c.get("wildcard_match") and prod_sym in pub_enums:
-                        reasons.append(f"pub enum/struct contract ({prod_sym}) has exhaustive external consumers")
-                        break
-                    if ckind == "struct_literal" and prod_sym in pub_structs:
-                        reasons.append(f"pub enum/struct contract ({prod_sym}) has external struct literal consumers")
-                        break
-        except Exception:
-            pass
-
-    # Rule 3: Multi-module or registered new public API (inherent method in <=2 files stays fast).
-    if new_apis and not inherent_method_only and (
-        has_registry_or_codegen
-        or has_top_level_reexport_file
-    ):
-        reasons.append("issue requests a registered/multi-module new public API")
-
-    # Rule 1: Horizontal scope audit (cross-binary / crate-wide lifetime) & paired template siblings.
     localized_scope_files = list(dict.fromkeys(list(effective_files) + list(distinct_files)))
     scope_probe_files = localized_scope_files or list(dict.fromkeys(
         list(blackboard.get("locate_files_read") or ())
@@ -914,20 +937,15 @@ def route_after_navigation(
             )
             scope_info = h_scope.get("scope_info") or {}
             if scope_info.get("cross_binary_shared_refactor"):
-                reasons.append("cross-binary issue touches shared crate/sibling subcommands")
+                planning_reasons.append("cross-binary issue touches shared crate/sibling subcommands")
                 blackboard["scope_audit_mode"] = "cross_binary"
-                blackboard.pop("pr_review_scope_hint", None)
                 blackboard["horizontal_scope_text"] = ckg.summarize_horizontal_scope(
                     scope_probe_files,
                     mode="cross_binary",
                     sibling_bins=scope_info.get("sibling_bins") or (),
                 )
             elif h_scope.get("active"):
-                reasons.append("crate-wide lifetime/trait signature simplification")
                 blackboard["scope_audit_mode"] = "lifetime"
-                blackboard["pr_review_scope_hint"] = bool(
-                    h_scope.get("pr_review_followup") or scope_info.get("pr_review_followup")
-                )
                 h_txt = h_scope.get("scope_text") or ""
                 if h_scope.get("impl_summary"):
                     h_txt = (h_txt + "\n\n" + h_scope["impl_summary"]).strip()
@@ -941,26 +959,37 @@ def route_after_navigation(
                         list(blackboard.get("ckg_impact_consumers") or ()) + extra_h_paths
                     ))
                     blackboard["ckg_impact_consumers"] = merged_consumers[:8]
-        except Exception:
-            pass
+                h_trait_files = [p for p in (h_scope.get("trait_files") or ()) if p and not _is_non_prod_path(p)]
+                h_impl_files = [p for p in (h_scope.get("impl_files") or ()) if p and not _is_non_prod_path(p)]
+                if len(h_trait_files) >= 2 or (scope_info.get("crate_wide_lifetime_cleanup") and len(h_impl_files) >= 2):
+                    planning_reasons.append(f"crate-wide lifetime/trait signature ({', '.join((h_trait_files or h_impl_files)[:3])})")
+                else:
+                    info_reasons.append("crate-wide lifetime/trait signature")
+        except Exception as exc:
+            _common.record_internal_warning(None, "routing.detect_scope_patterns", exc, blackboard=blackboard)
+
     if ckg is not None and effective_files:
         sib_cands = _collect_horizontal_sibling_candidates(ckg, effective_files, chains, issue_txt)
         if sib_cands:
             blackboard["horizontal_sibling_candidates"] = sib_cands[:10]
-            reasons.append(f"horizontal sibling group ({len(sib_cands)} files) matches category/cross-module scope")
+            if len(sib_cands) >= 4:
+                info_reasons.append(f"wide horizontal sibling sweep ({len(sib_cands)} files)")
+            else:
+                info_reasons.append(f"horizontal sibling group ({len(sib_cands)} files) matches category/cross-module scope")
         else:
             blackboard.pop("horizontal_sibling_candidates", None)
     else:
         blackboard.pop("horizontal_sibling_candidates", None)
 
-    # Record inter-procedural reduced test slice (T_R) on blackboard for smoke, Fixer, and Verifier.
+    unresolved_chains = [str(cid).strip() for cid in (bundle.get("unresolved_chain_ids") or ()) if str(cid).strip()]
+    if len(unresolved_chains) >= 2:
+        info_reasons.append(f"unresolved chain ambiguity ({', '.join(unresolved_chains[:3])})")
+
     if ckg is not None and (effective_files or chains):
         try:
-            dyn_obs = blackboard.get("dynamic_observations") or {}
-            slice_files = list(dict.fromkeys(list(effective_files) + list(dyn_obs.get("files") or [])))
+            slice_files = list(dict.fromkeys(list(effective_files)))
             slice_syms = list(dict.fromkeys(
                 [str(n.get("symbol") or "") for ch in chains for n in (ch.get("nodes") or ()) if n.get("symbol")]
-                + list(dyn_obs.get("symbols") or [])
                 + list(contract.get("requested_symbols") or [])
             ))
             if slice_files or slice_syms:
@@ -968,47 +997,26 @@ def route_after_navigation(
                     slice_symbols=slice_syms,
                     slice_files=slice_files,
                     max_hops=2,
-                    exclude_regression_tests=True,
                 )
-                blackboard["reduced_tests"] = {
-                    "slice_symbols": (sel_tests.get("slice_symbols") or [])[:32],
-                    "direct_count": len(sel_tests.get("direct_tests") or []),
-                    "impact_count": len(sel_tests.get("impact_tests") or []),
-                    "direct_tests": (sel_tests.get("direct_tests") or [])[:12],
-                    "impact_tests": (sel_tests.get("impact_tests") or [])[:12],
-                    "recommended_targets": (sel_tests.get("recommended_targets") or [])[:8],
-                }
-        except Exception:
-            pass
+                _bb_views.update_reduced_tests_snapshot(blackboard, sel_tests)
+        except Exception as exc:
+            _common.record_internal_warning(None, "routing.select_tests_for_slice", exc, blackboard=blackboard)
 
-    # Record downstream workspace dependents on blackboard for Fixer awareness without forcing Planned Path.
     if effective_files and getattr(state, "_find_downstream_workspace_packages", None):
         try:
             root = state.root.resolve()
-            manifests = set()
-            for rel_f in effective_files:
-                cur = (root / rel_f).parent
-                while cur != root.parent:
-                    if (cur / "Cargo.toml").is_file():
-                        manifests.add((cur / "Cargo.toml").resolve())
-                        break
-                    cur = cur.parent
+            manifests = _common.find_cargo_manifests_for_paths(root, effective_files)
             if manifests:
-                deps = state._find_downstream_workspace_packages(list(manifests))
+                deps = state._find_downstream_workspace_packages(manifests)
                 if deps:
                     blackboard["downstream_dependents"] = deps
-        except Exception:
-            pass
+        except Exception as exc:
+            _common.record_internal_warning(None, "routing.downstream_packages", exc, blackboard=blackboard)
 
-    paired_sibs = _find_paired_sibling_files(
-        getattr(state, "root", None),
-        effective_files,
-        exclude=effective_files,
-    )
-    if paired_sibs:
-        blackboard["paired_template_siblings"] = paired_sibs
-        reasons.append("paired template sibling exists")
-    else:
-        blackboard.pop("paired_template_siblings", None)
+    blackboard["_impact_surface_ready"] = True
+    if planning_reasons:
+        return "planned", planning_reasons + info_reasons
+    return "fast", (info_reasons + ["localized repair within fast-path thresholds"]) if info_reasons else ["localized repair within fast-path thresholds"]
 
-    return "fast", (reasons + ["fast-first initial routing"]) if reasons else ["localized repair within fast-path thresholds"]
+
+_hooks.register_layer(globals(), ["_collect_horizontal_sibling_candidates", "route_after_navigation"])

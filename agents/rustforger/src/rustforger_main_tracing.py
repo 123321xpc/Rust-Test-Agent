@@ -156,7 +156,7 @@ if __name__ == "__main__":
                       help='Maximum budget in USD (overrides system defaults)')
     parser.add_argument('--warning-budget', type=float, default=None,
                       help='Budget threshold for warnings in USD (overrides system defaults)')
-    API_PROFILE_PREFIXES = {'yj': 'YJ', 'ollama1': 'OLLAMA_1', 'ollama2': 'OLLAMA_2'}
+    API_PROFILE_PREFIXES = {'yj': 'YJ', 'aliyun': 'ALIYUN', 'ollama2': 'OLLAMA_2'}
     parser.add_argument('--api', type=str.lower, choices=tuple(API_PROFILE_PREFIXES),
                       help='API interface from .env to use (default: yj)')
     parser.add_argument('--model', type=str, default=None,
@@ -195,7 +195,7 @@ if __name__ == "__main__":
         api_key = os.environ.get("YJ_API_KEY")
         model_name = model_override or os.environ.get("YJ_MODEL")
         if not base_url or not api_key or not model_name:
-            parser.error("Set YJ_*/OLLAMA_1_*/OLLAMA_2_* (or MODEL and API_KEY) in the repository root .env file")
+            parser.error("Set YJ_*/ALIYUN_*/OLLAMA_2_* (or MODEL and API_KEY) in the repository root .env file")
         os.environ["BASE_URL"] = base_url
         os.environ["API_KEY"] = api_key
         os.environ["MODEL"] = model_name

@@ -7,7 +7,7 @@ import json
 from tqdm.auto import tqdm
 import logging
 import os,requests
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Union, cast, Optional, List
 from datetime import datetime
 from swebench.harness.repo_arch import GithubApiPool, get_cargo_test_cmd, get_cargo_test_cmd_wo_features, get_repo_arch
@@ -153,7 +153,6 @@ RUST_RELEASE_DATES.extend([
 ])
 
 RUST_RELEASE_DATES.extend([
-    ("2024-02-08", "1.76.0"),
     ("2024-03-21", "1.77.0"),
     ("2024-03-28", "1.77.1"),
     ("2024-03-30", "1.77.2"),
@@ -215,29 +214,24 @@ def _append_cargo_lts_commands(setup_commands: list[str], time: str) -> None:
     )
     setup_commands.append("cargo update")
 
+_PARSED_RUST_RELEASES = sorted(
+    ((datetime.strptime(date_str, "%Y-%m-%d"), ver) for date_str, ver in RUST_RELEASE_DATES),
+    key=lambda item: item[0],
+    reverse=True,
+)
+
+
 def get_rust_version_for_date(target_date: str) -> str:
     """
     根据给定日期返回应该使用的 Rust 版本
     参数 target_date 格式为 'YYYY-MM-DD'
     """
-    # print(f"target_date:{target_date}")
     date_part = target_date.split("T")[0]
     target_datetime = datetime.strptime(date_part, "%Y-%m-%d")
-    
-    
-    selected_version = "1.81.0"
-    
-    
-    sorted_releases = sorted(RUST_RELEASE_DATES, key=lambda x: datetime.strptime(x[0], "%Y-%m-%d"), reverse=True)
-    
-    
-    for release_date, version in sorted_releases:
-        release_datetime = datetime.strptime(release_date, "%Y-%m-%d")
+    for release_datetime, version in _PARSED_RUST_RELEASES:
         if release_datetime <= target_datetime:
-            selected_version = version
-            break
-            
-    return selected_version
+            return version
+    return "1.81.0"
 
 @dataclass
 class TestSpec:
@@ -259,41 +253,39 @@ class TestSpec:
     image_tag: str
     base_commit: str = ""
     rust_version: str = ""
+    FAIL_TO_FAIL: list[str] = field(default_factory=list)
+    PASS_TO_FAIL: list[str] = field(default_factory=list)
 
     @property
     def setup_env_script(self):
         return "\n".join(["#!/bin/bash", "set -euxo pipefail"] + self.env_script_list) + "\n"
 
+    def render_eval_script(self, *, skip_reset: bool = False) -> str:
+        commands = list(self.eval_script_list)
+        if skip_reset and len(commands) >= 3:
+            # Strip trailing git reset/clean lines in disposable containers while keeping _eval_fatal_rc guard.
+            filtered = []
+            for idx, cmd in enumerate(commands):
+                if idx >= len(commands) - 4 and (
+                    cmd.startswith("git reset --hard ")
+                    or cmd.startswith("git clean -fd")
+                    or cmd.startswith("git checkout ")
+                ):
+                    continue
+                filtered.append(cmd)
+            commands = filtered
+        commands = _inject_cargo_cache_setup(commands, self.instance_id)
+        return "\n".join(["#!/bin/bash", "set -uxo pipefail"] + commands) + "\n"
+
     @property
     def eval_script(self):
-        commands = list(self.eval_script_list)
-        if os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT"):
-            lock_dir = f"/cargo-cache/lockfiles/{self.instance_id}"
-            restore_locks = [
-                f"if [[ -d {lock_dir} ]]; then while IFS= read -r -d '' cached_lock; do "
-                f"relative=${{cached_lock#{lock_dir}/}}; destination=\"/workspace/$relative\"; "
-                "patch_status=$(git -C /workspace status --porcelain -- \"$relative\" 2>/dev/null || true); "
-                "if [[ -z \"$patch_status\" ]]; then "
-                "mkdir -p \"$(dirname \"$destination\")\"; "
-                "cp \"$cached_lock\" \"$destination\"; "
-                "fi; "
-                f"done < <(find {lock_dir} -type f -name Cargo.lock -print0); fi",
-            ]
-            patch_index = next((i for i, command in enumerate(commands)
-                                if "ERROR: failed to apply test patch" in command), None)
-            if patch_index is not None:
-                commands[patch_index + 1:patch_index + 1] = restore_locks
-            else:
-                workspace_index = next((i for i, command in enumerate(commands)
-                                        if command == "cd /workspace"), -1)
-                commands[workspace_index + 1:workspace_index + 1] = restore_locks
-            commands.insert(0, "export CARGO_NET_OFFLINE=true")
-        return "\n".join(["#!/bin/bash", "set -uxo pipefail"] + commands) + "\n"
+        return self.render_eval_script(skip_reset=False)
         # Don't exit early because we need to revert tests at the end
 
     @property
     def pre_run_script(self):
-        return "\n".join(["#!/bin/bash", "set -euxo pipefail"] + self.pre_run_list) + "\n"
+        commands = _inject_cargo_cache_setup(list(self.pre_run_list), self.instance_id)
+        return "\n".join(["#!/bin/bash", "set -uxo pipefail"] + commands) + "\n"
 
     @property
     def install_repo_script(self):
@@ -447,6 +439,8 @@ def make_env_script_list(instance, specs, repo, repo_directory, env_name):
     return reqs_commands
 
 def make_test_patch_apply_command(test_patch):
+    if not test_patch or not test_patch.strip():
+        return 'echo "No test_patch to apply"'
     delimiter = "EOF_114329324912"
     return (
         'test_patch_dir=$(mktemp -d)\n'
@@ -471,8 +465,15 @@ def make_test_patch_apply_command(test_patch):
     )
 
 
+def _eval_is_offline() -> bool:
+    """Return True when shared Cargo cache is active and offline evaluation is enabled."""
+    if not os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT"):
+        return False
+    return os.environ.get("RUSTBENCH_EVAL_NETWORK_MODE", "").strip() in ("", "none")
+
+
 def _make_offline_test_commands(test_commands: list[str]) -> list[str]:
-    """Rewrite cargo test commands for offline cached execution without --frozen."""
+    """Rewrite cargo test commands for shared cache execution (offline when network_mode=none)."""
     if not os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT"):
         return [
             f"if [[ -f Cargo.lock ]]; then {command.replace('cargo test', 'cargo test --locked')}; "
@@ -481,6 +482,7 @@ def _make_offline_test_commands(test_commands: list[str]) -> list[str]:
             else command
             for command in test_commands
         ]
+    offline = _eval_is_offline()
     updated = []
     for command in test_commands:
         if "cargo test" not in command:
@@ -491,6 +493,9 @@ def _make_offline_test_commands(test_commands: list[str]) -> list[str]:
             .replace(" --offline", "")
             .replace(" --locked", "")
         )
+        if not offline:
+            updated.append(cmd_compat)
+            continue
         cmd_offline = cmd_compat.replace("cargo test", "cargo test --offline", 1)
         updated.append(
             f'if cargo test --help 2>&1 | grep -F -- "--offline" >/dev/null 2>&1; '
@@ -499,12 +504,47 @@ def _make_offline_test_commands(test_commands: list[str]) -> list[str]:
     return updated
 
 
+def _inject_cargo_cache_setup(commands: list[str], instance_id: str) -> list[str]:
+    """Inject cached Cargo.lock restoration (and offline env when offline) into test scripts."""
+    if not os.environ.get("RUSTBENCH_CARGO_CACHE_ROOT"):
+        return commands
+    updated = list(commands)
+    lock_dir = f"/cargo-cache/lockfiles/{instance_id}"
+    restore_locks = [
+        f"if [[ -d {lock_dir} ]]; then while IFS= read -r -d '' cached_lock; do "
+        f"relative=${{cached_lock#{lock_dir}/}}; destination=\"/workspace/$relative\"; "
+        'patch_status=$(git -C /workspace status --porcelain -- "$relative" 2>/dev/null || true); '
+        'if [[ -z "$patch_status" ]]; then '
+        'mkdir -p "$(dirname "$destination")"; '
+        'cp "$cached_lock" "$destination"; '
+        "fi; "
+        f"done < <(find {lock_dir} -type f -name Cargo.lock -print0); fi",
+    ]
+    patch_index = next(
+        (i for i, command in enumerate(updated) if "ERROR: failed to apply test patch" in command),
+        None,
+    )
+    if patch_index is not None:
+        updated[patch_index + 1 : patch_index + 1] = restore_locks
+    else:
+        workspace_index = next(
+            (i for i, command in enumerate(updated) if command == "cd /workspace"),
+            -1,
+        )
+        updated[workspace_index + 1 : workspace_index + 1] = restore_locks
+    if _eval_is_offline():
+        updated.insert(0, "export CARGO_NET_OFFLINE=true")
+    return updated
+
+
 def _workspace_setup_commands(repo_directory: str) -> list[str]:
     """Initialize /workspace git identity, USER, and offline cargo config."""
     return [
         "mkdir -p /workspace",
-        f"cp -r {repo_directory}/. /workspace || {{ echo 'ERROR: failed to copy repository to /workspace'; exit 1; }}",
+        "find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +",
+        f"cp -a --reflink=auto {repo_directory}/. /workspace || {{ echo 'ERROR: failed to copy repository to /workspace'; exit 1; }}",
         "git config --global --add safe.directory /workspace",  # for nonroot user
+        "git config --global protocol.file.allow always",
         "cd /workspace",
         'export USER="${USER:-root}"',
         "git config core.fileMode false",
@@ -512,6 +552,12 @@ def _workspace_setup_commands(repo_directory: str) -> list[str]:
         'if [[ -z "$(git config --global --get user.name || true)" ]]; then git config --global user.name "${GIT_AUTHOR_NAME:-RustBench}"; fi',
         "if [[ ! -f /workspace/.cargo/config && ! -f /workspace/.cargo/config.toml && -f /root/.cargo/config ]]; then mkdir -p /workspace/.cargo && cp /root/.cargo/config /workspace/.cargo/config; fi",
     ]
+
+
+_SCCACHE_COMPAT_GUARD = (
+    'if [[ "${RUSTC_WRAPPER:-}" == *sccache* ]] && ! "${RUSTC_WRAPPER}" rustc --print target-libdir >/dev/null 2>&1; '
+    "then unset RUSTC_WRAPPER CARGO_INCREMENTAL SCCACHE_DIR SCCACHE_SERVER_UDS; fi"
+)
 
 
 def _guard_eval_test_commands(test_commands: list[str]) -> list[str]:
@@ -533,49 +579,81 @@ def _guard_eval_test_commands(test_commands: list[str]) -> list[str]:
     return guarded
 
 
-def make_eval_script_list(instance, specs, env_name, repo_directory, base_commit, test_patch, tests_changed,time):
-    """
-    Applies the test patch and runs the tests.
-    """
+def _strip_all_features_flag(commands: list[str]) -> list[str]:
+    """Remove --all-features from cached cargo test commands when running without features."""
+    return [
+        re.sub(r"\s+--all-features(?=\s|$)", "", cmd) if isinstance(cmd, str) else cmd
+        for cmd in commands
+    ]
+
+
+def _resolve_test_commands(
+    instance: dict,
+    base_commit: str,
+    tests_changed: list[str],
+    *,
+    all_features: bool,
+) -> Optional[list[str]]:
+    repo_slug = instance["repo"].replace("/", "__")
+    instance_id = instance["instance_id"]
+    base_path = os.path.join(TEST_COMMANDS_DIR, repo_slug, f"{instance_id}.json")
+    wo_path = os.path.join(TEST_COMMANDS_DIR, repo_slug, f"{instance_id}.wo_features.json")
+
+    if not all_features and os.path.exists(wo_path):
+        with open(wo_path, "r", encoding="utf-8") as f:
+            return _strip_all_features_flag(json.load(f))
+    if os.path.exists(base_path):
+        with open(base_path, "r", encoding="utf-8") as f:
+            cmds = json.load(f)
+        return cmds if all_features else _strip_all_features_flag(cmds)
+
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not token:
+        default_cmd = "cargo test --no-fail-fast --all-features" if all_features else "cargo test --no-fail-fast"
+        return [default_cmd]
+
+    pool = GithubApiPool(tokens=token)
+    repo = get_repo_arch(
+        pool,
+        instance["repo"].split("/")[0],
+        instance["repo"].split("/")[1],
+        base_commit,
+        timeout=30,
+    )
+    builder = get_cargo_test_cmd if all_features else get_cargo_test_cmd_wo_features
+    test_commands = builder(repo, tests_changed)
+    if not test_commands:
+        return None
+    target_path = base_path if all_features else wo_path
+    os.makedirs(os.path.dirname(target_path), exist_ok=True)
+    with open(target_path, "w", encoding="utf-8") as f:
+        json.dump(test_commands, f)
+    return test_commands
+
+
+def _build_eval_script_list(
+    instance,
+    specs,
+    env_name,
+    repo_directory,
+    base_commit,
+    test_patch,
+    tests_changed,
+    time,
+    *,
+    all_features: bool,
+):
     test_files = re.findall(DIFF_MODIFIED_FILE_REGEX, test_patch)
-    # Reset test files to the state they should be in before the patch.
-    reset_tests_command = [f"git reset --hard {base_commit}", "git clean -fd"]
+    reset_tests_command = [f"git reset --hard {base_commit}", "git clean -fd -e /.cargo -e /target"]
     if instance["instance_id"] == "asterinas__asterinas-1138":
         reset_tests_command = [f"git checkout {base_commit} {' '.join(test_files)} && rm -rf /testbed/osdk/my-first-os"]
     apply_test_patch_command = make_test_patch_apply_command(test_patch)
-    diff_cmd = "git diff"
-    git_status_cmd = "git status"
 
-    # test_commands = make_test_cmds(instance, specs, env_name, repo_directory, base_commit, test_patch, tests_changed)
-    # if test_commands is None:
-    test_commands = []
-    
-    if os.path.exists(os.path.join(TEST_COMMANDS_DIR,instance['repo'].replace('/','__'),f"{instance['instance_id']}.json")):
-        with open(os.path.join(TEST_COMMANDS_DIR,instance['repo'].replace('/','__'),f"{instance['instance_id']}.json"),'r',encoding='utf-8') as f:
-            test_commands = json.load(f)
-    else:
-        pool = GithubApiPool(tokens=os.environ["GITHUB_TOKEN"])
-        repo = get_repo_arch(
-            pool,
-            instance['repo'].split("/")[0],
-            instance['repo'].split("/")[1],
-            base_commit,
-            timeout=30,
-        )
-        test_commands = get_cargo_test_cmd(repo, tests_changed)
-        if test_commands is None or test_commands == []:
-            return None
-        # write test commands
-        test_commands_output_dir = os.path.join(os.path.dirname(__file__),'save','test_commands',instance['repo'].replace('/','__'))
-        os.makedirs(test_commands_output_dir,exist_ok=True)
-        test_commands_output_path = os.path.join(test_commands_output_dir,f"{instance['instance_id']}.json")
-        with open(test_commands_output_path,'w',encoding='utf-8') as f:
-            json.dump(test_commands,f)
-
-    if specs.get("task_rust_version"):
-        test_commands.insert(0, f"export RUSTUP_TOOLCHAIN={specs['task_rust_version']}")
-    test_commands = _make_offline_test_commands(test_commands)
-
+    test_commands = _resolve_test_commands(instance, base_commit, tests_changed, all_features=all_features)
+    if not test_commands:
+        return None
+    rust_tc_cmds = [f"export RUSTUP_TOOLCHAIN={specs['task_rust_version']}"] if specs.get("task_rust_version") else []
+    test_commands = _make_offline_test_commands(list(test_commands))
 
     eval_commands = []
     if "eval_commands" in specs:
@@ -585,57 +663,42 @@ def make_eval_script_list(instance, specs, env_name, repo_directory, base_commit
         eval_commands.append(specs["install"])
     eval_commands += [
         apply_test_patch_command,
-        # git_status_cmd,
-        # diff_cmd,
+        *rust_tc_cmds,
+        _SCCACHE_COMPAT_GUARD,
         *_guard_eval_test_commands(test_commands),
-        # git_status_cmd,
-        *(reset_tests_command),
+        *reset_tests_command,
         'if (( ${_eval_fatal_rc:-0} != 0 )); then exit "$_eval_fatal_rc"; fi',
     ]
     return eval_commands
 
-def make_pre_run_list(instance, specs, repo, repo_directory, base_commit, env_name,test_patch,tests_changed,time):
 
-    test_files = re.findall(DIFF_MODIFIED_FILE_REGEX, test_patch)
-    # Reset test files to the state they should be in before the patch.
-    reset_tests_command = [f"git reset --hard {base_commit}", "git clean -fd"]
-    # apply_test_patch_command = (
-    #     f"git apply -v - <<'{HEREDOC_DELIMITER}'\n{test_patch}\n{HEREDOC_DELIMITER}"
-    # )
-    diff_cmd = "git diff"
-    git_status_cmd = "git status"
-    test_commands = []
-    if os.path.exists(os.path.join(TEST_COMMANDS_DIR,instance['repo'].replace('/','__'),f"{instance['instance_id']}.json")):
-        with open(os.path.join(TEST_COMMANDS_DIR,instance['repo'].replace('/','__'),f"{instance['instance_id']}.json"),'r',encoding='utf-8') as f:
-            test_commands = json.load(f)
-    else:
-        pool = GithubApiPool(tokens=os.environ["GITHUB_TOKEN"])
-        repo = get_repo_arch(
-            pool,
-            instance['repo'].split("/")[0],
-            instance['repo'].split("/")[1],
-            base_commit,
-            timeout=30,
-        )
-        test_commands = get_cargo_test_cmd(repo, tests_changed)
-    if test_commands is None or test_commands == []:
+def make_eval_script_list(instance, specs, env_name, repo_directory, base_commit, test_patch, tests_changed, time):
+    """Applies the test patch and runs the tests (with --all-features)."""
+    return _build_eval_script_list(
+        instance, specs, env_name, repo_directory, base_commit, test_patch, tests_changed, time, all_features=True
+    )
+
+
+def make_pre_run_list(instance, specs, repo, repo_directory, base_commit, env_name, test_patch, tests_changed, time):
+    test_commands = _resolve_test_commands(instance, base_commit, tests_changed, all_features=True)
+    if not test_commands:
         return None
+    rust_tc_cmds = [f"export RUSTUP_TOOLCHAIN={specs['task_rust_version']}"] if specs.get("task_rust_version") else []
+    test_commands = _make_offline_test_commands(list(test_commands))
 
     eval_commands = []
     if "eval_commands" in specs:
         eval_commands += specs["eval_commands"]
+    eval_commands += _workspace_setup_commands(repo_directory)
     eval_commands += [
-        f"git config --global --add safe.directory {repo_directory}",  # for nonroot user
-        f"cd {repo_directory}",
-    ]
-    # if "install" in specs:
-    #     eval_commands.append(specs["install"])
-    eval_commands += [
-        # apply_test_patch_command,
-        git_status_cmd,
-        *(test_commands),
-        git_status_cmd,
-        *(reset_tests_command),
+        "git status",
+        *rust_tc_cmds,
+        _SCCACHE_COMPAT_GUARD,
+        *_guard_eval_test_commands(test_commands),
+        "git status",
+        "cd /",
+        "find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +",
+        'if (( ${_eval_fatal_rc:-0} != 0 )); then exit "$_eval_fatal_rc"; fi',
     ]
     return eval_commands
 
@@ -678,64 +741,11 @@ def make_nightly_repo_script_list(specs, repo, repo_directory, base_commit, env_
         setup_commands.append(specs["install"])
     return setup_commands
 
-def make_eval_script_list_wo_features(instance, specs, env_name, repo_directory, base_commit, test_patch, tests_changed,time):
-    """
-    Applies the test patch and runs the tests.
-    """
-    HEREDOC_DELIMITER = "EOF_114329324912"
-    test_files = re.findall(DIFF_MODIFIED_FILE_REGEX, test_patch)
-    # Reset test files to the state they should be in before the patch.
-    reset_tests_command = [f"git reset --hard {base_commit}", "git clean -fd"]
-    if instance["instance_id"] == "asterinas__asterinas-1138":
-        reset_tests_command = [f"git checkout {base_commit} {' '.join(test_files)} && rm -rf /testbed/osdk/my-first-os"]
-    apply_test_patch_command = make_test_patch_apply_command(test_patch)
-    diff_cmd = "git diff"
-    git_status_cmd = "git status"
-    test_commands = []
-    if os.path.exists(os.path.join(TEST_COMMANDS_DIR,instance['repo'].replace('/','__'),f"{instance['instance_id']}.json")):
-        with open(os.path.join(TEST_COMMANDS_DIR,instance['repo'].replace('/','__'),f"{instance['instance_id']}.json"),'r',encoding='utf-8') as f:
-            test_commands = json.load(f)
-    else:
-        pool = GithubApiPool(tokens=os.environ["GITHUB_TOKEN"])
-        repo = get_repo_arch(
-            pool,
-            instance['repo'].split("/")[0],
-            instance['repo'].split("/")[1],
-            base_commit,
-            timeout=30,
-        )
-        test_commands = get_cargo_test_cmd_wo_features(repo, tests_changed)
-            
-        if test_commands is None or test_commands == []:
-            return None
-        # write test commands
-        test_commands_output_dir = os.path.join(os.path.dirname(__file__),'save','test_commands',instance['repo'].replace('/','__'))
-        os.makedirs(test_commands_output_dir,exist_ok=True)
-        test_commands_output_path = os.path.join(test_commands_output_dir,f"{instance['instance_id']}.json")
-        with open(test_commands_output_path,'w',encoding='utf-8') as f:
-            json.dump(test_commands,f)
-
-    if specs.get("task_rust_version"):
-        test_commands.insert(0, f"export RUSTUP_TOOLCHAIN={specs['task_rust_version']}")
-    test_commands = _make_offline_test_commands(test_commands)
-
-
-    eval_commands = []
-    if "eval_commands" in specs:
-        eval_commands += specs["eval_commands"]
-    eval_commands += _workspace_setup_commands(repo_directory)
-    if "install" in specs:
-        eval_commands.append(specs["install"])
-    eval_commands += [
-        apply_test_patch_command,
-        git_status_cmd,
-        diff_cmd,
-        *_guard_eval_test_commands(test_commands),
-        git_status_cmd,
-        *(reset_tests_command),
-        'if (( ${_eval_fatal_rc:-0} != 0 )); then exit "$_eval_fatal_rc"; fi',
-    ]
-    return eval_commands
+def make_eval_script_list_wo_features(instance, specs, env_name, repo_directory, base_commit, test_patch, tests_changed, time):
+    """Applies the test patch and runs the tests (without --all-features)."""
+    return _build_eval_script_list(
+        instance, specs, env_name, repo_directory, base_commit, test_patch, tests_changed, time, all_features=False
+    )
 
 def _load_json_if_string(data_dict: dict, key: str) -> Any:
     """如果字典中指定键的值是字符串，则用json加载；否则直接返回值。"""
@@ -831,8 +841,10 @@ def _create_test_spec_base(
     # 'time_for_scripts' 始终基于 'updated_at'，用于 repo_script_list 的生成
     time_for_scripts = _get_script_generation_time(instance)
 
-    pass_to_pass = _load_json_if_string(instance, PASS_TO_PASS) 
-    fail_to_pass = _load_json_if_string(instance, FAIL_TO_PASS) 
+    pass_to_pass = _load_json_if_string(instance, PASS_TO_PASS) or []
+    fail_to_pass = _load_json_if_string(instance, FAIL_TO_PASS) or []
+    fail_to_fail = _load_json_if_string(instance, "FAIL_TO_FAIL") or []
+    pass_to_fail = _load_json_if_string(instance, "PASS_TO_FAIL") or []
 
     env_name = "testbed"
     repo_directory = f"/{env_name}"
@@ -892,6 +904,8 @@ def _create_test_spec_base(
         cargo_toml=cargo_toml,
         FAIL_TO_PASS=fail_to_pass,
         PASS_TO_PASS=pass_to_pass,
+        FAIL_TO_FAIL=fail_to_fail,
+        PASS_TO_FAIL=pass_to_fail,
         image_tag=image_tag,
         base_commit=base_commit,
         rust_version=rust_version,
@@ -935,6 +949,39 @@ def make_test_spec_wo_features(instance: SWEbenchInstance) -> Union[TestSpec, No
         pre_run_script_generator=make_pre_run_list,
         is_nightly_setup=False
     )
+
+def resolve_instance_config(instance_id: str, configs: dict[str, Any]) -> dict[str, Any]:
+    """Resolve canonical bucket, nightly flag, and all_features flag for an instance_id."""
+    if instance_id in (configs.get("default") or ()):
+        return {"bucket": "default", "nightly": False, "all_features": True}
+    if instance_id in (configs.get("nightly") or ()):
+        return {"bucket": "nightly", "nightly": True, "all_features": True}
+    if instance_id in (configs.get("test") or ()):
+        return {"bucket": "test", "nightly": False, "all_features": False}
+    if instance_id in (configs.get("nightly_wo_features") or ()):
+        return {"bucket": "nightly_wo_features", "nightly": True, "all_features": False}
+    if instance_id in (configs.get("all_failed") or ()):
+        return {"bucket": "all_failed", "nightly": False, "all_features": False}
+    return {"bucket": None, "nightly": False, "all_features": True}
+
+
+def make_test_spec_from_config(instance: SWEbenchInstance, configs: dict[str, Any]) -> Union[TestSpec, None]:
+    """Construct the appropriate TestSpec for `instance` according to `configs`."""
+    iid = instance[KEY_INSTANCE_ID]
+    info = resolve_instance_config(iid, configs)
+    bucket = info["bucket"]
+    if bucket == "all_failed":
+        return None
+    if bucket == "nightly":
+        return make_nightly_test_spec(instance)
+    if bucket == "test":
+        return make_test_spec_wo_features(instance)
+    if bucket == "nightly_wo_features":
+        return make_test_spec_nightly_wo_feature(instance)
+    if bucket == "default":
+        return make_test_spec(instance)
+    raise ValueError(f"Instance {iid} not found in any config")
+
 
 def make_test_spec_nightly_wo_feature(instance: SWEbenchInstance) -> Union[TestSpec, None]: 
     return _create_test_spec_base(

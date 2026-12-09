@@ -173,88 +173,83 @@ def test_build_fault_chains_respects_owner_qualifier(tmp_path):
     assert "crates/autodiff/src/lib.rs" not in paths
 
 
-def test_ckg_confidence_hub_damping_and_excluded_nodes(tmp_path):
-    """Verify BM25 raw/margin confidence fields, upward-only capped test slicing, hub damping, and excluded_nodes."""
+def test_query_neighborhood_file_overview_locality_consumers_and_summary(tmp_path):
+    """Verify lean file overview, locality-ranked callers/callees, enum/struct consumers, and summarize_ckg_note."""
     ckg = _load_ckg()
-    root = tmp_path / "hub_ws"
-    (root / "crates" / "core" / "src").mkdir(parents=True)
-    (root / "crates" / "app" / "src").mkdir(parents=True)
-    (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/core", "crates/app"]\n', encoding="utf-8")
-    (root / "crates" / "core" / "Cargo.toml").write_text('[package]\nname = "my_core"\nversion = "0.1.0"\n', encoding="utf-8")
-    (root / "crates" / "app" / "Cargo.toml").write_text('[package]\nname = "my_app"\nversion = "0.1.0"\n', encoding="utf-8")
-    hub_callers = "\n".join(f"pub fn caller_{i}() {{ hub_fn(); }}" for i in range(35))
-    (root / "crates" / "core" / "src" / "lib.rs").write_text(
-        f"pub fn hub_fn() {{}}\n{hub_callers}\npub fn target_x() {{}}\n"
-        "pub fn entry_hub() { hub_fn(); target_x(); }\n",
+    root = tmp_path / "nb_ws"
+    root.mkdir(parents=True)
+    (root / "Cargo.toml").write_text('[workspace]\nmembers = ["core_a", "other_b", "app"]\n', encoding="utf-8")
+    for cr in ("core_a", "other_b", "app"):
+        (root / cr / "src").mkdir(parents=True)
+        (root / cr / "Cargo.toml").write_text(f'[package]\nname = "{cr}"\nversion = "0.1.0"\n', encoding="utf-8")
+
+    (root / "core_a" / "src" / "helper.rs").write_text(
+        "pub fn process(x: i32) -> i32 { x + 1 }\n"
+        "pub fn core_helper(x: i32) -> i32 { x + 2 }\n",
         encoding="utf-8",
     )
-    (root / "crates" / "app" / "src" / "lib.rs").write_text(
-        "use my_core::target_x;\npub fn run_app() { target_x(); }\n",
+    (root / "core_a" / "src" / "lib.rs").write_text(
+        "pub mod helper;\n"
+        "use crate::helper::{process, core_helper};\n"
+        "pub enum Mode { Fast, Safe }\n"
+        "pub struct Config { pub retries: u8 }\n"
+        "pub fn local_entry() -> i32 { process(1) + core_helper(1) }\n",
+        encoding="utf-8",
+    )
+    (root / "other_b" / "src" / "lib.rs").write_text(
+        "pub fn process(x: i32) -> i32 { x * 2 }\n"
+        "pub fn unrelated_caller() -> i32 { core_helper(3) }\n",
+        encoding="utf-8",
+    )
+    (root / "app" / "src" / "lib.rs").write_text(
+        "use core_a::{Mode, Config, core_helper};\n"
+        "pub fn use_all(m: Mode) -> i32 {\n"
+        "    let _cfg = Config { retries: 2 };\n"
+        "    match m {\n"
+        "        Mode::Fast => core_helper(1),\n"
+        "        _ => 0,\n"
+        "    }\n"
+        "}\n",
         encoding="utf-8",
     )
 
     graph = ckg.RustCodeGraph(root)
-    hits = graph.retrieve_relevant_items("run_app", top_k=3)
-    assert hits and hits[0]["exact_name_match"] is True
-    assert hits[0]["raw_struct_score"] >= 4.0 and hits[0]["top_margin"] > 1.0
 
-    sel = graph.select_tests_for_slice(["hub_fn"], ["crates/core/src/lib.rs"], max_hops=2)
-    assert len(sel["slice_symbols"]) <= 120
-    sel_upward_only = graph.select_tests_for_slice(["run_app"], ["crates/app/src/lib.rs"], max_hops=2)
-    assert "target_x" not in sel_upward_only["slice_symbols"]
+    # 1. File overview omits redundant items/impl_blocks and includes structure_tree + module deps
+    nb_file = graph.query_neighborhood("core_a/src/lib.rs")
+    assert nb_file["mode"] == "file"
+    assert "structure_tree" in nb_file
+    assert "items" not in nb_file
+    assert "impl_blocks" not in nb_file
+    assert "core_a/src/helper.rs" in (nb_file.get("imports_from") or [])
 
-    chains_hub = graph.build_fault_chains(["hub_fn", "target_x"], issue_symbols=["target_x"])
-    assert len(chains_hub) == 2
-    assert "hub_damped" in chains_hub[0]["nodes"][0].get("slice_reasons", [])
-    assert chains_hub[0]["nodes"][0]["suspiciousness"] < chains_hub[1]["nodes"][0]["suspiciousness"]
-
-    chains_hop = graph.build_fault_chains(["entry_hub"], max_chains=1, max_depth=1)
-    assert chains_hop and [n["symbol"] for n in chains_hop[0]["nodes"]] == ["entry_hub", "target_x"]
-
-    chains_excl = graph.build_fault_chains(["target_x"], excluded_nodes={"crates/core/src/lib.rs"})
-    assert all(n["path"] != "crates/core/src/lib.rs" for ch in chains_excl for n in ch.get("nodes", []))
-
-
-def test_ckg_public_decoupled_interfaces(tmp_path):
-    """Verify CKG public query, alignment, and frontier-expansion interfaces are free of CoSIL coupling."""
-    import inspect
-
-    ckg = _load_ckg()
-    root = tmp_path / "decoupled_ckg"
-    (root / "src").mkdir(parents=True)
-    (root / "Cargo.toml").write_text('[package]\nname = "dec"\nversion = "0.1.0"\n', encoding="utf-8")
-    (root / "src" / "helper.rs").write_text(
-        "pub fn leaf_compute(x: i32) -> i32 {\n    x + 1\n}\n",
-        encoding="utf-8",
-    )
-    (root / "src" / "lib.rs").write_text(
-        "pub mod helper;\nuse crate::helper::leaf_compute;\npub fn entry_api(x: i32) -> i32 {\n    leaf_compute(x)\n}\n",
-        encoding="utf-8",
-    )
-
-    tool, graph = ckg.make_rust_ckg_tool(root)
-    assert "discard_node" not in inspect.signature(tool.func).parameters
-    assert len(graph.iter_parsed_files(exclude_tests=True)) == 2
-    assert "clone" in graph.generic_stopwords()
-
-    nb_plain = graph.query_neighborhood("src/lib.rs", include_structure_tree=False)
+    nb_plain = graph.query_neighborhood("core_a/src/lib.rs", include_structure_tree=False)
     assert "structure_tree" not in nb_plain
+    assert "items" in nb_plain
 
-    aligned = graph.align_fault_chains([{
-        "chain_id": "C1",
-        "nodes": [{"path": "missing/path.rs", "symbol": "leaf_compute", "line_start": 1, "role": "root_candidate"}],
-    }])
-    assert aligned[0]["nodes"][0]["path"] == "src/helper.rs"
-    assert aligned[0]["nodes"][0]["line_start"] == 1
+    # 2. Locality ranking prioritizes same-crate/imported callers & callees over unrelated crate collisions
+    nb_entry = graph.query_neighborhood("local_entry", max_neighbors=2)
+    proc_entry = next(c for c in nb_entry["callees"] if c["name"] == "process")
+    assert proc_entry["defined_at"][0].startswith("core_a/src/helper.rs:")
 
-    exp_file = graph.expand_frontier_neighbors(path="src/lib.rs")
-    assert exp_file["structured_hint"] is True
-    assert any("src/helper.rs" in nb for nb in exp_file["neighbors"])
+    nb_helper = graph.query_neighborhood("core_helper", max_neighbors=2)
+    caller_paths = [c["path"] for c in nb_helper["callers"]]
+    assert caller_paths == ["core_a/src/lib.rs", "app/src/lib.rs"]
+    assert "other_b/src/lib.rs" not in caller_paths
 
-    exp_sym = graph.expand_frontier_neighbors(target="leaf_compute")
-    assert exp_sym["resolved_path"] == "src/helper.rs"
-    assert any("src/lib.rs:entry_api" == nb for nb in exp_sym["neighbors"])
+    # 3. Enum match & pub struct literal consumers plus bounded summarize_ckg_note
+    nb_enum = graph.query_neighborhood("Mode")
+    assert any(
+        c["path"] == "app/src/lib.rs" and c["wildcard_match"] is True
+        for c in (nb_enum.get("enum_match_consumers") or [])
+    )
+    nb_struct = graph.query_neighborhood("Config")
+    assert any(
+        c["path"] == "app/src/lib.rs"
+        for c in (nb_struct.get("struct_literal_consumers") or [])
+    )
 
-    (root / "src" / "extra.rs").write_text("pub fn extra_fn() {}\n", encoding="utf-8")
-    graph.invalidate_cache()
-    assert any(pf.rel_path == "src/extra.rs" for pf in graph.iter_parsed_files(exclude_tests=True))
+    summary = ckg.summarize_ckg_note(nb_enum, max_chars=260)
+    assert summary.startswith("Symbol Mode")
+    assert not summary.lstrip().startswith("{")
+    assert len(summary) <= 260

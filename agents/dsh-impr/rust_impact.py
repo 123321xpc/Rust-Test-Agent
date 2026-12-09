@@ -1,25 +1,44 @@
-"""Derive producer->consumer impact surfaces from the Rust Code Knowledge Graph.
-
-The repair agents need a deterministic, machine-readable blast-radius view whenever
-production code changes: which symbols were modified, which other files consume
-them, and which trait impls / match arms may now be stale. This module turns the
-parsed CKG into that compact view so agents stop re-discovering it via ad-hoc grep.
-"""
+"""Derive producer->consumer impact surfaces from the Rust Code Knowledge Graph."""
 
 from __future__ import annotations
 
+import importlib.util
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
+_loader = sys.modules.get("_dsh_impr_loader")
+if _loader is None:
+    _spec = importlib.util.spec_from_file_location("_dsh_impr_loader", Path(__file__).with_name("_loader.py"))
+    _loader = importlib.util.module_from_spec(_spec)
+    sys.modules["_dsh_impr_loader"] = _loader
+    _spec.loader.exec_module(_loader)
 
-_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_config_mod = _loader.load_locate_module("config.py")
+_regex_mod = _loader.load_locate_module("regex_catalog.py")
 
-
+_CFG = _config_mod.DEFAULT_CONFIG.diag_slicer
+_IDENT_RE = _regex_mod.IDENT_RE
 _IMPACT_SYMBOL_KINDS = ("fn", "struct", "enum", "trait", "type", "const", "static", "macro")
 _DECL_PREFIX_RE = re.compile(
     r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:impl\b|trait\b|struct\b|enum\b|union\b|mod\b|type\b)"
 )
+_CONTRACT_PANIC_RE = re.compile(
+    r'(?:panic!\s*\(|assert!\s*\(|assert_eq!\s*\(|assert_ne!\s*\(|\bexpect\s*\(|#\[should_panic[^]]*\])'
+)
+_SIBLING_METHOD_SUFFIXES = (
+    "_unchecked", "_checked", "_saturating", "_wrapping", "_exact", "_slice",
+    "_le", "_ne", "_be", "_mut", "_ref", "_async", "_sync", "_try", "_into", "_from", "_with", "_at",
+)
+
+
+def _sibling_method_stem(name: str) -> str:
+    clean = str(name or "").removeprefix("r#")
+    for sfx in _SIBLING_METHOD_SUFFIXES:
+        if clean.endswith(sfx) and len(clean) - len(sfx) >= 4:
+            return clean[: -len(sfx)]
+    return clean
 
 
 def _item_to_changed_symbol(item: dict[str, Any]) -> dict[str, Any]:
@@ -32,6 +51,10 @@ def _item_to_changed_symbol(item: dict[str, Any]) -> dict[str, Any]:
     }
     if "has_body" in item:
         out["has_body"] = bool(item.get("has_body"))
+    if item.get("owner_type"):
+        out["owner_type"] = item["owner_type"]
+    if item.get("owner_trait"):
+        out["owner_trait"] = item["owner_trait"]
     if item.get("kind") == "macro":
         out["is_macro_export"] = bool(item.get("is_macro_export"))
     if item.get("kind") == "trait" and item.get("header_end_line"):
@@ -55,11 +78,7 @@ def _changed_symbols(ckg: Any, rel_path: str) -> list[dict[str, Any]]:
 
 
 def _changed_symbols_for_lines(ckg: Any, rel_path: str, line_numbers: list[int]) -> list[dict[str, Any]]:
-    """Return the non-test items in a changed file that enclose any of the changed lines.
-
-    When the changed line numbers are known, default trait method bodies (has_body=True)
-    must not attribute changes to the enclosing trait declaration itself.
-    """
+    """Return the non-test items in a changed file that enclose any of the changed lines."""
     try:
         parsed = ckg.get_parsed_file((ckg.root / rel_path).resolve())
     except Exception:
@@ -76,9 +95,7 @@ def _changed_symbols_for_lines(ckg: Any, rel_path: str, line_numbers: list[int])
     ]
     out: list[dict[str, Any]] = []
     for item in parsed.items:
-        if item.get("is_test"):
-            continue
-        if item.get("kind") not in _IMPACT_SYMBOL_KINDS:
+        if item.get("is_test") or item.get("kind") not in _IMPACT_SYMBOL_KINDS:
             continue
         start = int(item.get("line", 0) or 0)
         end = int(item.get("end_line", start) or start)
@@ -110,61 +127,62 @@ def _iter_parsed(ckg: Any, *, exclude_tests: bool = True) -> list[Any]:
     return []
 
 
-def _consumers_of(ckg: Any, symbol: str, exclude_paths: set[str], limit: int = 12) -> list[dict[str, Any]]:
+def _get_parsed_snapshot(ckg: Any, all_files: list[Any] | None, *, exclude_tests: bool = True) -> list[Any]:
+    if all_files is not None:
+        return all_files
+    return _iter_parsed(ckg, exclude_tests=exclude_tests)
+
+
+def _consumers_of(
+    ckg: Any,
+    symbol: str,
+    exclude_paths: set[str],
+    limit: int = _CFG.impact_max_consumers,
+    *,
+    all_files: list[Any] | None = None,
+) -> list[dict[str, Any]]:
     """Find non-test call sites that consume `symbol`."""
-    try:
-        all_files = _iter_parsed(ckg, exclude_tests=True)
-    except Exception:
-        return []
-    consumers: list[dict[str, Any]] = []
-    seen: set[tuple[str, int]] = set()
-    for parsed in all_files:
-        if parsed.rel_path in exclude_paths:
-            continue
-        for edge in parsed.call_edges:
-            if edge.get("is_test"):
-                continue
-            callee = str(edge.get("callee", ""))
-            base = callee.split("::")[-1]
-            if base != symbol and callee != symbol:
-                continue
-            key = (edge.get("caller_path", ""), int(edge.get("caller_line", 0)))
-            if key in seen:
-                continue
-            seen.add(key)
-            consumers.append({
-                "path": edge.get("caller_path", ""),
-                "line": edge.get("caller_line", 0),
-                "caller": edge.get("caller", ""),
-                "enclosing": edge.get("caller_enclosing", ""),
-                "call": callee,
-            })
-            if len(consumers) >= limit:
-                return consumers
-    return consumers
+    return _consumer_symbols(ckg, [symbol], exclude_paths, limit=limit, all_files=all_files)
 
 
-def _consumer_symbols(ckg: Any, symbols: list[str], exclude_paths: set[str], limit: int = 12) -> list[dict[str, Any]]:
+def _consumer_symbols(
+    ckg: Any,
+    symbols: list[str],
+    exclude_paths: set[str],
+    limit: int = _CFG.impact_max_consumers,
+    *,
+    all_files: list[Any] | None = None,
+    producer_items_by_name: dict[str, list[dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
     """Find non-test call sites consuming any of `symbols` in one repository scan."""
     try:
-        all_files = _iter_parsed(ckg, exclude_tests=True)
+        snapshot = _get_parsed_snapshot(ckg, all_files, exclude_tests=True)
     except Exception:
         return []
     wanted = {s for s in symbols if s}
     if not wanted:
         return []
+    sem_on = bool(ckg is not None and getattr(ckg, "semantic_enabled", True))
+    sem_idx = ckg.semantic_index() if (sem_on and hasattr(ckg, "semantic_index")) else None
     consumers: list[dict[str, Any]] = []
     seen: set[tuple[str, int]] = set()
-    for parsed in all_files:
+    for parsed in snapshot:
         if parsed.rel_path in exclude_paths:
             continue
         for edge in parsed.call_edges:
             if edge.get("is_test"):
                 continue
-            callee = str(edge.get("callee", ""))
+            callee = str(edge.get("callee") or "")
             base = callee.split("::")[-1]
             if base not in wanted and callee not in wanted:
                 continue
+            if sem_idx is not None and producer_items_by_name:
+                p_items = producer_items_by_name.get(base) or producer_items_by_name.get(callee)
+                if p_items and all(
+                    sem_idx.classify_call_match(edge, pit, semantic_enabled=sem_on) == "type_conflict"
+                    for pit in p_items
+                ):
+                    continue
             key = (edge.get("caller_path", ""), int(edge.get("caller_line", 0)))
             if key in seen:
                 continue
@@ -181,48 +199,39 @@ def _consumer_symbols(ckg: Any, symbols: list[str], exclude_paths: set[str], lim
     return consumers
 
 
-def _trait_impl_surfaces(ckg: Any, symbol: str, limit: int = 10) -> list[dict[str, Any]]:
+def _trait_impl_surfaces(
+    ckg: Any,
+    symbol: str,
+    limit: int = _CFG.impact_trait_impl_limit,
+    *,
+    all_files: list[Any] | None = None,
+) -> list[dict[str, Any]]:
     """Return trait/impl blocks that mention the symbol (likely match-arm or impl sites)."""
-    try:
-        all_files = _iter_parsed(ckg, exclude_tests=True)
-    except Exception:
-        return []
-    out: list[dict[str, Any]] = []
-    for parsed in all_files:
-        for block in parsed.impl_blocks:
-            if block.get("is_test"):
-                continue
-            blob = " ".join(str(block.get(k, "")) for k in ("trait", "for_type", "context", "header"))
-            if symbol and symbol in blob:
-                out.append({
-                    "path": parsed.rel_path,
-                    "line": block.get("line", 0),
-                    "trait": block.get("trait", ""),
-                    "for_type": block.get("for_type", ""),
-                    "context": str(block.get("context", ""))[:200],
-                })
-                if len(out) >= limit:
-                    return out
-    return out
+    return _trait_impl_surfaces_many(ckg, [symbol], limit=limit, all_files=all_files)
 
 
-def _trait_impl_surfaces_many(ckg: Any, symbols: list[str], limit: int = 10) -> list[dict[str, Any]]:
+def _trait_impl_surfaces_many(
+    ckg: Any,
+    symbols: list[str],
+    limit: int = _CFG.impact_trait_impl_limit,
+    *,
+    all_files: list[Any] | None = None,
+) -> list[dict[str, Any]]:
     """Return trait/impl blocks referencing any of `symbols` in one repository scan."""
     try:
-        all_files = _iter_parsed(ckg, exclude_tests=True)
+        snapshot = _get_parsed_snapshot(ckg, all_files, exclude_tests=True)
     except Exception:
         return []
     wanted = {s for s in symbols if s}
     if not wanted:
         return []
     out: list[dict[str, Any]] = []
-    for parsed in all_files:
+    for parsed in snapshot:
         for block in parsed.impl_blocks:
             if block.get("is_test"):
                 continue
             blob = " ".join(str(block.get(k, "")) for k in ("trait", "for_type", "context", "header"))
-            hit = next((s for s in wanted if s and s in blob), None)
-            if hit is None:
+            if next((s for s in wanted if s and s in blob), None) is None:
                 continue
             out.append({
                 "path": parsed.rel_path,
@@ -240,17 +249,19 @@ def _enum_match_consumers(
     ckg: Any,
     files: list[dict[str, Any]],
     exclude_paths: set[str],
-    limit: int = 12,
+    limit: int = _CFG.impact_max_consumers,
+    *,
+    all_files: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Find cross-file `match` sites consuming edited enums or enums in edited function signatures."""
     try:
-        all_files = _iter_parsed(ckg, exclude_tests=True)
+        snapshot = _get_parsed_snapshot(ckg, all_files, exclude_tests=True)
     except Exception:
         return []
 
     enum_defs: dict[str, list[tuple[str, set[str]]]] = {}
     fn_sigs: dict[tuple[str, int, str], str] = {}
-    for parsed in all_files:
+    for parsed in snapshot:
         for item in parsed.items:
             if item.get("is_test"):
                 continue
@@ -276,23 +287,21 @@ def _enum_match_consumers(
             skind = sym.get("kind")
             if skind == "enum" and sname in enum_defs:
                 cands = enum_defs[sname]
-                chosen = next((c for c in cands if c[0] == rel), cands[0])
-                target_enums[sname] = chosen
+                target_enums[sname] = next((c for c in cands if c[0] == rel), cands[0])
             elif skind == "fn":
                 sig = fn_sigs.get((rel, int(sym.get("line") or 0), sname), "")
                 if sig:
                     for tok in _IDENT_RE.findall(sig):
                         if tok in enum_defs and tok not in target_enums:
                             cands = enum_defs[tok]
-                            chosen = next((c for c in cands if c[0] == rel), cands[0])
-                            target_enums[tok] = chosen
+                            target_enums[tok] = next((c for c in cands if c[0] == rel), cands[0])
 
     if not target_enums:
         return []
 
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, int, str]] = set()
-    for parsed in all_files:
+    for parsed in snapshot:
         if parsed.rel_path in exclude_paths:
             continue
         for ms in getattr(parsed, "match_sites", ()):
@@ -307,10 +316,7 @@ def _enum_match_consumers(
                 matched = (
                     (ename in pat_types)
                     or (len(var_hits) >= 2)
-                    or (
-                        len(var_hits) >= 1
-                        and (ename in fn_types or any(ename.lower() in s.lower() for s in scrut))
-                    )
+                    or (len(var_hits) >= 1 and (ename in fn_types or any(ename.lower() in s.lower() for s in scrut)))
                 )
                 if not matched:
                     continue
@@ -340,7 +346,9 @@ def _struct_literal_consumers(
     ckg: Any,
     files: list[dict[str, Any]],
     exclude_paths: set[str],
-    limit: int = 12,
+    limit: int = _CFG.impact_max_consumers,
+    *,
+    all_files: list[Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Find cross-file struct literal / field destructuring sites for edited `pub struct` defs."""
     target_structs: dict[str, str] = {}
@@ -354,7 +362,7 @@ def _struct_literal_consumers(
     if not target_structs:
         return []
     try:
-        all_files = _iter_parsed(ckg, exclude_tests=True)
+        snapshot = _get_parsed_snapshot(ckg, all_files, exclude_tests=True)
     except Exception:
         return []
 
@@ -367,8 +375,34 @@ def _struct_literal_consumers(
     }
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, int, str]] = set()
-    for parsed in all_files:
+    for parsed in snapshot:
         if parsed.rel_path in exclude_paths:
+            continue
+        ast_lits = getattr(parsed, "struct_literals", None)
+        if ast_lits is not None:
+            for sl in ast_lits:
+                if sl.get("is_test"):
+                    continue
+                sname = str(sl.get("struct_name") or "")
+                if sname not in target_structs:
+                    continue
+                ln_no = int(sl.get("line") or 0)
+                key = (parsed.rel_path, ln_no, sname)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out.append({
+                    "path": parsed.rel_path,
+                    "line": ln_no,
+                    "caller": str(sl.get("caller") or ""),
+                    "enclosing": str(sl.get("enclosing") or ""),
+                    "call": f"{sname} {{ ... }}",
+                    "kind": "struct_literal",
+                    "producer_symbol": sname,
+                    "producer_path": target_structs[sname],
+                })
+                if len(out) >= limit:
+                    return out
             continue
         prod_items = [
             it for it in getattr(parsed, "items", ())
@@ -415,33 +449,130 @@ def _struct_literal_consumers(
     return out
 
 
+def _detect_call_consumers(
+    ckg: Any,
+    files: list[dict[str, Any]],
+    names: list[str],
+    sym_def_path: dict[str, str],
+    exclude_paths: set[str],
+    max_consumers: int,
+    snapshot: list[Any],
+) -> list[dict[str, Any]]:
+    if not names:
+        return []
+    prod_by_name: dict[str, list[dict[str, Any]]] = {}
+    for entry in files:
+        fpath = entry.get("path", "")
+        for sym in entry.get("symbols", []):
+            sname = str(sym.get("name") or "").removeprefix("r#")
+            if sname:
+                prod_by_name.setdefault(sname, []).append({**sym, "path": fpath})
+    out: list[dict[str, Any]] = []
+    for consumer in _consumer_symbols(
+        ckg, names, exclude_paths=exclude_paths, limit=max_consumers,
+        all_files=snapshot, producer_items_by_name=prod_by_name,
+    ):
+        base = str(consumer.get("call") or "").split("::")[-1]
+        consumer["producer_symbol"] = base
+        consumer["producer_path"] = sym_def_path.get(base, consumer.get("path", ""))
+        out.append(consumer)
+    return out
+
+
+_CONSUMER_DETECTORS = (
+    lambda ckg, files, names, sym_def_path, ex, cap, snap: _detect_call_consumers(ckg, files, names, sym_def_path, ex, cap, snap),
+    lambda ckg, files, _names, _sdp, ex, cap, snap: _enum_match_consumers(ckg, files, exclude_paths=ex, limit=cap, all_files=snap),
+    lambda ckg, files, _names, _sdp, ex, cap, snap: _struct_literal_consumers(ckg, files, exclude_paths=ex, limit=cap, all_files=snap),
+)
+
+
+def _detect_sibling_methods(
+    ckg: Any,
+    rel_paths: list[str],
+    changed_lines: dict[str, list[int]] | None,
+    *,
+    max_items: int = 6,
+) -> list[dict[str, Any]]:
+    """Find untouched symmetric/sibling methods in the same trait or impl block as edited methods."""
+    if ckg is None or not changed_lines:
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, int, str]] = set()
+    for rel in rel_paths:
+        touched = changed_lines.get(rel) or []
+        if not touched:
+            continue
+        try:
+            parsed = ckg.get_parsed_file((ckg.root / rel).resolve())
+        except Exception:
+            parsed = None
+        if parsed is None:
+            continue
+        by_enc: dict[str, list[dict[str, Any]]] = {}
+        for it in getattr(parsed, "items", ()) or ():
+            if it.get("is_test") or it.get("kind") != "fn":
+                continue
+            enc = str(it.get("enclosing") or "").strip()
+            if enc:
+                by_enc.setdefault(enc, []).append(it)
+        for enc, fns in by_enc.items():
+            modified_fns = []
+            for it in fns:
+                s = int(it.get("line") or 0)
+                e = int(it.get("end_line") or s)
+                if any(s <= ln <= e for ln in touched):
+                    modified_fns.append(it)
+            if not modified_fns:
+                continue
+            for mod_fn in modified_fns:
+                m_name = str(mod_fn.get("name") or "").removeprefix("r#")
+                m_stem = _sibling_method_stem(m_name)
+                if len(m_stem) < 4:
+                    continue
+                for cand in fns:
+                    c_name = str(cand.get("name") or "").removeprefix("r#")
+                    c_ln = int(cand.get("line") or 0)
+                    c_end = int(cand.get("end_line") or c_ln)
+                    if c_name == m_name or any(c_ln <= ln <= c_end for ln in touched):
+                        continue
+                    if _sibling_method_stem(c_name) != m_stem:
+                        continue
+                    key = (rel, c_ln, c_name)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    out.append({
+                        "path": rel,
+                        "line": c_ln,
+                        "method": c_name,
+                        "modified_method": m_name,
+                        "enclosing": enc[:120],
+                    })
+                    if len(out) >= max_items:
+                        return out
+    return out
+
+
 def build_impact_surface(
     ckg: Any,
     changed_paths: list[str],
     *,
-    max_consumers: int = 12,
-    max_symbols_per_file: int = 8,
+    max_consumers: int = _CFG.impact_max_consumers,
+    max_symbols_per_file: int = _CFG.impact_max_symbols_per_file,
     changed_lines: dict[str, list[int]] | None = None,
 ) -> dict[str, Any]:
     """Build the producer->consumer impact surface for a set of changed production files."""
     if ckg is None or not changed_paths:
-        return {"files": [], "consumers": [], "trait_impls": [], "cross_file": False}
+        return {"files": [], "consumers": [], "trait_impls": [], "sibling_methods": [], "cross_file": False}
     rels = [p for p in changed_paths if p and p.endswith(".rs")]
     files: list[dict[str, Any]] = []
     consumers: list[dict[str, Any]] = []
     impls: list[dict[str, Any]] = []
     for rel in rels[:12]:
         line_numbers = (changed_lines or {}).get(rel) or []
-        symbols = (
-            _changed_symbols_for_lines(ckg, rel, line_numbers)
-            if line_numbers else _changed_symbols(ckg, rel)
-        )
-        top = symbols[:max_symbols_per_file]
-        files.append({
-            "path": rel,
-            "symbols": top,
-            "symbol_count": len(symbols),
-        })
+        symbols = _changed_symbols_for_lines(ckg, rel, line_numbers) if line_numbers else _changed_symbols(ckg, rel)
+        files.append({"path": rel, "symbols": symbols[:max_symbols_per_file], "symbol_count": len(symbols)})
+
     sym_def_path = {
         sym.get("name", ""): entry.get("path", "")
         for entry in files
@@ -454,39 +585,68 @@ def build_impact_surface(
         for sym in entry.get("symbols", [])
         if sym.get("name") and not str(sym.get("name")).startswith("__")
     ]
+
+    try:
+        snapshot = _iter_parsed(ckg, exclude_tests=True)
+    except Exception:
+        snapshot = []
+
+    exclude_paths = set(rels)
+    for detector in _CONSUMER_DETECTORS:
+        consumers.extend(detector(ckg, files, names, sym_def_path, exclude_paths, max_consumers, snapshot))
+
+    if ckg is not None and getattr(ckg, "semantic_enabled", True) and hasattr(ckg, "compiler_verified_edges"):
+        for ce in ckg.compiler_verified_edges():
+            cpath = str(ce.get("caller_path") or "")
+            tpath = str(ce.get("target_path") or "")
+            cname = str(ce.get("callee") or "").split("::")[-1]
+            cowner = str(ce.get("callee_owner") or "")
+            if not cpath or cpath in exclude_paths:
+                continue
+            matches_prod = (tpath in exclude_paths) or (cname and cname in names) or (cowner and cowner in names)
+            if matches_prod:
+                consumers.append({
+                    "path": cpath,
+                    "line": int(ce.get("call_line") or 0),
+                    "caller": cname or cowner or ce.get("kind", "verified"),
+                    "enclosing": "",
+                    "call": f"{cowner}::{cname}" if cowner and cname else (cname or cowner),
+                    "producer_symbol": cname or cowner,
+                    "producer_path": tpath or sym_def_path.get(cname, ""),
+                    "compiler_verified": True,
+                })
+
     if names:
-        for consumer in _consumer_symbols(ckg, names, exclude_paths=set(rels), limit=max_consumers):
-            base = consumer.get("call", "").split("::")[-1]
-            consumer["producer_symbol"] = base
-            consumer["producer_path"] = sym_def_path.get(base, consumer.get("path", ""))
-            consumers.append(consumer)
-        for impl in _trait_impl_surfaces_many(ckg, names):
+        for impl in _trait_impl_surfaces_many(ckg, names, all_files=snapshot):
             impl["producer_symbol"] = next(
                 (s for s in names if s and s in " ".join(str(impl.get(k, "")) for k in ("trait", "for_type", "context", "header"))),
                 "",
             )
             impls.append(impl)
-    consumers.extend(_enum_match_consumers(ckg, files, exclude_paths=set(rels), limit=max_consumers))
-    consumers.extend(_struct_literal_consumers(ckg, files, exclude_paths=set(rels), limit=max_consumers))
+
     seen_c: set[tuple[str, int, str]] = set()
     unique_consumers = []
     for item in consumers:
         key = (item.get("path", ""), int(item.get("line", 0)), item.get("producer_symbol", ""))
-        if key in seen_c:
-            continue
-        seen_c.add(key)
-        unique_consumers.append(item)
+        if key not in seen_c:
+            seen_c.add(key)
+            unique_consumers.append(item)
     unique_consumers.sort(
-        key=lambda c: (0 if c.get("wildcard_match") else 1, 0 if c.get("kind") == "enum_match" else 1)
+        key=lambda c: (
+            0 if c.get("compiler_verified") else 1,
+            0 if c.get("wildcard_match") else 1,
+            0 if c.get("kind") == "enum_match" else 1,
+        )
     )
+
     seen_i: set[tuple[str, int, str]] = set()
     unique_impls = []
     for item in impls:
         key = (item.get("path", ""), int(item.get("line", 0)), item.get("producer_symbol", ""))
-        if key in seen_i:
-            continue
-        seen_i.add(key)
-        unique_impls.append(item)
+        if key not in seen_i:
+            seen_i.add(key)
+            unique_impls.append(item)
+
     type_or_trait_syms = {
         sym.get("name", "")
         for entry in files
@@ -500,23 +660,25 @@ def build_impact_surface(
         and i.get("path") not in rels
         and (
             i.get("producer_symbol") in type_or_trait_syms
-            or i.get("trait", "").split("::")[-1] in type_or_trait_syms
-            or i.get("for_type", "").split("::")[-1].split("<")[0].strip() in type_or_trait_syms
+            or str(i.get("trait") or "").split("::")[-1] in type_or_trait_syms
+            or str(i.get("for_type") or "").split("::")[-1].split("<")[0].strip() in type_or_trait_syms
         )
     }
     consumer_paths = sorted(
         {c.get("path", "") for c in unique_consumers if c.get("path")} | impl_consumer_paths
     )
+    sibling_methods = _detect_sibling_methods(ckg, rels[:12], changed_lines)
     return {
         "files": files,
         "consumers": unique_consumers[: max_consumers * 2],
-        "trait_impls": unique_impls[: max_consumers],
+        "trait_impls": unique_impls[:max_consumers],
+        "sibling_methods": sibling_methods,
         "consumer_paths": consumer_paths,
         "cross_file": bool(consumer_paths),
     }
 
 
-def format_impact_surface(surface: dict[str, Any], *, max_chars: int = 4000) -> str:
+def format_impact_surface(surface: dict[str, Any], *, max_chars: int = _CFG.impact_format_max_chars) -> str:
     """Render the impact surface as a compact agent-readable block."""
     if not surface or not surface.get("files"):
         return ""
@@ -555,10 +717,17 @@ def format_impact_surface(surface: dict[str, Any], *, max_chars: int = 4000) -> 
                 f"impl {item.get('trait') or '?'} for {item.get('for_type') or '?'} "
                 f"(references {item.get('producer_symbol')})"
             )
+    siblings = surface.get("sibling_methods") or []
+    if siblings:
+        lines.append("Untouched sibling variants in the same trait/impl (check if symmetric update is needed):")
+        for item in siblings[:6]:
+            lines.append(
+                f"  * {item.get('path')}:{item.get('line')} `{item.get('method')}()` "
+                f"(sibling of modified `{item.get('modified_method')}()`)"
+            )
     if surface.get("cross_file"):
         lines.append(
-            "Cross-file impact detected: verify every listed consumer handles the new producer output "
-            "before submitting."
+            "Cross-file impact detected: verify every listed consumer handles the new producer output before submitting."
         )
     text = "\n".join(lines)
     if len(text) > max_chars:
@@ -573,9 +742,7 @@ def detect_impact_triggers(surface: dict[str, Any]) -> list[str]:
     impls = surface.get("trait_impls") or []
     if consumers:
         paths = sorted({c.get("path", "") for c in consumers if c.get("path")})
-        triggers.append(
-            "producer->consumer cross-file impact on: " + ", ".join(paths[:6])
-        )
+        triggers.append("producer->consumer cross-file impact on: " + ", ".join(paths[:6]))
     if impls:
         triggers.append(
             "trait/impl or match-arm sites may be stale: "
@@ -584,17 +751,12 @@ def detect_impact_triggers(surface: dict[str, Any]) -> list[str]:
     return triggers
 
 
-_CONTRACT_PANIC_RE = re.compile(
-    r'(?:panic!\s*\(|assert!\s*\(|assert_eq!\s*\(|assert_ne!\s*\(|\bexpect\s*\(|#\[should_panic[^]]*\])'
-)
-
-
 def collect_sibling_contracts(
     ckg: Any,
     target_symbols: list[str],
     *,
     exclude_paths: set[str] | None = None,
-    max_entries: int = 5,
+    max_entries: int = _CFG.sibling_contracts_max_entries,
 ) -> dict[str, Any]:
     """Extract panic/assert contract patterns from sibling impls and existing tests."""
     if ckg is None or not target_symbols:
@@ -653,7 +815,6 @@ def collect_sibling_contracts(
                 clauses: list[str] = []
                 for idx, ln in enumerate(snippet_lines):
                     if _CONTRACT_PANIC_RE.search(ln):
-                        # Capture up to 2 lines if panic!/assert! wraps onto next line
                         block = " ".join(x.strip() for x in snippet_lines[idx:idx + 2])
                         if '"' in block:
                             clauses.append(block[:180])
@@ -703,7 +864,11 @@ def collect_sibling_contracts(
     return {"sibling_impls": sibling_impls, "test_contracts": test_contracts}
 
 
-def format_sibling_contracts(contracts: dict[str, Any] | None, *, max_chars: int = 1600) -> str:
+def format_sibling_contracts(
+    contracts: dict[str, Any] | None,
+    *,
+    max_chars: int = _CFG.sibling_contracts_max_chars,
+) -> str:
     """Format sibling implementation panic/assert wording and existing test contracts."""
     if not contracts:
         return ""

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 3,
   "source_image_count": 107,
   "selection": "All cached task images except the frozen validation set",
   "validation_instance_ids": [
@@ -21,8 +21,30 @@
       "base_commit": "4dc6c73c5a9203c5a8a89ce2161feca542329812",
       "image": "rustbench/burntsushi__ripgrep:pr-2209-rust-1.61.0-4dc6c73c5a92-61d47a7f60",
       "rust_toolchain": "1.61.0",
-      "patch_changed_lines": 70,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 70,
+          "clean_code_lines": 66,
+          "comment_blank_lines": 4,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 66,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "crates/printer/src/util.rs"
+        ]
+      }
     },
     {
       "instance_id": "BurntSushi__ripgrep-727",
@@ -30,8 +52,30 @@
       "base_commit": "b6177f0459044a7e3fb882ecda9c80e44e4d95de",
       "image": "rustbench/burntsushi__ripgrep:pr-727-rust-1.22.0-b6177f045904-48637a176f",
       "rust_toolchain": "1.22.0",
-      "patch_changed_lines": 13,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 13,
+          "clean_code_lines": 13,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 13,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "src/args.rs"
+        ]
+      }
     },
     {
       "instance_id": "ast-grep__ast-grep-1558",
@@ -39,8 +83,39 @@
       "base_commit": "cfe472f63c7011ef5635ca38fea4846c871a1177",
       "image": "rustbench/ast-grep__ast-grep:pr-1558-rust-1.82.0-cfe472f63c70-f002f7c479",
       "rust_toolchain": "1.82.0",
-      "patch_changed_lines": 108,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 108,
+          "clean_code_lines": 105,
+          "comment_blank_lines": 3,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 10,
+          "rs_src_hunks": 26,
+          "eff_lines": 105,
+          "eff_files": 10,
+          "eff_hunks": 26,
+          "has_anchor": false
+        },
+        "files": [
+          "crates/cli/src/config.rs",
+          "crates/cli/src/lang/custom_lang.rs",
+          "crates/cli/src/lang/mod.rs",
+          "crates/cli/src/lib.rs",
+          "crates/cli/src/lsp.rs",
+          "crates/cli/src/new.rs",
+          "crates/cli/src/run.rs",
+          "crates/cli/src/scan.rs",
+          "crates/cli/src/verify.rs",
+          "crates/cli/src/verify/find_file.rs"
+        ]
+      }
     },
     {
       "instance_id": "ast-grep__ast-grep-1560",
@@ -48,8 +123,35 @@
       "base_commit": "d9014f979fd7ee34cd9f449449a32f25296c34f4",
       "image": "rustbench/ast-grep__ast-grep:pr-1560-rust-1.82.0-d9014f979fd7-d9368993fc",
       "rust_toolchain": "1.82.0",
-      "patch_changed_lines": 83,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 83,
+          "clean_code_lines": 73,
+          "comment_blank_lines": 10,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 6,
+          "rs_src_hunks": 15,
+          "eff_lines": 73,
+          "eff_files": 6,
+          "eff_hunks": 15,
+          "has_anchor": false
+        },
+        "files": [
+          "crates/cli/src/config.rs",
+          "crates/cli/src/lib.rs",
+          "crates/cli/src/lsp.rs",
+          "crates/cli/src/new.rs",
+          "crates/cli/src/run.rs",
+          "crates/cli/src/scan.rs"
+        ]
+      }
     },
     {
       "instance_id": "ast-grep__ast-grep-1588",
@@ -57,8 +159,30 @@
       "base_commit": "ccdc53168d6fbcff91e9ac095a3ef49eb847a410",
       "image": "rustbench/ast-grep__ast-grep:pr-1588-rust-1.82.0-ccdc53168d6f-16e1a90436",
       "rust_toolchain": "1.82.0",
-      "patch_changed_lines": 148,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 148,
+          "clean_code_lines": 142,
+          "comment_blank_lines": 6,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 5,
+          "eff_lines": 142,
+          "eff_files": 1,
+          "eff_hunks": 5,
+          "has_anchor": false
+        },
+        "files": [
+          "crates/cli/src/utils/inspect.rs"
+        ]
+      }
     },
     {
       "instance_id": "async-graphql__async-graphql-10",
@@ -66,8 +190,32 @@
       "base_commit": "ba64ecc31d8c94b29b481a4c6a6573e397a1a132",
       "image": "rustbench/async-graphql__async-graphql:pr-10-rust-1.42.0-ba64ecc31d8c-96e98072ab",
       "rust_toolchain": "1.42.0",
-      "patch_changed_lines": 176,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 176,
+          "clean_code_lines": 61,
+          "comment_blank_lines": 7,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 108,
+          "rs_src_files": 3,
+          "rs_src_hunks": 6,
+          "eff_lines": 61,
+          "eff_files": 3,
+          "eff_hunks": 6,
+          "has_anchor": true
+        },
+        "files": [
+          "src/error.rs",
+          "src/http/mod.rs",
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "async-graphql__async-graphql-1048",
@@ -75,8 +223,30 @@
       "base_commit": "b2acefdf602e91d451ba01730c8a38a8f9d30abc",
       "image": "rustbench/async-graphql__async-graphql:pr-1048-rust-1.63.0-b2acefdf602e-d6e9378176",
       "rust_toolchain": "1.63.0",
-      "patch_changed_lines": 4,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 4,
+          "clean_code_lines": 4,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 4,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "src/registry/export_sdl.rs"
+        ]
+      }
     },
     {
       "instance_id": "async-graphql__async-graphql-1099",
@@ -84,8 +254,31 @@
       "base_commit": "49b6fa4f9f3a679a318fb489fe2d017c38b09237",
       "image": "rustbench/async-graphql__async-graphql:pr-1099-rust-1.64.0-49b6fa4f9f3a-8c5bb4c6af",
       "rust_toolchain": "1.64.0",
-      "patch_changed_lines": 26,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 26,
+          "clean_code_lines": 22,
+          "comment_blank_lines": 4,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 11,
+          "eff_lines": 22,
+          "eff_files": 2,
+          "eff_hunks": 11,
+          "has_anchor": true
+        },
+        "files": [
+          "src/http/graphiql_v2_source.rs",
+          "src/http/playground_source.rs"
+        ]
+      }
     },
     {
       "instance_id": "async-graphql__async-graphql-1228",
@@ -93,8 +286,30 @@
       "base_commit": "dc140a55012ab4fd671fc4974f3aed7b0de23c7a",
       "image": "rustbench/async-graphql__async-graphql:pr-1228-rust-1.67.0-dc140a55012a-723132d6ce",
       "rust_toolchain": "1.67.0",
-      "patch_changed_lines": 10,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 8,
+          "clean_code_lines": 8,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 8,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/dynamic/resolve.rs"
+        ]
+      }
     },
     {
       "instance_id": "async-graphql__async-graphql-1346",
@@ -102,8 +317,44 @@
       "base_commit": "b0e2c7494bf7c8bfdc00692a9cf41f4ca7d5a676",
       "image": "rustbench/async-graphql__async-graphql:pr-1346-rust-1.71.0-b0e2c7494bf7-3f328a0a85",
       "rust_toolchain": "1.71.0",
-      "patch_changed_lines": 62,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 62,
+          "clean_code_lines": 49,
+          "comment_blank_lines": 13,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 15,
+          "rs_src_hunks": 32,
+          "eff_lines": 49,
+          "eff_files": 15,
+          "eff_hunks": 32,
+          "has_anchor": true
+        },
+        "files": [
+          "derive/src/args.rs",
+          "derive/src/merged_object.rs",
+          "derive/src/merged_subscription.rs",
+          "derive/src/object.rs",
+          "derive/src/simple_object.rs",
+          "derive/src/subscription.rs",
+          "src/dynamic/macros.rs",
+          "src/dynamic/object.rs",
+          "src/dynamic/subscription.rs",
+          "src/registry/export_sdl.rs",
+          "src/registry/mod.rs",
+          "src/types/connection/cursor.rs",
+          "src/types/empty_mutation.rs",
+          "src/types/empty_subscription.rs",
+          "src/types/merged_object.rs"
+        ]
+      }
     },
     {
       "instance_id": "async-graphql__async-graphql-1524",
@@ -111,8 +362,31 @@
       "base_commit": "9d1befde1444a3d6a9dfdc62750ba271159c7173",
       "image": "rustbench/async-graphql__async-graphql:pr-1524-rust-1.78.0-9d1befde1444-c6fad59be7",
       "rust_toolchain": "1.78.0",
-      "patch_changed_lines": 139,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 139,
+          "clean_code_lines": 128,
+          "comment_blank_lines": 11,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 7,
+          "eff_lines": 128,
+          "eff_files": 2,
+          "eff_hunks": 7,
+          "has_anchor": false
+        },
+        "files": [
+          "src/registry/export_sdl.rs",
+          "src/registry/mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "axodotdev__cargo-dist-275",
@@ -120,8 +394,33 @@
       "base_commit": "b9856c45e81d5996d691af60e96bc5f9bfe3d990",
       "image": "rustbench/axodotdev__cargo-dist:pr-275-rust-1.71.0-b9856c45e81d-3000f0718a",
       "rust_toolchain": "1.71.0",
-      "patch_changed_lines": 139,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 139,
+          "clean_code_lines": 80,
+          "comment_blank_lines": 23,
+          "non_rs_lines": 36,
+          "non_lock_non_rs_lines": 36,
+          "non_lock_non_rs_files": 4,
+          "non_lock_non_rs_hunks": 5,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 19,
+          "eff_lines": 80,
+          "eff_files": 4,
+          "eff_hunks": 19,
+          "has_anchor": true
+        },
+        "files": [
+          "cargo-dist-schema/src/lib.rs",
+          "cargo-dist/src/ci.rs",
+          "cargo-dist/src/lib.rs",
+          "cargo-dist/src/tasks.rs"
+        ]
+      }
     },
     {
       "instance_id": "aya-rs__aya-431",
@@ -129,8 +428,40 @@
       "base_commit": "82773f46c8cff830b36b8b4f57100952eb6ec8d2",
       "image": "rustbench/aya-rs__aya:pr-431-rust-1.67.0-82773f46c8cf-000301069f",
       "rust_toolchain": "1.67.0",
-      "patch_changed_lines": 104,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 104,
+          "clean_code_lines": 104,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 11,
+          "rs_src_hunks": 26,
+          "eff_lines": 104,
+          "eff_files": 11,
+          "eff_hunks": 26,
+          "has_anchor": false
+        },
+        "files": [
+          "aya/src/maps/array/array.rs",
+          "aya/src/maps/bloom_filter.rs",
+          "aya/src/maps/hash_map/hash_map.rs",
+          "aya/src/maps/hash_map/mod.rs",
+          "aya/src/maps/hash_map/per_cpu_hash_map.rs",
+          "aya/src/maps/lpm_trie.rs",
+          "aya/src/maps/queue.rs",
+          "aya/src/maps/sock/sock_hash.rs",
+          "aya/src/maps/stack.rs",
+          "aya/src/sys/bpf.rs",
+          "bpf/aya-bpf/src/maps/sock_hash.rs"
+        ]
+      }
     },
     {
       "instance_id": "aya-rs__aya-656",
@@ -138,8 +469,30 @@
       "base_commit": "61608e64583f9dc599eef9b8db098f38a765b285",
       "image": "rustbench/aya-rs__aya:pr-656-rust-1.71.0-61608e64583f-16df93567d",
       "rust_toolchain": "1.71.0",
-      "patch_changed_lines": 79,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 79,
+          "clean_code_lines": 65,
+          "comment_blank_lines": 6,
+          "non_rs_lines": 8,
+          "non_lock_non_rs_lines": 8,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 3,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 5,
+          "eff_lines": 65,
+          "eff_files": 1,
+          "eff_hunks": 5,
+          "has_anchor": true
+        },
+        "files": [
+          "aya/src/util.rs"
+        ]
+      }
     },
     {
       "instance_id": "aya-rs__aya-774",
@@ -147,8 +500,30 @@
       "base_commit": "792f467d40dc4c6c543c62dda7a608863fc364dc",
       "image": "rustbench/aya-rs__aya:pr-774-rust-1.72.0-792f467d40dc-88820f318b",
       "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 20,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 20,
+          "clean_code_lines": 20,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 4,
+          "eff_lines": 20,
+          "eff_files": 1,
+          "eff_hunks": 4,
+          "has_anchor": false
+        },
+        "files": [
+          "aya/src/maps/mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "aya-rs__aya-897",
@@ -156,8 +531,30 @@
       "base_commit": "b6a84b658ae00f23d0f1721c30d11f2e57f99eab",
       "image": "rustbench/aya-rs__aya:pr-897-rust-1.76.0-b6a84b658ae0-5451a54afd",
       "rust_toolchain": "1.76.0",
-      "patch_changed_lines": 2,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 2,
+          "clean_code_lines": 2,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 2,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "aya-bpf-macros/src/cgroup_skb.rs"
+        ]
+      }
     },
     {
       "instance_id": "aya-rs__aya-90",
@@ -165,8 +562,30 @@
       "base_commit": "3a8e4fe9b91538a0fafd8c91ae96185c1a017651",
       "image": "rustbench/aya-rs__aya:pr-90-rust-1.56.0-3a8e4fe9b915-bf7979c289",
       "rust_toolchain": "1.56.0",
-      "patch_changed_lines": 6,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 6,
+          "clean_code_lines": 4,
+          "comment_blank_lines": 2,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 3,
+          "eff_lines": 4,
+          "eff_files": 1,
+          "eff_hunks": 3,
+          "has_anchor": false
+        },
+        "files": [
+          "aya/src/obj/mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "bevyengine__bevy-15546",
@@ -174,8 +593,48 @@
       "base_commit": "429987ebf811da7fa30adc57dca5d83ed9c7e871",
       "image": "rustbench/bevyengine__bevy:pr-15546-rust-1.81.0-429987ebf811-fa6ea9cadf",
       "rust_toolchain": "1.81.0",
-      "patch_changed_lines": 299,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 299,
+          "clean_code_lines": 230,
+          "comment_blank_lines": 8,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 61,
+          "rs_src_files": 19,
+          "rs_src_hunks": 32,
+          "eff_lines": 230,
+          "eff_files": 19,
+          "eff_hunks": 32,
+          "has_anchor": true
+        },
+        "files": [
+          "crates/bevy_animation/src/graph.rs",
+          "crates/bevy_asset/src/loader.rs",
+          "crates/bevy_asset/src/meta.rs",
+          "crates/bevy_asset/src/processor/mod.rs",
+          "crates/bevy_asset/src/processor/process.rs",
+          "crates/bevy_asset/src/saver.rs",
+          "crates/bevy_asset/src/server/info.rs",
+          "crates/bevy_asset/src/server/loaders.rs",
+          "crates/bevy_asset/src/server/mod.rs",
+          "crates/bevy_audio/src/audio_source.rs",
+          "crates/bevy_gltf/src/loader.rs",
+          "crates/bevy_pbr/src/meshlet/asset.rs",
+          "crates/bevy_render/src/render_resource/shader.rs",
+          "crates/bevy_render/src/texture/compressed_image_saver.rs",
+          "crates/bevy_render/src/texture/exr_texture_loader.rs",
+          "crates/bevy_render/src/texture/hdr_texture_loader.rs",
+          "crates/bevy_render/src/texture/image_loader.rs",
+          "crates/bevy_scene/src/scene_loader.rs",
+          "crates/bevy_text/src/font_loader.rs"
+        ]
+      }
     },
     {
       "instance_id": "biomejs__biome-2404",
@@ -183,8 +642,34 @@
       "base_commit": "60671ec3a4c59421583d5d1ec8cfe30d45b27cd7",
       "image": "rustbench/biomejs__biome:pr-2404-rust-1.77.2-60671ec3a4c5-33e5a570ec",
       "rust_toolchain": "1.77.2",
-      "patch_changed_lines": 432,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 432,
+          "clean_code_lines": 278,
+          "comment_blank_lines": 51,
+          "non_rs_lines": 103,
+          "non_lock_non_rs_lines": 103,
+          "non_lock_non_rs_files": 7,
+          "non_lock_non_rs_hunks": 8,
+          "test_example_lines": 0,
+          "rs_src_files": 5,
+          "rs_src_hunks": 14,
+          "eff_lines": 278,
+          "eff_files": 5,
+          "eff_hunks": 14,
+          "has_anchor": true
+        },
+        "files": [
+          "crates/biome_configuration/src/linter/rules.rs",
+          "crates/biome_diagnostics_categories/src/categories.rs",
+          "crates/biome_js_analyze/src/lint/nursery.rs",
+          "crates/biome_js_analyze/src/lint/nursery/no_constant_math_min_max_clamp.rs",
+          "crates/biome_js_analyze/src/options.rs"
+        ]
+      }
     },
     {
       "instance_id": "biomejs__biome-384",
@@ -192,8 +677,31 @@
       "base_commit": "1aa21df1e6c537b022c130e8d44351d4c244d331",
       "image": "rustbench/biomejs__biome:pr-384-rust-1.72.0-1aa21df1e6c5-16bf4a99b0",
       "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 287,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 287,
+          "clean_code_lines": 147,
+          "comment_blank_lines": 36,
+          "non_rs_lines": 104,
+          "non_lock_non_rs_lines": 104,
+          "non_lock_non_rs_files": 7,
+          "non_lock_non_rs_hunks": 11,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 7,
+          "eff_lines": 147,
+          "eff_files": 2,
+          "eff_hunks": 7,
+          "has_anchor": false
+        },
+        "files": [
+          "crates/biome_js_analyze/src/analyzers/complexity/no_multiple_spaces_in_regular_expression_literals.rs",
+          "crates/biome_service/src/configuration/linter/rules.rs"
+        ]
+      }
     },
     {
       "instance_id": "boa-dev__boa-4047",
@@ -201,8 +709,33 @@
       "base_commit": "c609fbcd2dfef918add06f4c19818f01ef0c50b7",
       "image": "rustbench/boa-dev__boa:pr-4047-rust-1.83.0-c609fbcd2dfe-9baa20ff5c",
       "rust_toolchain": "1.83.0",
-      "patch_changed_lines": 142,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 142,
+          "clean_code_lines": 135,
+          "comment_blank_lines": 7,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 13,
+          "eff_lines": 135,
+          "eff_files": 4,
+          "eff_hunks": 13,
+          "has_anchor": false
+        },
+        "files": [
+          "core/parser/src/lexer/mod.rs",
+          "core/parser/src/lexer/operator.rs",
+          "core/parser/src/parser/cursor/mod.rs",
+          "core/parser/src/parser/expression/assignment/mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-1172",
@@ -210,8 +743,33 @@
       "base_commit": "26427861bddd32bc2fdca354a76bc7b093871084",
       "image": "rustbench/cargo-generate__cargo-generate:pr-1172-rust-1.77.2-26427861bddd-689a27a46e",
       "rust_toolchain": "1.77.2",
-      "patch_changed_lines": 108,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 108,
+          "clean_code_lines": 23,
+          "comment_blank_lines": 1,
+          "non_rs_lines": 84,
+          "non_lock_non_rs_lines": 84,
+          "non_lock_non_rs_files": 3,
+          "non_lock_non_rs_hunks": 3,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 8,
+          "eff_lines": 23,
+          "eff_files": 4,
+          "eff_hunks": 8,
+          "has_anchor": true
+        },
+        "files": [
+          "src/lib.rs",
+          "src/template_variables/project_dir.rs",
+          "src/template_variables/project_name.rs",
+          "src/template_variables/project_name_input.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-372",
@@ -219,8 +777,32 @@
       "base_commit": "4daf0d95d5238250edbcb4a596b1c85ae25faec7",
       "image": "rustbench/cargo-generate__cargo-generate:pr-372-rust-1.53.0-4daf0d95d523-836f161c14",
       "rust_toolchain": "1.53.0",
-      "patch_changed_lines": 449,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 333,
+          "clean_code_lines": 240,
+          "comment_blank_lines": 37,
+          "non_rs_lines": 56,
+          "non_lock_non_rs_lines": 56,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 5,
+          "test_example_lines": 0,
+          "rs_src_files": 3,
+          "rs_src_hunks": 5,
+          "eff_lines": 240,
+          "eff_files": 3,
+          "eff_hunks": 5,
+          "has_anchor": true
+        },
+        "files": [
+          "src/emoji.rs",
+          "src/git.rs",
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-474",
@@ -228,8 +810,30 @@
       "base_commit": "86bd44b49a0b9acf0fa09bdbdd49db7fcc88abf8",
       "image": "rustbench/cargo-generate__cargo-generate:pr-474-rust-1.56.0-86bd44b49a0b-8bf1a68cc2",
       "rust_toolchain": "1.56.0",
-      "patch_changed_lines": 43,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 43,
+          "clean_code_lines": 40,
+          "comment_blank_lines": 3,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 4,
+          "eff_lines": 40,
+          "eff_files": 1,
+          "eff_hunks": 4,
+          "has_anchor": false
+        },
+        "files": [
+          "src/hooks/variable_mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-511",
@@ -237,8 +841,31 @@
       "base_commit": "dbc133f2287b4b19f65facd6e7fcbbe94c73f101",
       "image": "rustbench/cargo-generate__cargo-generate:pr-511-rust-1.57.0-dbc133f2287b-35a7f6a592",
       "rust_toolchain": "1.57.0",
-      "patch_changed_lines": 88,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 88,
+          "clean_code_lines": 47,
+          "comment_blank_lines": 1,
+          "non_rs_lines": 40,
+          "non_lock_non_rs_lines": 33,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 6,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 4,
+          "eff_lines": 47,
+          "eff_files": 2,
+          "eff_hunks": 4,
+          "has_anchor": true
+        },
+        "files": [
+          "src/git.rs",
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-525",
@@ -246,8 +873,34 @@
       "base_commit": "3853b4c68a4440578e243ede86244a431a6ac5f2",
       "image": "rustbench/cargo-generate__cargo-generate:pr-525-rust-1.58.0-3853b4c68a44-9be2c0e895",
       "rust_toolchain": "1.58.0",
-      "patch_changed_lines": 55,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 55,
+          "clean_code_lines": 51,
+          "comment_blank_lines": 4,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 5,
+          "rs_src_hunks": 7,
+          "eff_lines": 51,
+          "eff_files": 5,
+          "eff_hunks": 7,
+          "has_anchor": true
+        },
+        "files": [
+          "src/app_config.rs",
+          "src/args.rs",
+          "src/git.rs",
+          "src/lib.rs",
+          "src/log.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-671",
@@ -255,8 +908,35 @@
       "base_commit": "d95b96ddbec990289327ba9ba6ee0a0d51685ece",
       "image": "rustbench/cargo-generate__cargo-generate:pr-671-rust-1.62.0-d95b96ddbec9-423184a1ba",
       "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 56,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 56,
+          "clean_code_lines": 51,
+          "comment_blank_lines": 5,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 6,
+          "rs_src_hunks": 13,
+          "eff_lines": 51,
+          "eff_files": 6,
+          "eff_hunks": 13,
+          "has_anchor": true
+        },
+        "files": [
+          "src/app_config.rs",
+          "src/args.rs",
+          "src/git/mod.rs",
+          "src/git/utils.rs",
+          "src/lib.rs",
+          "src/user_parsed_input.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-677",
@@ -264,8 +944,34 @@
       "base_commit": "1098c62c7f86956ba0c09be314533eaabf9822d5",
       "image": "rustbench/cargo-generate__cargo-generate:pr-677-rust-1.62.0-1098c62c7f86-f93e5deba0",
       "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 55,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 55,
+          "clean_code_lines": 47,
+          "comment_blank_lines": 5,
+          "non_rs_lines": 3,
+          "non_lock_non_rs_lines": 3,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 2,
+          "test_example_lines": 0,
+          "rs_src_files": 5,
+          "rs_src_hunks": 23,
+          "eff_lines": 47,
+          "eff_files": 5,
+          "eff_hunks": 23,
+          "has_anchor": true
+        },
+        "files": [
+          "src/app_config.rs",
+          "src/args.rs",
+          "src/config.rs",
+          "src/lib.rs",
+          "src/user_parsed_input.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-680",
@@ -273,8 +979,36 @@
       "base_commit": "7692e625993c5e18a8cea35858bccc4b82afbe14",
       "image": "rustbench/cargo-generate__cargo-generate:pr-680-rust-1.62.0-7692e625993c-deefceb6d5",
       "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 103,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 103,
+          "clean_code_lines": 95,
+          "comment_blank_lines": 4,
+          "non_rs_lines": 4,
+          "non_lock_non_rs_lines": 4,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 7,
+          "rs_src_hunks": 26,
+          "eff_lines": 95,
+          "eff_files": 7,
+          "eff_hunks": 26,
+          "has_anchor": true
+        },
+        "files": [
+          "src/app_config.rs",
+          "src/args.rs",
+          "src/config.rs",
+          "src/hooks/mod.rs",
+          "src/lib.rs",
+          "src/template.rs",
+          "src/user_parsed_input.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-691",
@@ -282,8 +1016,33 @@
       "base_commit": "e9fcff0cdd84481fd8bcb85a46ce7a92abe2d74c",
       "image": "rustbench/cargo-generate__cargo-generate:pr-691-rust-1.62.0-e9fcff0cdd84-ccbc308c6d",
       "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 82,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 82,
+          "clean_code_lines": 73,
+          "comment_blank_lines": 3,
+          "non_rs_lines": 6,
+          "non_lock_non_rs_lines": 6,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 4,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 15,
+          "eff_lines": 73,
+          "eff_files": 4,
+          "eff_hunks": 15,
+          "has_anchor": true
+        },
+        "files": [
+          "src/app_config.rs",
+          "src/args.rs",
+          "src/lib.rs",
+          "src/user_parsed_input.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-693",
@@ -291,8 +1050,31 @@
       "base_commit": "422da4742fdae5475206f588c5dbe45e1667527e",
       "image": "rustbench/cargo-generate__cargo-generate:pr-693-rust-1.62.0-422da4742fda-70ab4416d6",
       "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 155,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 197,
+          "clean_code_lines": 145,
+          "comment_blank_lines": 21,
+          "non_rs_lines": 31,
+          "non_lock_non_rs_lines": 31,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 2,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 5,
+          "eff_lines": 145,
+          "eff_files": 2,
+          "eff_hunks": 5,
+          "has_anchor": false
+        },
+        "files": [
+          "src/config.rs",
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "cargo-generate__cargo-generate-785",
@@ -300,8 +1082,30 @@
       "base_commit": "15b2143c1c5520cdd378c762769eacf55d2853e4",
       "image": "rustbench/cargo-generate__cargo-generate:pr-785-rust-1.65.0-15b2143c1c55-f6639c358d",
       "rust_toolchain": "1.65.0",
-      "patch_changed_lines": 32,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 32,
+          "clean_code_lines": 0,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 32,
+          "non_lock_non_rs_lines": 2,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 0,
+          "rs_src_hunks": 0,
+          "eff_lines": 2,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": false
+        },
+        "files": [
+          "Cargo.toml"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-1157",
@@ -309,8 +1113,32 @@
       "base_commit": "ea9398eb0d8fa55fe0064093af32f45443e5c0e0",
       "image": "rustbench/chronotope__chrono:pr-1157-rust-1.70.0-ea9398eb0d8f-026dbbe280",
       "rust_toolchain": "1.70.0",
-      "patch_changed_lines": 21,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 21,
+          "clean_code_lines": 19,
+          "comment_blank_lines": 2,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 3,
+          "rs_src_hunks": 6,
+          "eff_lines": 19,
+          "eff_files": 3,
+          "eff_hunks": 6,
+          "has_anchor": true
+        },
+        "files": [
+          "src/format/mod.rs",
+          "src/format/scan.rs",
+          "src/offset/fixed.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-1285",
@@ -318,8 +1146,30 @@
       "base_commit": "21f9ccc5dc74004bf40f0fd79b92dd606a9cb670",
       "image": "rustbench/chronotope__chrono:pr-1285-rust-1.72.0-21f9ccc5dc74-0cc8875aa9",
       "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 24,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 24,
+          "clean_code_lines": 14,
+          "comment_blank_lines": 10,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 14,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": true
+        },
+        "files": [
+          "src/offset/mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-1294",
@@ -327,8 +1177,30 @@
       "base_commit": "46ad2c2b2c901eb20e43a7fca025aac02605bda4",
       "image": "rustbench/chronotope__chrono:pr-1294-rust-1.72.0-46ad2c2b2c90-6391fa2afe",
       "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 21,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 21,
+          "clean_code_lines": 8,
+          "comment_blank_lines": 13,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 8,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/naive/datetime/mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-1323",
@@ -336,8 +1208,52 @@
       "base_commit": "ce4644f5df6878f3c08a8dc8785433f16c9055c3",
       "image": "rustbench/chronotope__chrono:pr-1323-rust-1.72.0-ce4644f5df68-ccbead4eec",
       "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 915,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 915,
+          "clean_code_lines": 567,
+          "comment_blank_lines": 313,
+          "non_rs_lines": 15,
+          "non_lock_non_rs_lines": 15,
+          "non_lock_non_rs_files": 4,
+          "non_lock_non_rs_hunks": 4,
+          "test_example_lines": 20,
+          "rs_src_files": 23,
+          "rs_src_hunks": 141,
+          "eff_lines": 567,
+          "eff_files": 23,
+          "eff_hunks": 141,
+          "has_anchor": true
+        },
+        "files": [
+          "src/date.rs",
+          "src/datetime/mod.rs",
+          "src/datetime/serde.rs",
+          "src/format/formatting.rs",
+          "src/format/mod.rs",
+          "src/format/parse.rs",
+          "src/format/strftime.rs",
+          "src/lib.rs",
+          "src/month.rs",
+          "src/naive/date.rs",
+          "src/naive/datetime/mod.rs",
+          "src/naive/datetime/serde.rs",
+          "src/naive/isoweek.rs",
+          "src/naive/mod.rs",
+          "src/naive/time/mod.rs",
+          "src/naive/time/serde.rs",
+          "src/offset/fixed.rs",
+          "src/offset/local/mod.rs",
+          "src/offset/mod.rs",
+          "src/offset/utc.rs",
+          "src/round.rs",
+          "src/time_delta.rs",
+          "src/weekday.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-1403",
@@ -345,8 +1261,30 @@
       "base_commit": "ef9a4c9539da5e463a0b8c9dd45920f3a265f421",
       "image": "rustbench/chronotope__chrono:pr-1403-rust-1.75.0-ef9a4c9539da-4f9b96665c",
       "rust_toolchain": "1.75.0",
-      "patch_changed_lines": 16,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 16,
+          "clean_code_lines": 6,
+          "comment_blank_lines": 10,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 3,
+          "eff_lines": 6,
+          "eff_files": 1,
+          "eff_hunks": 3,
+          "has_anchor": true
+        },
+        "files": [
+          "src/round.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-1621",
@@ -354,8 +1292,30 @@
       "base_commit": "d8a177e4f5cc7512b8cbe8a5d27e68d6cfcfb8fd",
       "image": "rustbench/chronotope__chrono:pr-1621-rust-1.81.0-d8a177e4f5cc-69e232a970",
       "rust_toolchain": "1.81.0",
-      "patch_changed_lines": 2,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 2,
+          "clean_code_lines": 2,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 2,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/weekday.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-242",
@@ -363,8 +1323,33 @@
       "base_commit": "9276929c58d9e8434a57676967e34c1b58e31fca",
       "image": "rustbench/chronotope__chrono:pr-242-rust-1.27.1-9276929c58d9-a6bc436fe4",
       "rust_toolchain": "1.27.1",
-      "patch_changed_lines": 117,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 117,
+          "clean_code_lines": 95,
+          "comment_blank_lines": 22,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 14,
+          "eff_lines": 95,
+          "eff_files": 4,
+          "eff_hunks": 14,
+          "has_anchor": false
+        },
+        "files": [
+          "src/format/mod.rs",
+          "src/format/parse.rs",
+          "src/format/scan.rs",
+          "src/format/strftime.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-308",
@@ -372,8 +1357,30 @@
       "base_commit": "77110ffecbc9831210335e40b46b0f6d00d41cd7",
       "image": "rustbench/chronotope__chrono:pr-308-rust-1.33.0-77110ffecbc9-a726ef3823",
       "rust_toolchain": "1.33.0",
-      "patch_changed_lines": 22,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 22,
+          "clean_code_lines": 8,
+          "comment_blank_lines": 14,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 8,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/offset/mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-320",
@@ -381,8 +1388,30 @@
       "base_commit": "96c451ec20f045eebcfb05dd770bd265cdd01c0e",
       "image": "rustbench/chronotope__chrono:pr-320-rust-1.35.0-96c451ec20f0-44ec1145a2",
       "rust_toolchain": "1.35.0",
-      "patch_changed_lines": 151,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 151,
+          "clean_code_lines": 147,
+          "comment_blank_lines": 4,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 6,
+          "eff_lines": 147,
+          "eff_files": 1,
+          "eff_hunks": 6,
+          "has_anchor": true
+        },
+        "files": [
+          "src/format/mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-368",
@@ -390,8 +1419,31 @@
       "base_commit": "19dd051d22a223d908ed636d322ba2482adb216b",
       "image": "rustbench/chronotope__chrono:pr-368-rust-1.39.0-19dd051d22a2-66a273f149",
       "rust_toolchain": "1.39.0",
-      "patch_changed_lines": 15,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 15,
+          "clean_code_lines": 6,
+          "comment_blank_lines": 4,
+          "non_rs_lines": 5,
+          "non_lock_non_rs_lines": 5,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 2,
+          "eff_lines": 6,
+          "eff_files": 2,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "src/format/parse.rs",
+          "src/format/scan.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-378",
@@ -399,8 +1451,33 @@
       "base_commit": "b9cd0ce8039a03db54de9049b574aedcad2269c1",
       "image": "rustbench/chronotope__chrono:pr-378-rust-1.40.0-b9cd0ce8039a-39d9dff17e",
       "rust_toolchain": "1.40.0",
-      "patch_changed_lines": 167,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 167,
+          "clean_code_lines": 155,
+          "comment_blank_lines": 9,
+          "non_rs_lines": 3,
+          "non_lock_non_rs_lines": 3,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 10,
+          "eff_lines": 155,
+          "eff_files": 4,
+          "eff_hunks": 10,
+          "has_anchor": true
+        },
+        "files": [
+          "src/datetime.rs",
+          "src/format/mod.rs",
+          "src/format/parse.rs",
+          "src/format/scan.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-445",
@@ -408,8 +1485,31 @@
       "base_commit": "e90050c852a8be1f1541dabb39294816d891239b",
       "image": "rustbench/chronotope__chrono:pr-445-rust-1.47.0-e90050c852a8-fbbbc73559",
       "rust_toolchain": "1.47.0",
-      "patch_changed_lines": 189,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 189,
+          "clean_code_lines": 100,
+          "comment_blank_lines": 86,
+          "non_rs_lines": 3,
+          "non_lock_non_rs_lines": 3,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 3,
+          "eff_lines": 100,
+          "eff_files": 2,
+          "eff_hunks": 3,
+          "has_anchor": true
+        },
+        "files": [
+          "src/lib.rs",
+          "src/round.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-508",
@@ -417,8 +1517,30 @@
       "base_commit": "2e0936bc3dfe4799f49fec6c0e237e0adb2aa2c5",
       "image": "rustbench/chronotope__chrono:pr-508-rust-1.48.0-2e0936bc3dfe-fd6d176453",
       "rust_toolchain": "1.48.0",
-      "patch_changed_lines": 13,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 13,
+          "clean_code_lines": 10,
+          "comment_blank_lines": 2,
+          "non_rs_lines": 1,
+          "non_lock_non_rs_lines": 1,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 10,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "src/round.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-686",
@@ -426,8 +1548,30 @@
       "base_commit": "752e69ae1ff600304250a5da117a3dd40f99581a",
       "image": "rustbench/chronotope__chrono:pr-686-rust-1.61.0-752e69ae1ff6-bce357f797",
       "rust_toolchain": "1.61.0",
-      "patch_changed_lines": 7,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 7,
+          "clean_code_lines": 3,
+          "comment_blank_lines": 3,
+          "non_rs_lines": 1,
+          "non_lock_non_rs_lines": 1,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 3,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": false
+        },
+        "files": [
+          "src/format/parsed.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-711",
@@ -435,8 +1579,30 @@
       "base_commit": "13e1d483657a2e4d0f06a8692432cb90c4e98e9a",
       "image": "rustbench/chronotope__chrono:pr-711-rust-1.61.0-13e1d483657a-993d5231bc",
       "rust_toolchain": "1.61.0",
-      "patch_changed_lines": 19,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 19,
+          "clean_code_lines": 5,
+          "comment_blank_lines": 13,
+          "non_rs_lines": 1,
+          "non_lock_non_rs_lines": 1,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 5,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": true
+        },
+        "files": [
+          "src/naive/datetime/mod.rs"
+        ]
+      }
     },
     {
       "instance_id": "chronotope__chrono-999",
@@ -444,8 +1610,30 @@
       "base_commit": "1f1e2f8ff0e166ffd80ae95218a80b54fe26e003",
       "image": "rustbench/chronotope__chrono:pr-999-rust-1.70.0-1f1e2f8ff0e1-3cd54ed24a",
       "rust_toolchain": "1.70.0",
-      "patch_changed_lines": 2,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 2,
+          "clean_code_lines": 2,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 2,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/month.rs"
+        ]
+      }
     },
     {
       "instance_id": "dtolnay__async-trait-100",
@@ -453,8 +1641,30 @@
       "base_commit": "bee997398ff951b505f251b237dd08eeddd8e9c7",
       "image": "rustbench/dtolnay__async-trait:pr-100-rust-1.43.1-bee997398ff9-35dca2c491",
       "rust_toolchain": "1.43.1",
-      "patch_changed_lines": 86,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 86,
+          "clean_code_lines": 80,
+          "comment_blank_lines": 6,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 5,
+          "eff_lines": 80,
+          "eff_files": 1,
+          "eff_hunks": 5,
+          "has_anchor": true
+        },
+        "files": [
+          "src/receiver.rs"
+        ]
+      }
     },
     {
       "instance_id": "dtolnay__async-trait-160",
@@ -462,8 +1672,30 @@
       "base_commit": "6bff4e0c5935b30b4d5af42bb06d9972866c752d",
       "image": "rustbench/dtolnay__async-trait:pr-160-rust-1.51.0-6bff4e0c5935-fb6b1f463a",
       "rust_toolchain": "1.51.0",
-      "patch_changed_lines": 12,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 12,
+          "clean_code_lines": 10,
+          "comment_blank_lines": 2,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 10,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "src/receiver.rs"
+        ]
+      }
     },
     {
       "instance_id": "dtolnay__async-trait-227",
@@ -471,8 +1703,30 @@
       "base_commit": "6050c94ca7be287be1657fcefd299165e39c7ef2",
       "image": "rustbench/dtolnay__async-trait:pr-227-rust-1.66.0-6050c94ca7be-908898d634",
       "rust_toolchain": "1.66.0",
-      "patch_changed_lines": 21,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 21,
+          "clean_code_lines": 16,
+          "comment_blank_lines": 5,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 16,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "src/expand.rs"
+        ]
+      }
     },
     {
       "instance_id": "dtolnay__async-trait-233",
@@ -480,8 +1734,30 @@
       "base_commit": "d71c74de7b445060462c40f223f10cbe270c5250",
       "image": "rustbench/dtolnay__async-trait:pr-233-rust-1.66.0-d71c74de7b44-7ced33c1f4",
       "rust_toolchain": "1.66.0",
-      "patch_changed_lines": 18,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 18,
+          "clean_code_lines": 18,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 18,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "src/expand.rs"
+        ]
+      }
     },
     {
       "instance_id": "dtolnay__async-trait-90",
@@ -489,8 +1765,30 @@
       "base_commit": "05c24928d08c46ee1a916b1dff7f6dd389b21c94",
       "image": "rustbench/dtolnay__async-trait:pr-90-rust-1.42.0-05c24928d08c-d78f26a39d",
       "rust_toolchain": "1.42.0",
-      "patch_changed_lines": 11,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 11,
+          "clean_code_lines": 11,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 11,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/expand.rs"
+        ]
+      }
     },
     {
       "instance_id": "imsnif__bandwhich-118",
@@ -498,8 +1796,33 @@
       "base_commit": "e6bb39a5e992498e00bc3af47d92352865e3223d",
       "image": "rustbench/imsnif__bandwhich:pr-118-rust-1.43.1-e6bb39a5e992-199c774ce6",
       "rust_toolchain": "1.43.1",
-      "patch_changed_lines": 67,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 67,
+          "clean_code_lines": 53,
+          "comment_blank_lines": 9,
+          "non_rs_lines": 5,
+          "non_lock_non_rs_lines": 5,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 2,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 14,
+          "eff_lines": 53,
+          "eff_files": 4,
+          "eff_hunks": 14,
+          "has_anchor": false
+        },
+        "files": [
+          "src/display/components/help_text.rs",
+          "src/display/components/layout.rs",
+          "src/display/ui.rs",
+          "src/main.rs"
+        ]
+      }
     },
     {
       "instance_id": "killercup__cargo-edit-304",
@@ -507,8 +1830,30 @@
       "base_commit": "579f9497aee2757a6132d9fbde6fd6ef2fafa884",
       "image": "rustbench/killercup__cargo-edit:pr-304-rust-1.35.0-579f9497aee2-26c3edb3b3",
       "rust_toolchain": "1.35.0",
-      "patch_changed_lines": 4,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 4,
+          "clean_code_lines": 1,
+          "comment_blank_lines": 3,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 1,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": false
+        },
+        "files": [
+          "src/dependency.rs"
+        ]
+      }
     },
     {
       "instance_id": "mozilla__cbindgen-332",
@@ -516,8 +1861,33 @@
       "base_commit": "46aed0802ae6b3e766dfb3f36680221c29f9d2fc",
       "image": "rustbench/mozilla__cbindgen:pr-332-rust-1.34.1-46aed0802ae6-345a6d5a78",
       "rust_toolchain": "1.34.1",
-      "patch_changed_lines": 310,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 327,
+          "clean_code_lines": 275,
+          "comment_blank_lines": 52,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 16,
+          "eff_lines": 275,
+          "eff_files": 4,
+          "eff_hunks": 16,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bindgen/cargo/cargo.rs",
+          "src/bindgen/cargo/cargo_metadata.rs",
+          "src/bindgen/ir/cfg.rs",
+          "src/bindgen/parser.rs"
+        ]
+      }
     },
     {
       "instance_id": "mozilla__cbindgen-401",
@@ -525,8 +1895,31 @@
       "base_commit": "5b4cda0d95690f00a1088f6b43726a197d03dad0",
       "image": "rustbench/mozilla__cbindgen:pr-401-rust-1.39.0-5b4cda0d9569-b686731746",
       "rust_toolchain": "1.39.0",
-      "patch_changed_lines": 143,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 143,
+          "clean_code_lines": 136,
+          "comment_blank_lines": 7,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 16,
+          "eff_lines": 136,
+          "eff_files": 2,
+          "eff_hunks": 16,
+          "has_anchor": false
+        },
+        "files": [
+          "src/bindgen/bindings.rs",
+          "src/bindgen/ir/constant.rs"
+        ]
+      }
     },
     {
       "instance_id": "mozilla__cbindgen-494",
@@ -534,8 +1927,30 @@
       "base_commit": "17d7aad7d07dce8aa665aedbc75c39953afe1600",
       "image": "rustbench/mozilla__cbindgen:pr-494-rust-1.42.0-17d7aad7d07d-6b51fa6d16",
       "rust_toolchain": "1.42.0",
-      "patch_changed_lines": 19,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 19,
+          "clean_code_lines": 18,
+          "comment_blank_lines": 1,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 18,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bindgen/parser.rs"
+        ]
+      }
     },
     {
       "instance_id": "mozilla__cbindgen-501",
@@ -543,8 +1958,30 @@
       "base_commit": "6fd245096dcd5c50c1065b4bd6ce62a09df0b39b",
       "image": "rustbench/mozilla__cbindgen:pr-501-rust-1.42.0-6fd245096dcd-37fa1785df",
       "rust_toolchain": "1.42.0",
-      "patch_changed_lines": 4,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 4,
+          "clean_code_lines": 4,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 4,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "src/bindgen/library.rs"
+        ]
+      }
     },
     {
       "instance_id": "mozilla__cbindgen-563",
@@ -552,8 +1989,32 @@
       "base_commit": "6b4181540c146fff75efd500bfb75a2d60403b4c",
       "image": "rustbench/mozilla__cbindgen:pr-563-rust-nightly-2020-08-15-6b4181540c14-c95d2ed57a",
       "rust_toolchain": "nightly-2020-08-15",
-      "patch_changed_lines": 50,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 50,
+          "clean_code_lines": 40,
+          "comment_blank_lines": 10,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 3,
+          "rs_src_hunks": 5,
+          "eff_lines": 40,
+          "eff_files": 3,
+          "eff_hunks": 5,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bindgen/ir/generic_path.rs",
+          "src/bindgen/ir/opaque.rs",
+          "src/bindgen/parser.rs"
+        ]
+      }
     },
     {
       "instance_id": "nushell__nushell-12901",
@@ -561,8 +2022,30 @@
       "base_commit": "580c60bb821af25f838edafd8461bb206d3419f3",
       "image": "rustbench/nushell__nushell:pr-12901-rust-1.79.0-580c60bb821a-c1650ebed9",
       "rust_toolchain": "1.79.0",
-      "patch_changed_lines": 4,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 4,
+          "clean_code_lines": 1,
+          "comment_blank_lines": 3,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 1,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "crates/nu-command/src/system/run_external.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-fuzz__cargo-fuzz-231",
@@ -570,8 +2053,32 @@
       "base_commit": "87c36a1deee8ca9b550fe034623a7445d7e8c770",
       "image": "rustbench/rust-fuzz__cargo-fuzz:pr-231-rust-1.47.0-87c36a1deee8-1622126c95",
       "rust_toolchain": "1.47.0",
-      "patch_changed_lines": 43,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 43,
+          "clean_code_lines": 33,
+          "comment_blank_lines": 10,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 3,
+          "rs_src_hunks": 7,
+          "eff_lines": 33,
+          "eff_files": 3,
+          "eff_hunks": 7,
+          "has_anchor": true
+        },
+        "files": [
+          "src/main.rs",
+          "src/options.rs",
+          "src/project.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-fuzz__cargo-fuzz-388",
@@ -579,8 +2086,31 @@
       "base_commit": "a608970259c3b0d575e70b0748c1c4cf79081031",
       "image": "rustbench/rust-fuzz__cargo-fuzz:pr-388-rust-1.82.0-a608970259c3-ec6bdf3d81",
       "rust_toolchain": "1.82.0",
-      "patch_changed_lines": 33,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 33,
+          "clean_code_lines": 4,
+          "comment_blank_lines": 29,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 2,
+          "eff_lines": 4,
+          "eff_files": 2,
+          "eff_hunks": 2,
+          "has_anchor": true
+        },
+        "files": [
+          "src/options.rs",
+          "src/project.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-lang__cc-rs-1181",
@@ -588,8 +2118,30 @@
       "base_commit": "eb3390615747fde57f7098797b2acb1aec80f539",
       "image": "rustbench/rust-lang__cc-rs:pr-1181-rust-1.80.1-eb3390615747-26f4c6ec4e",
       "rust_toolchain": "1.80.1",
-      "patch_changed_lines": 39,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 39,
+          "clean_code_lines": 27,
+          "comment_blank_lines": 11,
+          "non_rs_lines": 1,
+          "non_lock_non_rs_lines": 1,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 7,
+          "eff_lines": 27,
+          "eff_files": 1,
+          "eff_hunks": 7,
+          "has_anchor": true
+        },
+        "files": [
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-lang__cc-rs-1212",
@@ -597,8 +2149,30 @@
       "base_commit": "92a5e28c084aefc101d2f71f236614d9fcaa1f9e",
       "image": "rustbench/rust-lang__cc-rs:pr-1212-rust-1.81.0-92a5e28c084a-585f14a6d0",
       "rust_toolchain": "1.81.0",
-      "patch_changed_lines": 1,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 1,
+          "clean_code_lines": 1,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 1,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-lang__cc-rs-1279",
@@ -606,8 +2180,31 @@
       "base_commit": "4f312e3f3b2b4623e84518582a3ff17bbae70906",
       "image": "rustbench/rust-lang__cc-rs:pr-1279-rust-1.82.0-4f312e3f3b2b-3186885cd3",
       "rust_toolchain": "1.82.0",
-      "patch_changed_lines": 526,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 526,
+          "clean_code_lines": 439,
+          "comment_blank_lines": 87,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 10,
+          "eff_lines": 439,
+          "eff_files": 2,
+          "eff_hunks": 10,
+          "has_anchor": true
+        },
+        "files": [
+          "src/flags.rs",
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-lang__cc-rs-167",
@@ -615,8 +2212,30 @@
       "base_commit": "0f6c1424aec4994cb6736226b400e88f56fd829e",
       "image": "rustbench/rust-lang__cc-rs:pr-167-rust-1.18.0-0f6c1424aec4-59342bb707",
       "rust_toolchain": "1.18.0",
-      "patch_changed_lines": 31,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 31,
+          "clean_code_lines": 20,
+          "comment_blank_lines": 11,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 5,
+          "eff_lines": 20,
+          "eff_files": 1,
+          "eff_hunks": 5,
+          "has_anchor": false
+        },
+        "files": [
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-lang__cc-rs-226",
@@ -624,8 +2243,30 @@
       "base_commit": "5824f286a3547badb18962965ac9d1d0a8a1a4d4",
       "image": "rustbench/rust-lang__cc-rs:pr-226-rust-1.19.0-5824f286a354-30c99511d6",
       "rust_toolchain": "1.19.0",
-      "patch_changed_lines": 210,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 210,
+          "clean_code_lines": 73,
+          "comment_blank_lines": 131,
+          "non_rs_lines": 6,
+          "non_lock_non_rs_lines": 6,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 2,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 29,
+          "eff_lines": 73,
+          "eff_files": 1,
+          "eff_hunks": 29,
+          "has_anchor": true
+        },
+        "files": [
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-lang__cc-rs-227",
@@ -633,8 +2274,30 @@
       "base_commit": "88ac58e25c673adbf30fec17efd67011c105b44a",
       "image": "rustbench/rust-lang__cc-rs:pr-227-rust-1.19.0-88ac58e25c67-bd21e6dbea",
       "rust_toolchain": "1.19.0",
-      "patch_changed_lines": 11,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 11,
+          "clean_code_lines": 11,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 3,
+          "eff_lines": 11,
+          "eff_files": 1,
+          "eff_hunks": 3,
+          "has_anchor": true
+        },
+        "files": [
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-lang__cc-rs-914",
@@ -642,8 +2305,30 @@
       "base_commit": "f17047de579adbe1c3a562b87cf9c0376a8e66cc",
       "image": "rustbench/rust-lang__cc-rs:pr-914-rust-1.75.0-f17047de579a-cb893b7b71",
       "rust_toolchain": "1.75.0",
-      "patch_changed_lines": 118,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 118,
+          "clean_code_lines": 90,
+          "comment_blank_lines": 28,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 4,
+          "eff_lines": 90,
+          "eff_files": 1,
+          "eff_hunks": 4,
+          "has_anchor": true
+        },
+        "files": [
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-lang__cc-rs-991",
@@ -651,8 +2336,30 @@
       "base_commit": "915420c16c134e6bb458ce634c663305a0ef2504",
       "image": "rustbench/rust-lang__cc-rs:pr-991-rust-1.76.0-915420c16c13-1fe22665ee",
       "rust_toolchain": "1.76.0",
-      "patch_changed_lines": 5,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 5,
+          "clean_code_lines": 5,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 5,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": false
+        },
+        "files": [
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "rust-lang__chalk-755",
@@ -660,8 +2367,30 @@
       "base_commit": "f470f2f493203f58d493c7221863bca2ce1a6dad",
       "image": "rustbench/rust-lang__chalk:pr-755-rust-1.62.0-f470f2f49320-d71ea884d5",
       "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 18,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 18,
+          "clean_code_lines": 14,
+          "comment_blank_lines": 4,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 14,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "chalk-solve/src/clauses.rs"
+        ]
+      }
     },
     {
       "instance_id": "starkware-libs__cairo-4909",
@@ -669,8 +2398,38 @@
       "base_commit": "7e0dceb788114a0f7e201801a03c034b52c19679",
       "image": "rustbench/starkware-libs__cairo:pr-4909-rust-1.75.0-7e0dceb78811-f635e6a3e1",
       "rust_toolchain": "1.75.0",
-      "patch_changed_lines": 143,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 143,
+          "clean_code_lines": 121,
+          "comment_blank_lines": 21,
+          "non_rs_lines": 1,
+          "non_lock_non_rs_lines": 1,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 9,
+          "rs_src_hunks": 29,
+          "eff_lines": 121,
+          "eff_files": 9,
+          "eff_hunks": 29,
+          "has_anchor": false
+        },
+        "files": [
+          "crates/cairo-lang-plugins/src/plugins/config.rs",
+          "crates/cairo-lang-plugins/src/plugins/generate_trait.rs",
+          "crates/cairo-lang-starknet/src/plugin/dispatcher.rs",
+          "crates/cairo-lang-starknet/src/plugin/embeddable.rs",
+          "crates/cairo-lang-starknet/src/plugin/mod.rs",
+          "crates/cairo-lang-starknet/src/plugin/starknet_module/component.rs",
+          "crates/cairo-lang-starknet/src/plugin/starknet_module/contract.rs",
+          "crates/cairo-lang-starknet/src/plugin/starknet_module/mod.rs",
+          "crates/cairo-lang-syntax/src/node/helpers.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-100",
@@ -678,8 +2437,30 @@
       "base_commit": "627864187c531af38c21aa44315a1b3204f9a175",
       "image": "rustbench/tokio-rs__bytes:pr-100-rust-1.16.0-627864187c53-aa690fc961",
       "rust_toolchain": "1.16.0",
-      "patch_changed_lines": 4,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 4,
+          "clean_code_lines": 4,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 4,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-186",
@@ -687,8 +2468,32 @@
       "base_commit": "86c83959dc0f72c94bcb2b6aa57efc178f6a7fa2",
       "image": "rustbench/tokio-rs__bytes:pr-186-rust-1.24.1-86c83959dc0f-7b444d4b3b",
       "rust_toolchain": "1.24.1",
-      "patch_changed_lines": 845,
-      "size": "large"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 845,
+          "clean_code_lines": 299,
+          "comment_blank_lines": 546,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 3,
+          "rs_src_hunks": 14,
+          "eff_lines": 299,
+          "eff_files": 3,
+          "eff_hunks": 14,
+          "has_anchor": true
+        },
+        "files": [
+          "src/buf/buf.rs",
+          "src/buf/buf_mut.rs",
+          "src/lib.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-197",
@@ -696,8 +2501,30 @@
       "base_commit": "d656d37180db722114f960609c3e6b934b242aee",
       "image": "rustbench/tokio-rs__bytes:pr-197-rust-1.26.0-d656d37180db-6ab2de49e6",
       "rust_toolchain": "1.26.0",
-      "patch_changed_lines": 44,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 44,
+          "clean_code_lines": 22,
+          "comment_blank_lines": 22,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 22,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-253",
@@ -705,8 +2532,30 @@
       "base_commit": "e0e30f00a1248b1de59405da66cd871ccace4f9f",
       "image": "rustbench/tokio-rs__bytes:pr-253-rust-1.33.0-e0e30f00a124-c5c3ce8de1",
       "rust_toolchain": "1.33.0",
-      "patch_changed_lines": 2,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 2,
+          "clean_code_lines": 1,
+          "comment_blank_lines": 1,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 1,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-265",
@@ -714,8 +2563,30 @@
       "base_commit": "ed7c7b5c5845a4084eb65a364ddf259b1e17ca59",
       "image": "rustbench/tokio-rs__bytes:pr-265-rust-1.35.0-ed7c7b5c5845-fd778f3e58",
       "rust_toolchain": "1.35.0",
-      "patch_changed_lines": 90,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 90,
+          "clean_code_lines": 33,
+          "comment_blank_lines": 55,
+          "non_rs_lines": 2,
+          "non_lock_non_rs_lines": 2,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 1,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 10,
+          "eff_lines": 33,
+          "eff_files": 1,
+          "eff_hunks": 10,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-286",
@@ -723,8 +2594,30 @@
       "base_commit": "b6cb346adfaae89bce44bfa337652e6d218d38c4",
       "image": "rustbench/tokio-rs__bytes:pr-286-rust-1.37.0-b6cb346adfaa-b87a364d25",
       "rust_toolchain": "1.37.0",
-      "patch_changed_lines": 23,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 23,
+          "clean_code_lines": 19,
+          "comment_blank_lines": 4,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 5,
+          "eff_lines": 19,
+          "eff_files": 1,
+          "eff_hunks": 5,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-316",
@@ -732,8 +2625,32 @@
       "base_commit": "59aea9e8719d8acff18b586f859011d3c52cfcde",
       "image": "rustbench/tokio-rs__bytes:pr-316-rust-1.39.0-59aea9e8719d-9f638e902d",
       "rust_toolchain": "1.39.0",
-      "patch_changed_lines": 63,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 63,
+          "clean_code_lines": 32,
+          "comment_blank_lines": 31,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 3,
+          "rs_src_hunks": 9,
+          "eff_lines": 32,
+          "eff_files": 3,
+          "eff_hunks": 9,
+          "has_anchor": true
+        },
+        "files": [
+          "src/buf/buf_mut.rs",
+          "src/buf/ext/mod.rs",
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-346",
@@ -741,8 +2658,30 @@
       "base_commit": "8ae3bb2104fda9a02d55ac5635974ca1b5a49ebb",
       "image": "rustbench/tokio-rs__bytes:pr-346-rust-1.39.0-8ae3bb2104fd-b592693972",
       "rust_toolchain": "1.39.0",
-      "patch_changed_lines": 127,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 127,
+          "clean_code_lines": 109,
+          "comment_blank_lines": 18,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 5,
+          "eff_lines": 109,
+          "eff_files": 1,
+          "eff_hunks": 5,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-361",
@@ -750,8 +2689,30 @@
       "base_commit": "729bc7c2084a42fda2c62da6933951fa7ac875aa",
       "image": "rustbench/tokio-rs__bytes:pr-361-rust-1.40.0-729bc7c2084a-adaed77fb3",
       "rust_toolchain": "1.40.0",
-      "patch_changed_lines": 10,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 10,
+          "clean_code_lines": 7,
+          "comment_blank_lines": 3,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 7,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-376",
@@ -759,8 +2720,30 @@
       "base_commit": "fe6e67386451715c5d609c90a41e98ef80f0e1d1",
       "image": "rustbench/tokio-rs__bytes:pr-376-rust-1.42.0-fe6e67386451-249e4d669b",
       "rust_toolchain": "1.42.0",
-      "patch_changed_lines": 4,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 4,
+          "clean_code_lines": 4,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 4,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-413",
@@ -768,8 +2751,30 @@
       "base_commit": "90e7e650c99b6d231017d9b831a01e95b8c06756",
       "image": "rustbench/tokio-rs__bytes:pr-413-rust-1.46.0-90e7e650c99b-8bbd5f0dfa",
       "rust_toolchain": "1.46.0",
-      "patch_changed_lines": 5,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 5,
+          "clean_code_lines": 2,
+          "comment_blank_lines": 3,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 2,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-432",
@@ -777,8 +2782,33 @@
       "base_commit": "94c543f74b111e894d16faa43e4ad361b97ee87d",
       "image": "rustbench/tokio-rs__bytes:pr-432-rust-1.47.0-94c543f74b11-91693db721",
       "rust_toolchain": "1.47.0",
-      "patch_changed_lines": 16,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 16,
+          "clean_code_lines": 16,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 6,
+          "eff_lines": 16,
+          "eff_files": 4,
+          "eff_hunks": 6,
+          "has_anchor": true
+        },
+        "files": [
+          "src/buf/buf_mut.rs",
+          "src/buf/chain.rs",
+          "src/buf/limit.rs",
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-450",
@@ -786,8 +2816,40 @@
       "base_commit": "54f5ced6c58c47f721836a9444654de4c8d687a1",
       "image": "rustbench/tokio-rs__bytes:pr-450-rust-1.48.0-54f5ced6c58c-dc1f0223fc",
       "rust_toolchain": "1.48.0",
-      "patch_changed_lines": 149,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 149,
+          "clean_code_lines": 86,
+          "comment_blank_lines": 54,
+          "non_rs_lines": 3,
+          "non_lock_non_rs_lines": 3,
+          "non_lock_non_rs_files": 1,
+          "non_lock_non_rs_hunks": 2,
+          "test_example_lines": 6,
+          "rs_src_files": 11,
+          "rs_src_hunks": 41,
+          "eff_lines": 86,
+          "eff_files": 11,
+          "eff_hunks": 41,
+          "has_anchor": true
+        },
+        "files": [
+          "src/buf/buf_impl.rs",
+          "src/buf/buf_mut.rs",
+          "src/buf/chain.rs",
+          "src/buf/iter.rs",
+          "src/buf/limit.rs",
+          "src/buf/reader.rs",
+          "src/buf/take.rs",
+          "src/buf/uninit_slice.rs",
+          "src/buf/vec_deque.rs",
+          "src/bytes.rs",
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-543",
@@ -795,8 +2857,30 @@
       "base_commit": "f514bd38dac85695e9053d990b251643e9e4ef92",
       "image": "rustbench/tokio-rs__bytes:pr-543-rust-1.62.0-f514bd38dac8-af1bd6403b",
       "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 37,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 37,
+          "clean_code_lines": 29,
+          "comment_blank_lines": 8,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 29,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-547",
@@ -804,8 +2888,31 @@
       "base_commit": "068ed41bc02c21fe0a0a4d8e95af8a4668276f5d",
       "image": "rustbench/tokio-rs__bytes:pr-547-rust-1.62.0-068ed41bc02c-f1bbc6c610",
       "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 112,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 112,
+          "clean_code_lines": 77,
+          "comment_blank_lines": 35,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 11,
+          "eff_lines": 77,
+          "eff_files": 2,
+          "eff_hunks": 11,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs",
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-560",
@@ -813,8 +2920,30 @@
       "base_commit": "38fd42acbaced11ff19f0a4ca2af44a308af5063",
       "image": "rustbench/tokio-rs__bytes:pr-560-rust-1.62.0-38fd42acbace-bf47018db7",
       "rust_toolchain": "1.62.0",
-      "patch_changed_lines": 5,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 5,
+          "clean_code_lines": 4,
+          "comment_blank_lines": 1,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 4,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-643",
@@ -822,8 +2951,31 @@
       "base_commit": "09214ba51bdace6f6cb91740cee9514fc08d55ce",
       "image": "rustbench/tokio-rs__bytes:pr-643-rust-1.75.0-09214ba51bda-358412aa0e",
       "rust_toolchain": "1.75.0",
-      "patch_changed_lines": 51,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 51,
+          "clean_code_lines": 27,
+          "comment_blank_lines": 24,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 9,
+          "eff_lines": 27,
+          "eff_files": 2,
+          "eff_hunks": 9,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs",
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-686",
@@ -831,8 +2983,30 @@
       "base_commit": "7a5154ba8b54970b7bb07c4902bc8a7981f4e57c",
       "image": "rustbench/tokio-rs__bytes:pr-686-rust-1.79.0-7a5154ba8b54-d28664693c",
       "rust_toolchain": "1.79.0",
-      "patch_changed_lines": 89,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 89,
+          "clean_code_lines": 34,
+          "comment_blank_lines": 55,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 7,
+          "eff_lines": 34,
+          "eff_files": 1,
+          "eff_hunks": 7,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-710",
@@ -840,8 +3014,30 @@
       "base_commit": "caf520ac7f2c466d26bd88eca33ddc53c408e17e",
       "image": "rustbench/tokio-rs__bytes:pr-710-rust-1.79.0-caf520ac7f2c-3f88c33c71",
       "rust_toolchain": "1.79.0",
-      "patch_changed_lines": 44,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 44,
+          "clean_code_lines": 12,
+          "comment_blank_lines": 32,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 12,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-721",
@@ -849,8 +3045,30 @@
       "base_commit": "9965a04b5684079bb614addd750340ffc165a9f5",
       "image": "rustbench/tokio-rs__bytes:pr-721-rust-1.79.0-9965a04b5684-6cf7d0b86e",
       "rust_toolchain": "1.79.0",
-      "patch_changed_lines": 15,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Easy",
+        "metrics": {
+          "raw_changed_lines": 15,
+          "clean_code_lines": 7,
+          "comment_blank_lines": 1,
+          "non_rs_lines": 7,
+          "non_lock_non_rs_lines": 7,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 2,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 7,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes_mut.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__bytes-732",
@@ -858,8 +3076,30 @@
       "base_commit": "291df5acc94b82a48765e67eeb1c1a2074539e68",
       "image": "rustbench/tokio-rs__bytes:pr-732-rust-1.80.1-291df5acc94b-3807bca067",
       "rust_toolchain": "1.80.1",
-      "patch_changed_lines": 10,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 10,
+          "clean_code_lines": 8,
+          "comment_blank_lines": 2,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 3,
+          "eff_lines": 8,
+          "eff_files": 1,
+          "eff_hunks": 3,
+          "has_anchor": true
+        },
+        "files": [
+          "src/buf/buf_impl.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__tokio-4519",
@@ -867,8 +3107,30 @@
       "base_commit": "43c224ff47e41628ca787d116080d69bd7030c3f",
       "image": "rustbench/tokio-rs__tokio:pr-4519-rust-1.58.0-43c224ff47e4-4bfd07d032",
       "rust_toolchain": "1.58.0",
-      "patch_changed_lines": 3,
-      "size": "small"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 3,
+          "clean_code_lines": 3,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 3,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": false
+        },
+        "files": [
+          "tokio/src/macros/select.rs"
+        ]
+      }
     },
     {
       "instance_id": "tokio-rs__tokio-5343",
@@ -876,8 +3138,30 @@
       "base_commit": "f9dbfa82513c346940a6255336ed8a3e0f89b5f0",
       "image": "rustbench/tokio-rs__tokio:pr-5343-rust-1.66.0-f9dbfa82513c-bff20d4cd7",
       "rust_toolchain": "1.66.0",
-      "patch_changed_lines": 95,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 95,
+          "clean_code_lines": 21,
+          "comment_blank_lines": 74,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 3,
+          "eff_lines": 21,
+          "eff_files": 1,
+          "eff_hunks": 3,
+          "has_anchor": true
+        },
+        "files": [
+          "tokio/src/sync/broadcast.rs"
+        ]
+      }
     },
     {
       "instance_id": "tracel-ai__burn-815",
@@ -885,10 +3169,51 @@
       "base_commit": "d7e9e750992229ed6a47101341f4630705fd564c",
       "image": "rustbench/tracel-ai__burn:pr-815-rust-1.72.0-d7e9e7509922-0ddbb10453",
       "rust_toolchain": "1.72.0",
-      "patch_changed_lines": 63,
-      "size": "medium"
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 62,
+          "clean_code_lines": 57,
+          "comment_blank_lines": 5,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 5,
+          "rs_src_hunks": 8,
+          "eff_lines": 57,
+          "eff_files": 5,
+          "eff_hunks": 8,
+          "has_anchor": true
+        },
+        "files": [
+          "burn-train/src/learner/builder.rs",
+          "burn-train/src/learner/train_val.rs",
+          "burn-train/src/metric/dashboard/mod.rs",
+          "burn-train/src/metric/dashboard/tui/progress.rs",
+          "burn-train/src/metric/dashboard/tui/renderer.rs"
+        ]
+      }
     }
   ],
   "dataset_sha256": "01a4ee2b8b8433a3cffe4233175322ca728d9c7c07e48352a6d2eb1f286d8667",
-  "validation_manifest_sha256": "f2840070bfa44d9212dab7ab5e915508fd07f41125cff2a76ec3d8d74d9f0127"
+  "validation_manifest_sha256": "f2840070bfa44d9212dab7ab5e915508fd07f41125cff2a76ec3d8d74d9f0127",
+  "difficulty_scheme": {
+    "name": "rule_h",
+    "schema_version": 4,
+    "tiers": {
+      "Easy": "eff_files <= 1 and eff_lines <= 20 and eff_hunks <= 2 and has_anchor",
+      "Medium": "otherwise",
+      "Hard": "eff_lines > 80"
+    },
+    "metrics": [
+      "eff_lines",
+      "eff_files",
+      "eff_hunks",
+      "has_anchor"
+    ]
+  }
 }

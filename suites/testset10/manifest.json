@@ -1,0 +1,350 @@
+{
+  "version": 3,
+  "source_dataset_task_count": 500,
+  "selection": "10 tasks from distinct repositories curated from rustbench-all.jsonl with Rust >= 1.50 and offline-verified Cargo cache (Rule H: 8 Medium, 2 Hard)",
+  "difficulty_scheme": {
+    "name": "rule_h",
+    "schema_version": 4,
+    "tiers": {
+      "Easy": "eff_files <= 1 and eff_lines <= 20 and eff_hunks <= 2 and has_anchor",
+      "Medium": "otherwise",
+      "Hard": "eff_lines > 80"
+    },
+    "metrics": [
+      "eff_lines",
+      "eff_files",
+      "eff_hunks",
+      "has_anchor"
+    ]
+  },
+  "tier_counts": {
+    "Easy": 0,
+    "Medium": 8,
+    "Hard": 2
+  },
+  "tasks": [
+    {
+      "instance_id": "BurntSushi__ripgrep-2209",
+      "repo": "BurntSushi/ripgrep",
+      "base_commit": "4dc6c73c5a9203c5a8a89ce2161feca542329812",
+      "image": "rustbench/burntsushi__ripgrep:pr-2209-rust-1.61.0-4dc6c73c5a92-61d47a7f60",
+      "rust_toolchain": "1.61.0",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 70,
+          "clean_code_lines": 66,
+          "comment_blank_lines": 4,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 66,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "crates/printer/src/util.rs"
+        ]
+      }
+    },
+    {
+      "instance_id": "async-graphql__async-graphql-1048",
+      "repo": "async-graphql/async-graphql",
+      "base_commit": "b2acefdf602e91d451ba01730c8a38a8f9d30abc",
+      "image": "rustbench/async-graphql__async-graphql:pr-1048-rust-1.63.0-b2acefdf602e-d6e9378176",
+      "rust_toolchain": "1.63.0",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 4,
+          "clean_code_lines": 4,
+          "comment_blank_lines": 0,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 4,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "src/registry/export_sdl.rs"
+        ]
+      }
+    },
+    {
+      "instance_id": "aya-rs__aya-656",
+      "repo": "aya-rs/aya",
+      "base_commit": "61608e64583f9dc599eef9b8db098f38a765b285",
+      "image": "rustbench/aya-rs__aya:pr-656-rust-1.71.0-61608e64583f-16df93567d",
+      "rust_toolchain": "1.71.0",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 79,
+          "clean_code_lines": 65,
+          "comment_blank_lines": 6,
+          "non_rs_lines": 8,
+          "non_lock_non_rs_lines": 8,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 3,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 5,
+          "eff_lines": 65,
+          "eff_files": 1,
+          "eff_hunks": 5,
+          "has_anchor": true
+        },
+        "files": [
+          "aya/src/util.rs"
+        ]
+      }
+    },
+    {
+      "instance_id": "biomejs__biome-2404",
+      "repo": "biomejs/biome",
+      "base_commit": "60671ec3a4c59421583d5d1ec8cfe30d45b27cd7",
+      "image": "rustbench/biomejs__biome:pr-2404-rust-1.77.2-60671ec3a4c5-33e5a570ec",
+      "rust_toolchain": "1.77.2",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 432,
+          "clean_code_lines": 278,
+          "comment_blank_lines": 51,
+          "non_rs_lines": 103,
+          "non_lock_non_rs_lines": 103,
+          "non_lock_non_rs_files": 7,
+          "non_lock_non_rs_hunks": 8,
+          "test_example_lines": 0,
+          "rs_src_files": 5,
+          "rs_src_hunks": 14,
+          "eff_lines": 278,
+          "eff_files": 5,
+          "eff_hunks": 14,
+          "has_anchor": true
+        },
+        "files": [
+          "crates/biome_configuration/src/linter/rules.rs",
+          "crates/biome_diagnostics_categories/src/categories.rs",
+          "crates/biome_js_analyze/src/lint/nursery.rs",
+          "crates/biome_js_analyze/src/lint/nursery/no_constant_math_min_max_clamp.rs",
+          "crates/biome_js_analyze/src/options.rs"
+        ]
+      }
+    },
+    {
+      "instance_id": "boa-dev__boa-4047",
+      "repo": "boa-dev/boa",
+      "base_commit": "c609fbcd2dfef918add06f4c19818f01ef0c50b7",
+      "image": "rustbench/boa-dev__boa:pr-4047-rust-1.83.0-c609fbcd2dfe-9baa20ff5c",
+      "rust_toolchain": "1.83.0",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Hard",
+        "metrics": {
+          "raw_changed_lines": 142,
+          "clean_code_lines": 135,
+          "comment_blank_lines": 7,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 4,
+          "rs_src_hunks": 13,
+          "eff_lines": 135,
+          "eff_files": 4,
+          "eff_hunks": 13,
+          "has_anchor": false
+        },
+        "files": [
+          "core/parser/src/lexer/mod.rs",
+          "core/parser/src/lexer/operator.rs",
+          "core/parser/src/parser/cursor/mod.rs",
+          "core/parser/src/parser/expression/assignment/mod.rs"
+        ]
+      }
+    },
+    {
+      "instance_id": "cargo-generate__cargo-generate-511",
+      "repo": "cargo-generate/cargo-generate",
+      "base_commit": "dbc133f2287b4b19f65facd6e7fcbbe94c73f101",
+      "image": "rustbench/cargo-generate__cargo-generate:pr-511-rust-1.57.0-dbc133f2287b-35a7f6a592",
+      "rust_toolchain": "1.57.0",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 88,
+          "clean_code_lines": 47,
+          "comment_blank_lines": 1,
+          "non_rs_lines": 40,
+          "non_lock_non_rs_lines": 33,
+          "non_lock_non_rs_files": 2,
+          "non_lock_non_rs_hunks": 6,
+          "test_example_lines": 0,
+          "rs_src_files": 2,
+          "rs_src_hunks": 4,
+          "eff_lines": 47,
+          "eff_files": 2,
+          "eff_hunks": 4,
+          "has_anchor": true
+        },
+        "files": [
+          "src/git.rs",
+          "src/lib.rs"
+        ]
+      }
+    },
+    {
+      "instance_id": "nushell__nushell-12901",
+      "repo": "nushell/nushell",
+      "base_commit": "580c60bb821af25f838edafd8461bb206d3419f3",
+      "image": "rustbench/nushell__nushell:pr-12901-rust-1.79.0-580c60bb821a-c1650ebed9",
+      "rust_toolchain": "1.79.0",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 4,
+          "clean_code_lines": 1,
+          "comment_blank_lines": 3,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 2,
+          "eff_lines": 1,
+          "eff_files": 1,
+          "eff_hunks": 2,
+          "has_anchor": false
+        },
+        "files": [
+          "crates/nu-command/src/system/run_external.rs"
+        ]
+      }
+    },
+    {
+      "instance_id": "tokio-rs__bytes-543",
+      "repo": "tokio-rs/bytes",
+      "base_commit": "f514bd38dac85695e9053d990b251643e9e4ef92",
+      "image": "rustbench/tokio-rs__bytes:pr-543-rust-1.62.0-f514bd38dac8-af1bd6403b",
+      "rust_toolchain": "1.62.0",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 37,
+          "clean_code_lines": 29,
+          "comment_blank_lines": 8,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 1,
+          "eff_lines": 29,
+          "eff_files": 1,
+          "eff_hunks": 1,
+          "has_anchor": true
+        },
+        "files": [
+          "src/bytes_mut.rs"
+        ]
+      }
+    },
+    {
+      "instance_id": "tokio-rs__tokio-5343",
+      "repo": "tokio-rs/tokio",
+      "base_commit": "f9dbfa82513c346940a6255336ed8a3e0f89b5f0",
+      "image": "rustbench/tokio-rs__tokio:pr-5343-rust-1.66.0-f9dbfa82513c-bff20d4cd7",
+      "rust_toolchain": "1.66.0",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 95,
+          "clean_code_lines": 21,
+          "comment_blank_lines": 74,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 1,
+          "rs_src_hunks": 3,
+          "eff_lines": 21,
+          "eff_files": 1,
+          "eff_hunks": 3,
+          "has_anchor": true
+        },
+        "files": [
+          "tokio/src/sync/broadcast.rs"
+        ]
+      }
+    },
+    {
+      "instance_id": "tracel-ai__burn-815",
+      "repo": "tracel-ai/burn",
+      "base_commit": "d7e9e750992229ed6a47101341f4630705fd564c",
+      "image": "rustbench/tracel-ai__burn:pr-815-rust-1.72.0-d7e9e7509922-0ddbb10453",
+      "rust_toolchain": "1.72.0",
+      "difficulty": {
+        "schema_version": 4,
+        "scheme": "rule_h",
+        "tier": "Medium",
+        "metrics": {
+          "raw_changed_lines": 62,
+          "clean_code_lines": 57,
+          "comment_blank_lines": 5,
+          "non_rs_lines": 0,
+          "non_lock_non_rs_lines": 0,
+          "non_lock_non_rs_files": 0,
+          "non_lock_non_rs_hunks": 0,
+          "test_example_lines": 0,
+          "rs_src_files": 5,
+          "rs_src_hunks": 8,
+          "eff_lines": 57,
+          "eff_files": 5,
+          "eff_hunks": 8,
+          "has_anchor": true
+        },
+        "files": [
+          "burn-train/src/learner/builder.rs",
+          "burn-train/src/learner/train_val.rs",
+          "burn-train/src/metric/dashboard/mod.rs",
+          "burn-train/src/metric/dashboard/tui/progress.rs",
+          "burn-train/src/metric/dashboard/tui/renderer.rs"
+        ]
+      }
+    }
+  ],
+  "dataset_sha256": "4bb6d7d17c6b35d09a492f018b793a3fc5452091803d09128a5d048e81d5126b"
+}

@@ -25,18 +25,19 @@ def _load_locate_module(rel_path: str):
 
 _hooks = _load_locate_module("orchestration/facade_hooks.py")
 _call_hook = _hooks.call_hook
+_common = _load_locate_module("orchestration/common.py")
 _contracts = _load_locate_module("orchestration/contracts_and_routing.py")
-_StageBudgetReached = _contracts._StageBudgetReached
-_StageReserveReached = _contracts._StageReserveReached
-_client_calls_made = _contracts._client_calls_made
-_client_remaining_calls = _contracts._client_remaining_calls
-_is_non_prod_path = _contracts._is_non_prod_path
+_StageBudgetReached = _common._StageBudgetReached
+_StageReserveReached = _common._StageReserveReached
+_client_calls_made = _common.client_calls_made
+_client_remaining_calls = _common.client_remaining_calls
+_is_non_prod_path = _common.is_non_prod_path
 _rust_impact = _load_locate_module("rust_impact.py")
 _rust_slicer = _load_locate_module("rust_slicer.py")
 _rust_ckg_helpers = _load_locate_module("rust_ckg.py")
 _has_non_ref_param_lifetime = _rust_ckg_helpers.has_non_ref_param_lifetime
 _cosil = _load_locate_module("orchestration/cosil.py")
-_norm_locate_node = _cosil._norm_locate_node
+_norm_locate_node = _common.norm_locate_node
 _add_unique_capped = _cosil._add_unique_capped
 _apply_nav_discard = _cosil._apply_nav_discard
 _score_nav_observation = _cosil._score_nav_observation
@@ -46,18 +47,7 @@ _extract_last_ai_text = _cosil._extract_last_ai_text
 _build_nav_wrapup_context = _cosil._build_nav_wrapup_context
 _run_nav_reflective_alignment = _cosil._run_nav_reflective_alignment
 observe_navigation_tool = _cosil.observe_navigation_tool
-
-
-def _qa_mod():
-    return _load_locate_module("orchestration/qa_checks.py")
-
-
-def _role_mod():
-    return _load_locate_module("orchestration/role_tools_and_llm.py")
-
-
-def _call_extract_selected(state: Any) -> list[Path]:
-    return _call_hook("_extract_selected_source_paths", _qa_mod()._extract_selected_source_paths, state)
+_call_extract_selected = _common.call_extract_selected
 
 
 def _build_snippet_context(
@@ -165,89 +155,6 @@ def _preload_consumer_excerpts(
         loaded += 1
         if loaded >= limit:
             break
-
-
-_STDLIB_SUBMOD_TYPE_RE = re.compile(
-    r"\b(?:std|core|alloc)::(num|cell|sync|time|fmt|ops|cmp|ptr|mem|slice|str|ffi|task|pin|borrow|convert|future)::([A-Z][A-Za-z0-9_]*)\b"
-)
-
-
-def _collect_stdlib_module_sibling_excerpts(
-    root: Path,
-    blackboard: dict[str, Any],
-    chains: list[dict[str, Any]],
-    *,
-    max_chars: int = 1400,
-) -> str:
-    """When targeting std/core wrapper types (e.g. std::num::*), surface sibling module impls, lib.rs facade, and build.rs."""
-    issue_txt = str(blackboard.get("issue_text") or "")
-    syms_txt = " ".join(str(s) for s in ((blackboard.get("issue_contract") or {}).get("requested_symbols") or ()))
-    mods = list(dict.fromkeys(m.group(1) for m in _STDLIB_SUBMOD_TYPE_RE.finditer(f"{issue_txt}\n{syms_txt}")))
-    if not mods:
-        return ""
-    root_res = Path(root).resolve()
-    chain_files: list[str] = []
-    manifests: list[Path] = []
-    for ch in chains or ():
-        for node in ch.get("nodes") or ():
-            rel = str(node.get("path") or "").replace("\\", "/").lstrip("./")
-            if rel.endswith(".rs") and rel not in chain_files:
-                chain_files.append(rel)
-                cur = (root_res / rel).parent
-                while cur != root_res.parent:
-                    mf = cur / "Cargo.toml"
-                    if mf.is_file() and mf not in manifests:
-                        manifests.append(mf)
-                        break
-                    cur = cur.parent
-    candidate_files = list(chain_files[:4])
-    for mf in manifests[:2]:
-        for extra in (mf.parent / "src" / "lib.rs", mf.parent / "build.rs"):
-            if extra.is_file() and extra.is_relative_to(root_res):
-                erel = extra.relative_to(root_res).as_posix()
-                if erel not in candidate_files:
-                    candidate_files.append(erel)
-    if not candidate_files:
-        return ""
-    mod_pat = re.compile(r"\b(?:" + "|".join(re.escape(m) for m in mods) + r")::[A-Za-z_][A-Za-z0-9_]*")
-    blocks: list[str] = []
-    used = 0
-    for rel in candidate_files:
-        fpath = root_res / rel
-        if not fpath.is_file():
-            continue
-        try:
-            lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        hit_line = None
-        if rel.endswith("build.rs"):
-            for i, ln in enumerate(lines, 1):
-                if "rustc-cfg=" in ln:
-                    hit_line = i
-        else:
-            for i, ln in enumerate(lines, 1):
-                if mod_pat.search(ln):
-                    hit_line = i
-                    break
-        if hit_line is None:
-            continue
-        s_ln = max(1, hit_line - 2)
-        e_ln = min(len(lines), hit_line + 8)
-        snippet = "\n".join(f"{idx}: {lines[idx - 1]}" for idx in range(s_ln, e_ln + 1))
-        blk = f"--- {rel}:{s_ln}-{e_ln} ---\n{snippet}"
-        if used + len(blk) + 2 > max_chars:
-            continue
-        blocks.append(blk)
-        used += len(blk) + 2
-        if len(blocks) >= 4:
-            break
-    if not blocks:
-        return ""
-    return (
-        f"Stdlib-Module Sibling References ({', '.join(mods)}::*, crate facade & build.rs):\n"
-        + "\n".join(blocks)
-    )
 
 
 def _collect_same_dir_sibling_summary(
@@ -361,7 +268,6 @@ def _build_shared_context(
         try:
             st = blackboard.get("slice_stats") or {}
             contract = blackboard.get("issue_contract") or {}
-            dyn_obs = blackboard.get("dynamic_observations") or {}
             chain_syms = [
                 str(n.get("symbol") or "")
                 for ch in (chains or ())
@@ -371,7 +277,6 @@ def _build_shared_context(
             seed_types = list(dict.fromkeys(
                 list(st.get("active_types") or ())
                 + list(contract.get("requested_symbols") or ())
-                + list(dyn_obs.get("symbols") or ())
             ))
             seed_symbols = list(dict.fromkeys(
                 chain_syms
@@ -381,7 +286,6 @@ def _build_shared_context(
             query_terms = list(dict.fromkeys(
                 list(contract.get("requested_symbols") or ())
                 + list(contract.get("new_api_candidates") or ())
-                + list(dyn_obs.get("symbols") or ())
                 + chain_syms
             ))
             type_budget = min(1800, max(700, max_chars // 5))
@@ -406,11 +310,6 @@ def _build_shared_context(
     if type_ctx_text and used + len(type_ctx_text) <= max_chars:
         parts.append(type_ctx_text)
         used += len(type_ctx_text)
-
-    sib_mod_ctx = _collect_stdlib_module_sibling_excerpts(root, blackboard, chains)
-    if sib_mod_ctx and used + len(sib_mod_ctx) <= max_chars:
-        parts.append(sib_mod_ctx)
-        used += len(sib_mod_ctx)
 
     dir_sib_ctx = _collect_same_dir_sibling_summary(root, chains, ckg=ckg)
     if dir_sib_ctx and used + len(dir_sib_ctx) <= max_chars:
@@ -482,9 +381,7 @@ def _build_shared_context(
     return "\n\n".join(parts)
 
 
-def _compact_handoff_text(value: Any, limit: int = 320) -> str:
-    text = re.sub(r"\s+", " ", str(value or "")).strip()
-    return text if len(text) <= limit else text[: max(0, limit - 1)] + "…"
+_compact_handoff_text = _common.compact_text
 
 
 def build_handoff_card(
@@ -572,8 +469,7 @@ def build_handoff_card(
         qa += f"; plan_conflicts_superseded_by_qa={_compact_handoff_text(plan['_qa_conflicts'], 220)}"
     if det_qa:
         qa = _compact_handoff_text(
-            f"deterministic_ok={det_qa.get('ok')}; missing={det_qa.get('missing_contract_apis') or []}; "
-            f"doctest_shifts={(det_qa.get('hygiene') or {}).get('doctest_shifts') or []}; feedback={qa}",
+            f"deterministic_ok={det_qa.get('ok')}; missing={det_qa.get('missing_contract_apis') or []}; feedback={qa}",
             520,
         )
     unit_tag = ""
@@ -640,19 +536,29 @@ def _classify_failure_route(
     low = text.lower()
     if "read-only exploration stalled" in low:
         return "navigator" if prefer_navigator_on_stall else "architect"
-    localization_signals = (
+    hard_localization_signals = (
         "wrong file", "wrong module", "wrong symbol", "unrelated file", "out of scope",
-        "localization", "mislocalized", "relocalize", "re-localize", "candidate chain", "no relevant source",
+        "mislocalized", "relocalize", "re-localize", "candidate chain", "no relevant source",
+    )
+    oracle_or_guardrail_signals = (
+        "cannot locate a defensible", "test isolation", "breaking change",
+        "public api", "unrequested breaking", "compatibility",
     )
     trait_signals = (
         "trait", "lifetime", "borrow", "type mismatch", "bound", "associated type",
-        "method takes", "expected .* argument", "compiler error",
+        "method takes", "expected .* argument",
+        "macro", "unexpected end of macro", "no rules expected",
+        "repair unit", "structured", "replan", "architectural", "architecture", "architect",
     )
-    if any(signal in low for signal in localization_signals):
+    if any(signal in low for signal in hard_localization_signals):
         return "navigator"
+    if any(signal in low for signal in oracle_or_guardrail_signals):
+        return "architect"
     if any(signal in low for signal in trait_signals):
         return "architect"
-    return "architect"
+    if "localization" in low:
+        return "navigator"
+    return "navigator" if prefer_navigator_on_stall else "architect"
 
 
 def _extract_trait_files_from_scope(scope_txt: str) -> list[str]:
@@ -664,39 +570,6 @@ def _extract_trait_files_from_scope(scope_txt: str) -> list[str]:
             re.MULTILINE,
         )
     ]
-
-
-def _extract_suspect_rpitit_trait_files(scope_txt: str, trait_files: list[str] | None = None) -> list[str]:
-    """Identify pub trait files flagged with [suspect] RPITIT lifetimes (`-> impl` / `async fn` without return-type `'lt`)."""
-    tfiles = trait_files if trait_files is not None else _extract_trait_files_from_scope(scope_txt)
-    if not scope_txt or not tfiles:
-        return []
-    trait_set = set(tfiles)
-    lt_re = re.compile(r"'(?!static\b|_+\b)[A-Za-z_]\w*")
-    found: set[str] = set()
-    for line in scope_txt.splitlines():
-        m = re.match(r"^\s*-\s+([^\s:]+):\d+\s+\[suspect\]\s+\[(?:trait|fn)\]\s+(.*)$", line)
-        if not m:
-            continue
-        rel = m.group(1).replace("\\", "/").lstrip("./")
-        if rel not in trait_set:
-            continue
-        rest = m.group(2)
-        if not re.search(r"\bpub(?:\([^)]*\))?\s+trait\b", rest):
-            continue
-        if "-> impl " not in rest and "async fn " not in rest:
-            continue
-        if "->" in rest:
-            _pre, ret_part = rest.split("->", 1)
-            if lt_re.search(ret_part):
-                continue
-        fn_decl = re.search(r"\bfn\s+[A-Za-z_]\w*\s*<([^>]+)>", rest)
-        if fn_decl:
-            decl_lts = set(lt_re.findall(fn_decl.group(1)))
-            if decl_lts and all(_has_non_ref_param_lifetime(rest, lt) for lt in decl_lts):
-                continue
-        found.add(rel)
-    return [f for f in tfiles if f in found]
 
 
 def _lifetime_counterevidence_files(
@@ -723,7 +596,7 @@ def _resolve_escalation_target(ctx: SimpleNamespace, raw_route: str) -> tuple[st
     """Map classified failure route to target role while preventing no-op relocalization loops."""
     reloc_cnt = int(ctx.blackboard.get("relocalize_count") or 0)
     if raw_route == "navigator":
-        if reloc_cnt >= 2 or (reloc_cnt >= 1 and ctx.blackboard.get("last_relocalize_unchanged")):
+        if reloc_cnt >= 1:
             return "architect", "suggester"
         return "navigator", "navigator"
     if _architect_replan_exhausted(ctx, max_replans=1) and reloc_cnt == 0:
@@ -882,17 +755,55 @@ def _validate_and_align_chains(
 
 
 def _invalidate_cached_path(blackboard: dict[str, Any], activity: dict[str, Any], rel_path: str) -> None:
+    norm_path = _norm_locate_node(rel_path)
     for store in (blackboard.get("shared_read_excerpts"), activity.get("read_excerpts")):
         if not isinstance(store, dict):
             continue
-        for k in [k for k in store if k == rel_path or k.startswith(rel_path + ":")]:
+        for k in [
+            k for k in store
+            if k == rel_path or k.startswith(rel_path + ":") or (
+                norm_path and (_norm_locate_node(k.split(":", 1)[0]) == norm_path)
+            )
+        ]:
             store.pop(k, None)
 
 
+def _invalidate_session_read_state(activity: dict[str, Any], rel_path: str) -> None:
+    """Drop cached reads/ranges only for the mutated path so unrelated files stay cached."""
+    norm_path = _norm_locate_node(rel_path)
+    if not norm_path:
+        return
+    ranges = activity.get("_session_read_ranges")
+    if isinstance(ranges, list) and ranges:
+        activity["_session_read_ranges"] = [
+            entry for entry in ranges
+            if not (isinstance(entry, tuple) and len(entry) >= 1 and entry[0] == norm_path)
+        ]
+    cache = activity.get("_session_read_cache")
+    if isinstance(cache, dict) and cache:
+        for key in list(cache.keys()):
+            if not (isinstance(key, tuple) and len(key) >= 3):
+                continue
+            tool_name = key[1]
+            if tool_name in ("read_file", "read_lines"):
+                payload_str = str(key[2])
+                try:
+                    req_obj = json.loads(payload_str)
+                    raw_target = req_obj.get("kwargs", {}).get("path") or (
+                        req_obj.get("args")[0] if req_obj.get("args") else ""
+                    )
+                    if _norm_locate_node(str(raw_target or "")) == norm_path:
+                        cache.pop(key, None)
+                except Exception:
+                    if norm_path in payload_str:
+                        cache.pop(key, None)
+            else:
+                # Repo-wide index/diagnostic caches depend on cross-file state.
+                cache.pop(key, None)
+
+
 _MILESTONE_KEYS = (
-    "m1_reproduced",
     "m2_compiled",
-    "m3_regression_green",
     "m4_smoke_passed",
     "m5_qa_approved",
 )
@@ -909,14 +820,10 @@ def _compute_milestone_state(
     stuck = state.stuck_status() if hasattr(state, "stuck_status") else {}
     check_errs = stuck.get("last_check_errors") or []
     failed_tests = (stuck.get("last_test_failure") or {}).get("failed_tests") or []
-    repro_clean = bool(state.reproduced_cleanly()) if hasattr(state, "reproduced_cleanly") else False
-    repro_any = bool(state.reproduced()) if hasattr(state, "reproduced") else False
-    m1 = repro_clean or (repro_any and not getattr(state, "require_reproduction", True))
     if det_qa is not None:
         m2 = bool(selected) and det_qa.get("post_strip_status") != "failed" and not check_errs
     else:
         m2 = bool(selected) and not check_errs
-    m3 = bool(state.verified()) if hasattr(state, "verified") else False
     smoke_passed = sum(
         1 for item in ((det_qa or {}).get("existing_test_smoke") or [])
         if isinstance(item, dict) and item.get("status") == "passed"
@@ -924,17 +831,13 @@ def _compute_milestone_state(
     m4 = bool(det_qa and det_qa.get("ok") and smoke_passed > 0)
     m5 = bool(ver_payload and str(ver_payload.get("decision") or "").upper() == "APPROVE")
     flags = {
-        "m1_reproduced": m1,
         "m2_compiled": m2,
-        "m3_regression_green": m3,
         "m4_smoke_passed": m4,
         "m5_qa_approved": m5,
     }
     achieved = sum(1 for k in _MILESTONE_KEYS if flags[k])
     score = (
-        int(m1),
         int(m2),
-        int(m3),
         int(m4),
         int(m5),
         smoke_passed,
@@ -968,8 +871,7 @@ def _update_milestones_and_kpi(
             "newly_achieved": newly_achieved,
             "achieved_total": cur["achieved"],
         })
-    # Monotonic milestone latching for reproduction/compile/smoke history when progressing
-    merged = {k: bool(prev.get(k) or cur["flags"][k]) if k == "m1_reproduced" else cur["flags"][k] for k in _MILESTONE_KEYS}
+    merged = {k: cur["flags"][k] for k in _MILESTONE_KEYS}
     ctx.blackboard["milestones"] = merged
     cur["flags"] = merged
     cur["achieved"] = sum(1 for k in _MILESTONE_KEYS if merged[k])
@@ -983,9 +885,6 @@ def _architect_replan_exhausted(ctx: SimpleNamespace, *, max_replans: int | None
         return False
     if ctx.candidate_policy and ctx.candidate_policy.data.get("pending"):
         return False
-    lock_rep = ctx.state.locked_regression_report() if hasattr(ctx.state, "locked_regression_report") else {}
-    if lock_rep.get("violations") and lock_rep.get("locked"):
-        return False
     return max_replans is not None and replan_count >= max_replans
 
 
@@ -995,9 +894,6 @@ def _should_prune_suggester_replan(ctx: SimpleNamespace, *, max_replans: int | N
     if replan_count < 1:
         return False, ""
     if ctx.candidate_policy and ctx.candidate_policy.data.get("pending"):
-        return False, ""
-    lock_rep = ctx.state.locked_regression_report() if hasattr(ctx.state, "locked_regression_report") else {}
-    if lock_rep.get("violations") and lock_rep.get("locked"):
         return False, ""
     if max_replans is not None and replan_count >= max_replans:
         return True, f"Max architect replan count ({replan_count}) reached; pruning redundant architect loop"
@@ -1028,7 +924,7 @@ def _append_cognitive_entry(
     """Append an Expected vs Actual reflection record for Cognitive Evolving Planning."""
     ledger = ctx.blackboard.setdefault("cognitive_ledger", [])
     changed = [p.as_posix() for p in _call_extract_selected(ctx.state)] if hasattr(ctx.state, "changed_paths") else []
-    exp_text = expected or str(ctx.blackboard.get("last_plan_expectation") or "resolve root cause and pass regression/existing tests")
+    exp_text = expected or str(ctx.blackboard.get("last_plan_expectation") or "resolve root cause and pass existing tests")
     entry = {
         "step": len(ledger) + 1,
         "source": source,
@@ -1115,12 +1011,15 @@ def _emit_coordination_metrics(ctx: SimpleNamespace) -> None:
     dup_rate = round(duplicate_reads / downstream_reads, 4) if downstream_reads > 0 else 0.0
     total_trans = int(coord_stats.get("total_transitions") or 0)
     zero_delta_handoffs = int(coord_stats.get("zero_delta_handoffs") or 0)
+    tool_cache_hits = int(coord_stats.get("tool_cache_hits") or 0)
+    cosil_discards = int(coord_stats.get("cosil_discards") or 0)
+    guardrail_rejections = int(coord_stats.get("guardrail_rejections") or 0)
     t_metrics = ctx.trace.metrics() if hasattr(ctx.trace, "metrics") else {}
     api_calls = int(t_metrics.get("api_calls") or _client_calls_made(ctx.client) or 0)
     total_tokens = int(t_metrics.get("total_tokens") or 0)
     eff_per_call = round(achieved / max(1, api_calls), 4)
     eff_per_100k = round((achieved * 100_000) / total_tokens, 4) if total_tokens > 0 else None
-    tdd_waiver_reason = str(getattr(ctx.state, "_tdd_gate_waived_reason", "") or "").strip()
+    internal_warnings = list(ctx.blackboard.get("_internal_warnings") or ())
     ctx.trace.record(
         "coordination_metrics",
         milestones=merged,
@@ -1131,12 +1030,21 @@ def _emit_coordination_metrics(ctx: SimpleNamespace) -> None:
         downstream_reads=downstream_reads,
         duplicate_reads=duplicate_reads,
         duplicate_work_rate=dup_rate,
+        tool_cache_hits=tool_cache_hits,
+        cosil_discards=cosil_discards,
+        guardrail_rejections=guardrail_rejections,
         total_transitions=total_trans,
         zero_delta_handoffs=zero_delta_handoffs,
         replan_count=int(ctx.blackboard.get("replan_count") or 0),
         pruned_replans=int(ctx.blackboard.get("pruned_replans") or 0),
-        tdd_waived=bool(tdd_waiver_reason),
-        tdd_waiver_reason=tdd_waiver_reason or None,
+        internal_warnings_count=len(internal_warnings),
+        internal_warnings=internal_warnings[:20] if internal_warnings else [],
         coordination_efficiency_per_call=eff_per_call,
         coordination_efficiency_per_100k_tokens=eff_per_100k,
     )
+
+
+_hooks.register_layer(
+    globals(),
+    ["_build_nav_wrapup_context", "_classify_failure_route"],
+)

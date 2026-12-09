@@ -197,10 +197,10 @@ def test_metrics_count_retries_and_provider_usage(tmp_path):
     client = TraceHTTPClient(recorder, server_error_retries=0)
     responses = iter([
         httpx.Response(500, json={'error': 'retry'}),
-        httpx.Response(200, json={'usage': {'prompt_tokens': 12, 'completion_tokens': 5, 'total_tokens': 17}}),
+        httpx.Response(200, json={'usage': {'prompt_tokens': 12, 'completion_tokens': 5, 'total_tokens': 17, 'prompt_tokens_details': {'cached_tokens': 8}}}),
         httpx.Response(200, json={'choices': []}),
         httpx.Response(200, json={'usage': {'prompt_tokens': 2, 'completion_tokens': 3, 'total_tokens': None}}),
-        httpx.Response(200, json={'usage': {'input_tokens': 4, 'output_tokens': 6}}),
+        httpx.Response(200, json={'usage': {'input_tokens': 4, 'output_tokens': 6, 'cache_read_input_tokens': 3}}),
     ])
     client._transport = httpx.MockTransport(lambda request: next(responses))
     client._mounts = {}
@@ -210,7 +210,8 @@ def test_metrics_count_retries_and_provider_usage(tmp_path):
     finally:
         client.close()
     assert recorder.metrics() == {'api_calls': 5, 'input_tokens': 18, 'output_tokens': 14,
-                                  'total_tokens': 32, 'responses_without_usage': 1,
+                                  'total_tokens': 32, 'cached_tokens': 11,
+                                  'responses_without_usage': 1,
                                   'transient_failures': 1}
 
 

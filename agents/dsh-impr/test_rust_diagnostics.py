@@ -76,3 +76,19 @@ impl RealMatrix {
     diagnostics.enrich_diagnostic_symbol_lookup(diags_field, root, ckg=graph)
     assert "Auto-Lookup Type Context" in diags_field[0]["auto_lookup"]
     assert "rows_count" in diags_field[0]["auto_lookup"]
+
+    (root / "src" / "extra.rs").write_text(
+        "pub trait Printable { fn show(&self); }\n"
+        "impl Printable for crate::RealMatrix { fn show(&self) {} }\n"
+        "pub use crate::RealMatrix as PublicMat;\n",
+        encoding="utf-8",
+    )
+    graph.invalidate_cache()
+    diags_sym = [
+        {"level": "error", "code": "E0412", "message": "cannot find type `RealMatrix` in this scope"},
+        {"level": "error", "code": "E0277", "message": "the trait bound `Foo: Printable` is not satisfied"},
+    ]
+    diagnostics.enrich_diagnostic_symbol_lookup(diags_sym, root, ckg=graph)
+    assert "Auto-Lookup: 'RealMatrix'" in diags_sym[0]["auto_lookup"]
+    assert "re-exported" in diags_sym[0]["auto_lookup"]
+    assert "Printable" in diags_sym[1]["auto_lookup"]

@@ -23,8 +23,8 @@ from typing import Callable
 from dotenv import load_dotenv
 
 _ORIGINAL_SUBPROCESS_RUN = subprocess.run
-NETWORK_PROXY = "http://10.70.254.202:11321"
-API_PROFILE_PREFIXES = {"yj": "YJ", "ollama1": "OLLAMA_1", "ollama2": "OLLAMA_2"}
+NETWORK_PROXY = os.environ.get("RUSTBENCH_NETWORK_PROXY", "http://10.70.254.202:11321")
+API_PROFILE_PREFIXES = {"yj": "YJ", "aliyun": "ALIYUN", "ollama2": "OLLAMA_2"}
 
 
 def _load_shared_module(name: str, filename: str):
@@ -49,6 +49,7 @@ _CONSTRAINTS = _load_shared_module("shared_file_constraints", "file_constraints.
 
 TraceRecorder = _TRACE_MOD.TraceRecorder
 TraceHTTPClient = _TRACE_MOD.TraceHTTPClient
+resolve_llm_timeout = _TRACE_MOD.resolve_llm_timeout
 APIServerError = _TRACE_MOD.APIServerError
 API_SERVER_ERROR_EXIT_CODE = _TRACE_MOD.API_SERVER_ERROR_EXIT_CODE
 
@@ -393,6 +394,8 @@ def prepare_rust_environment(root: Path, benchmark_version: str | None, repo_pat
                 break
             except (OSError, subprocess.SubprocessError) as exc:
                 detail = getattr(exc, "stderr", "") or str(exc)
+                if isinstance(detail, (bytes, bytearray)):
+                    detail = detail.decode("utf-8", errors="replace")
                 low_detail = detail.lower()
                 is_transient = attempt < 2 and any(
                     tok in low_detail
@@ -872,7 +875,7 @@ def resolve_api_settings(api: str | None = None, model_override: str | None = No
     model = model_val or os.getenv("YJ_MODEL")
     if base_url and api_key and model:
         return model, api_key, base_url, None
-    return None, None, None, "set YJ_*/OLLAMA_1_*/OLLAMA_2_* (or MODEL and API_KEY) in the project-root .env"
+    return None, None, None, "set YJ_*/ALIYUN_*/OLLAMA_2_* (or MODEL and API_KEY) in the project-root .env"
 
 
 def resolve_api_limits(api_limit: int | None, max_api_calls: int | None, *, default_limit: int = 150) -> int:

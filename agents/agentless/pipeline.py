@@ -32,6 +32,8 @@ def _load_mod(name: str, path: Path):
 
 
 _CONSTRAINTS = _load_mod("shared_file_constraints", _SHARED_DIR / "file_constraints.py")
+_PROXY_FALLBACK = _load_mod("shared_proxy_fallback", _SHARED_DIR / "proxy_fallback.py")
+resolve_llm_timeout = _PROXY_FALLBACK.resolve_llm_timeout
 _STRUCT = _load_mod("agentless_rust_structure", Path(__file__).with_name("rust_structure.py"))
 
 FILE_LOC_PROMPT = """Please look through the following GitHub problem description and Repository structure and provide a list of files that one would need to edit to fix the problem.
@@ -312,7 +314,7 @@ def _query_llm(
         base_url=base_url,
         temperature=temperature,
         max_tokens=max_tokens,
-        timeout=180,
+        timeout=resolve_llm_timeout(base_url),
         max_retries=3,
         http_client=client,
     )

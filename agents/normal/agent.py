@@ -45,6 +45,7 @@ def _load_file(name, path):
 make_tools = _load_file("normal_tools", Path(__file__).with_name("tools.py")).make_tools
 _trace = _load_file("baseline_trace", Path(__file__).with_name("agent_trace.py"))
 TraceHTTPClient, TraceRecorder = _trace.TraceHTTPClient, _trace.TraceRecorder
+resolve_llm_timeout = _trace.resolve_llm_timeout
 benchmark_toolchain = _load_file("rust_environment", Path(__file__).with_name("rust_environment.py")).benchmark_toolchain
 
 
@@ -214,12 +215,12 @@ def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_ca
                 trace.record("rust_environment", **info)
             issue = (f"Evaluation Rust environment: {info['rustc']}; {info['cargo']} "
                      f"(source: {info['source']}).\n\n{issue}")
-        client = TraceHTTPClient(trace, max_calls=max_api_calls)
+        client = TraceHTTPClient(trace, max_calls=max_api_calls, base_url=base_url)
         if hasattr(state, "set_budget"):
             state.set_budget(client)
         try:
             llm = ChatOpenAI(model=model, api_key=api_key, base_url=base_url,
-                             temperature=0, timeout=180, max_retries=3, http_client=client)
+                             temperature=0, timeout=resolve_llm_timeout(base_url), max_retries=3, http_client=client)
             import functools
             compress_fn = functools.partial(_compress_history_messages, keep_recent_steps=6, block_size=2)
             if hasattr(llm, "bind_tools") and callable(getattr(llm, "bind_tools")):
@@ -278,7 +279,7 @@ def run_agent(repo, issue, model, api_key, base_url=None, trace=None, max_api_ca
         state.close()
 
 
-API_PROFILE_PREFIXES = {"yj": "YJ", "ollama1": "OLLAMA_1", "ollama2": "OLLAMA_2"}
+API_PROFILE_PREFIXES = {"yj": "YJ", "aliyun": "ALIYUN", "ollama2": "OLLAMA_2"}
 
 
 def _resolve_api_settings(api=None, model_override=None):
@@ -304,7 +305,7 @@ def _resolve_api_settings(api=None, model_override=None):
     model = model_val or os.getenv("YJ_MODEL")
     if base_url and api_key and model:
         return model, api_key, base_url, None
-    return None, None, None, "set YJ_*/OLLAMA_1_*/OLLAMA_2_* (or MODEL and API_KEY) in the project-root .env"
+    return None, None, None, "set YJ_*/ALIYUN_*/OLLAMA_2_* (or MODEL and API_KEY) in the project-root .env"
 
 
 def main():

@@ -5,6 +5,15 @@ from __future__ import annotations
 import bisect
 import re
 
+_RAW_STRING_PREFIX_RE = re.compile(r'(?:br|cr|r)(#*)"')
+_BYTE_CHAR_RE = re.compile(r"b'(?:\\(?:x[0-9a-fA-F]{2}|.)|[^'\\\r\n])'")
+_CHAR_LIT_RE = re.compile(r"'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\r\n])'")
+_LIFETIME_RE = re.compile(r"'[A-Za-z_]\w*")
+_RAW_IDENT_RE = re.compile(r"r#[A-Za-z_]\w*")
+_TWO_CHAR_OPS = frozenset(("::", "->", "=>", "..", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/="))
+_PUNCT_CHARS = frozenset("{}()[];,:.<>")
+_SINGLE_CHAR_TOKENS = frozenset("{}()[];,:<>.*&!?+-=/%|@^~")
+
 
 class RustToken:
     __slots__ = ("kind", "text", "start", "end", "line")
@@ -31,6 +40,19 @@ def _compute_line_starts(source: str) -> list[int]:
 
 def _offset_to_line(line_starts: list[int], offset: int) -> int:
     return bisect.bisect_right(line_starts, offset)
+
+
+def _scan_quoted_literal(source: str, start: int, body_start: int, n: int) -> int:
+    i = body_start
+    while i < n:
+        if source[i] == "\\":
+            i += 2
+        elif source[i] == '"':
+            i += 1
+            break
+        else:
+            i += 1
+    return min(i, n)
 
 
 def tokenize_rust(source: str) -> list[RustToken]:
@@ -70,72 +92,49 @@ def tokenize_rust(source: str) -> list[RustToken]:
 
         # Raw / byte-raw / c-raw string literals: r"...", r#"..."#, br#"..."#, cr#"..."#
         if ch in "bcr":
-            raw_m = re.match(r'(?:br|cr|r)(#*)"', source[i:i + 64])
+            raw_m = _RAW_STRING_PREFIX_RE.match(source, i)
             if raw_m and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
-                hashes = raw_m.group(1)
-                close_seq = '"' + hashes
+                close_seq = '"' + raw_m.group(1)
                 start = i
-                content_start = i + raw_m.end()
-                close_idx = source.find(close_seq, content_start)
+                close_idx = source.find(close_seq, raw_m.end())
                 end = n if close_idx < 0 else close_idx + len(close_seq)
                 tokens.append(RustToken("STRING", source[start:end], start, end, _offset_to_line(line_starts, start)))
                 i = end
                 continue
             if ch in ("b", "c") and i + 1 < n and source[i + 1] == '"':
-                start = i
-                i += 2
-                while i < n:
-                    if source[i] == "\\":
-                        i += 2
-                    elif source[i] == '"':
-                        i += 1
-                        break
-                    else:
-                        i += 1
-                end = min(i, n)
-                tokens.append(RustToken("STRING", source[start:end], start, end, _offset_to_line(line_starts, start)))
+                end = _scan_quoted_literal(source, i, i + 2, n)
+                tokens.append(RustToken("STRING", source[i:end], i, end, _offset_to_line(line_starts, i)))
+                i = end
                 continue
 
         # Normal string literal
         if ch == '"':
-            start = i
-            i += 1
-            while i < n:
-                if source[i] == "\\":
-                    i += 2
-                elif source[i] == '"':
-                    i += 1
-                    break
-                else:
-                    i += 1
-            end = min(i, n)
-            tokens.append(RustToken("STRING", source[start:end], start, end, _offset_to_line(line_starts, start)))
+            end = _scan_quoted_literal(source, i, i + 1, n)
+            tokens.append(RustToken("STRING", source[i:end], i, end, _offset_to_line(line_starts, i)))
+            i = end
             continue
 
         # Byte char literal
         if ch == "b" and i + 1 < n and source[i + 1] == "'":
-            char_m = re.match(r"b'(?:\\(?:x[0-9a-fA-F]{2}|.)|[^'\\\r\n])'", source[i:i + 16])
+            char_m = _BYTE_CHAR_RE.match(source, i)
             if char_m:
-                start = i
-                end = i + char_m.end()
-                tokens.append(RustToken("CHAR", source[start:end], start, end, _offset_to_line(line_starts, start)))
+                end = char_m.end()
+                tokens.append(RustToken("CHAR", source[i:end], i, end, _offset_to_line(line_starts, i)))
                 i = end
                 continue
 
         # Char literal vs lifetime
         if ch == "'":
-            char_m = re.match(r"'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\r\n])'", source[i:i + 32])
+            char_m = _CHAR_LIT_RE.match(source, i)
             if char_m:
-                start = i
-                end = i + char_m.end()
-                tokens.append(RustToken("CHAR", source[start:end], start, end, _offset_to_line(line_starts, start)))
+                end = char_m.end()
+                tokens.append(RustToken("CHAR", source[i:end], i, end, _offset_to_line(line_starts, i)))
                 i = end
                 continue
-            life_m = re.match(r"'[A-Za-z_]\w*", source[i:i + 128])
+            life_m = _LIFETIME_RE.match(source, i)
             if life_m:
-                start = i
-                end = i + life_m.end()
-                tokens.append(RustToken("LIFETIME", source[start:end], start, end, _offset_to_line(line_starts, start)))
+                end = life_m.end()
+                tokens.append(RustToken("LIFETIME", source[i:end], i, end, _offset_to_line(line_starts, i)))
                 i = end
                 continue
             tokens.append(RustToken("PUNCT", "'", i, i + 1, _offset_to_line(line_starts, i)))
@@ -144,11 +143,10 @@ def tokenize_rust(source: str) -> list[RustToken]:
 
         # Identifiers (including r#ident)
         if ch == "r" and i + 2 < n and source[i + 1] == "#" and (source[i + 2].isalpha() or source[i + 2] == "_"):
-            ident_m = re.match(r"r#[A-Za-z_]\w*", source[i:i + 256])
+            ident_m = _RAW_IDENT_RE.match(source, i)
             if ident_m:
-                start = i
-                end = i + ident_m.end()
-                tokens.append(RustToken("IDENT", source[start:end], start, end, _offset_to_line(line_starts, start)))
+                end = ident_m.end()
+                tokens.append(RustToken("IDENT", source[i:end], i, end, _offset_to_line(line_starts, i)))
                 i = end
                 continue
 
@@ -173,7 +171,7 @@ def tokenize_rust(source: str) -> list[RustToken]:
 
         # Two-char operators
         two = source[i:i + 2]
-        if two in ("::", "->", "=>", "..", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/="):
+        if two in _TWO_CHAR_OPS:
             tokens.append(RustToken("OP", two, i, i + 2, _offset_to_line(line_starts, i)))
             i += 2
             continue
@@ -183,8 +181,8 @@ def tokenize_rust(source: str) -> list[RustToken]:
             i += 1
             continue
 
-        if ch in "{}()[];,:<>.*&!?+-=/%|@^~":
-            kind = "PUNCT" if ch in "{}()[];,:.<>" else "OP"
+        if ch in _SINGLE_CHAR_TOKENS:
+            kind = "PUNCT" if ch in _PUNCT_CHARS else "OP"
             tokens.append(RustToken(kind, ch, i, i + 1, _offset_to_line(line_starts, i)))
             i += 1
             continue
@@ -205,7 +203,7 @@ _STD_SKIP_TYPES = frozenset({
     "Self", "Option", "Result", "Vec", "String", "Box", "Arc", "Rc", "Cell", "RefCell",
     "Mutex", "RwLock", "OnceLock", "LazyLock", "HashMap", "HashSet", "BTreeMap", "BTreeSet",
     "VecDeque", "Cow", "Pin", "PhantomData", "NonNull", "MaybeUninit", "ManuallyDrop",
-    "Future", "Stream", "Poll", "Context", "Waker", "Pin", "Error", "Formatter", "Path",
+    "Future", "Stream", "Poll", "Context", "Waker", "Error", "Formatter", "Path",
     "PathBuf", "OsStr", "OsString", "CStr", "CString", "Duration", "Instant", "SystemTime",
     "Debug", "Display", "Clone", "Copy", "Default", "Send", "Sync", "Unpin", "Sized",
     "Iterator", "IntoIterator", "ExactSizeIterator", "DoubleEndedIterator", "FromIterator",

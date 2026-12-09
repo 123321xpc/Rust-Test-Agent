@@ -38,10 +38,9 @@ from swebench.harness.docker_build import (
     setup_logger,
 )
 from typing import List, Dict, Callable
-from swebench.harness.grading import get_eval_report
+from swebench.harness.grading import _resolve_test_status, get_eval_report, get_logs_eval
 from swebench.harness.test_spec import make_nightly_test_spec, make_test_spec, TestSpec, make_test_spec_nightly_wo_feature,make_test_spec_wo_features
 from swebench.harness.utils import load_swebench_dataset, str2bool
-from swebench.harness.grading import get_logs_eval   
 from swebench.harness.run_evaluation import get_gold_predictions, EvaluationError, get_dataset_from_preds
 
 RUN_EVALUATION_LOG_DIR = Path("logs/run_validation")
@@ -128,7 +127,7 @@ def run_instance(
         run_output, run_timed_out, run_total_runtime, run_exit_code = exec_run_with_timeout(container, "/bin/bash /run.sh", timeout)
         run_output_path = log_dir/"run_output.txt"
         logger.info(f"Test runtime: {run_total_runtime:_.2f} seconds")
-        with open(run_output_path, "w") as f:
+        with open(run_output_path, "w", encoding="utf-8", errors="replace") as f:
             f.write(run_output)
             logger.info(f"Run output for {instance_id} written to {log_dir / 'run_output.txt'}")
             if run_timed_out:
@@ -144,7 +143,7 @@ def run_instance(
         test_output, timed_out, total_runtime, exit_code = exec_run_with_timeout(container, "/bin/bash /eval.sh", timeout)
         test_output_before_patch_path = log_dir / "test_output_before_patch.txt"
         logger.info(f'Test runtime: {total_runtime:_.2f} seconds')
-        with open(test_output_before_patch_path, "w") as f:
+        with open(test_output_before_patch_path, "w", encoding="utf-8", errors="replace") as f:
             f.write(test_output)
             logger.info(f"Test output before patch for {instance_id} written to {test_output_before_patch_path}")
             if timed_out:
@@ -159,7 +158,7 @@ def run_instance(
         
         # Copy model prediction as patch file to container
         patch_file = Path(log_dir / "patch.diff")
-        patch_file.write_text(pred["model_patch"] or "")
+        patch_file.write_text((pred["model_patch"] or "").replace("\r\n", "\n"), encoding="utf-8", newline="\n")
         logger.info(
             f"Intermediate patch for {instance_id} written to {patch_file}, now applying to container..."
         )
@@ -181,20 +180,21 @@ def run_instance(
                 user="root",
             )
             if val.exit_code != 0:
-                logger.info(f"{APPLY_PATCH_FAIL}:\n{val.output.decode('utf-8')}")
+                err_out = val.output.decode("utf-8", errors="replace")
+                logger.info(f"{APPLY_PATCH_FAIL}:\n{err_out}")
                 raise EvaluationError(
                     instance_id,
-                    f"{APPLY_PATCH_FAIL}:\n{val.output.decode('utf-8')}",
+                    f"{APPLY_PATCH_FAIL}:\n{err_out}",
                     logger,
                 )
             else:
-                logger.info(f"{APPLY_PATCH_PASS}:\n{val.output.decode('utf-8')}")
+                logger.info(f"{APPLY_PATCH_PASS}:\n{val.output.decode('utf-8', errors='replace')}")
         else:
-            logger.info(f"{APPLY_PATCH_PASS}:\n{val.output.decode('utf-8')}")
+            logger.info(f"{APPLY_PATCH_PASS}:\n{val.output.decode('utf-8', errors='replace')}")
 
         # Get git diff before running eval script
         git_diff_output_before = (
-            container.exec_run("git diff", workdir="/testbed").output.decode("utf-8").strip()
+            container.exec_run("git diff", workdir="/testbed").output.decode("utf-8", errors="replace").strip()
         )
         logger.info(f"Git diff before:\n{git_diff_output_before}")
 
@@ -202,7 +202,7 @@ def run_instance(
         test_output, timed_out, total_runtime, exit_code = exec_run_with_timeout(container, "/bin/bash /eval.sh", timeout)
         test_output_path = log_dir / "test_output.txt"
         logger.info(f'Test runtime: {total_runtime:_.2f} seconds')
-        with open(test_output_path, "w") as f:
+        with open(test_output_path, "w", encoding="utf-8", errors="replace") as f:
             f.write(test_output)
             logger.info(f"Test output for {instance_id} written to {test_output_path}")
             if timed_out:
@@ -222,7 +222,7 @@ def run_instance(
         
         # Get git diff after running eval script
         git_diff_output_after = (
-            container.exec_run("git diff", workdir="/testbed").output.decode("utf-8").strip()
+            container.exec_run("git diff", workdir="/testbed").output.decode("utf-8", errors="replace").strip()
         )
 
         # Check if git diff changed after running eval script, avoid test patch overlap the patch
@@ -261,18 +261,22 @@ def run_instance(
 
         flag = False
         for test, status in eval_sm.items():
+            ref_status = _resolve_test_status(test, eval_sm_ref)
+            run_status = _resolve_test_status(test, run_sm)
             if status == "PASSED":
                 flag = True
-            if status == "PASSED" and eval_sm_ref.get(test, None) == "FAILED":
-                report_map["FAIL_TO_PASS"].append(test)
-            elif status == "PASSED" and run_sm.get(test, None) == "PASSED" and eval_sm_ref.get(test, None) != "PASSED":
-                report_map["FAIL_TO_PASS"].append(test)
-            elif status == "PASSED" and eval_sm_ref.get(test, None) == "PASSED":
-                report_map["PASS_TO_PASS"].append(test)
-            elif status == "FAILED" and eval_sm_ref.get(test, None) == "FAILED":
-                report_map["FAIL_TO_FAIL"].append(test)
-            elif status == "FAILED" and eval_sm_ref.get(test, None) == "PASSED":
-                report_map["PASS_TO_FAIL"].append(test)
+                # Either failed before fix_patch, or newly added by test_patch when pre-fix build failed
+                if ref_status in ("FAILED", "ERROR") or (
+                    ref_status != "PASSED" and run_status != "PASSED"
+                ):
+                    report_map["FAIL_TO_PASS"].append(test)
+                elif ref_status == "PASSED" or run_status == "PASSED":
+                    report_map["PASS_TO_PASS"].append(test)
+            elif status in ("FAILED", "ERROR"):
+                if ref_status == "PASSED" or (not eval_sm_ref and run_status == "PASSED"):
+                    report_map["PASS_TO_FAIL"].append(test)
+                else:
+                    report_map["FAIL_TO_FAIL"].append(test)
         
         if flag == False: 
             return False, report_map

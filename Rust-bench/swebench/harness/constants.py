@@ -741,7 +741,7 @@ MAP_REPO_TO_REQS_PATHS = {
     "indexmap-rs/indexmap": "Cargo.toml",
     "crossbeam-rs/crossbeam": "Cargo.toml",
     "hyperium/hyper": "Cargo.toml",
-    "dtoinay/proc-macro2": "Cargo.toml",
+    "dtolnay/proc-macro2": "Cargo.toml",
 }
 
 # Constants - Task Instance environment.yml File Paths

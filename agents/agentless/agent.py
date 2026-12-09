@@ -49,7 +49,7 @@ def run_agent(
     try:
         if trace and workspace.rust_info:
             trace.record("rust_environment", **workspace.rust_info)
-        client = TraceHTTPClient(trace, max_calls=max_api_calls)
+        client = TraceHTTPClient(trace, max_calls=max_api_calls, base_url=base_url)
         try:
             return _PIPE.run_agentless_pipeline(
                 workspace=workspace,

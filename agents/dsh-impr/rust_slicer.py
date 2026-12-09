@@ -1,52 +1,31 @@
-"""Dynamic observation extraction and contiguous line-window context utilities."""
+"""Contiguous line-window context utilities."""
 
 from __future__ import annotations
 
 import importlib.util
 import re
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
+_loader = sys.modules.get("_dsh_impr_loader")
+if _loader is None:
+    _spec = importlib.util.spec_from_file_location("_dsh_impr_loader", Path(__file__).with_name("_loader.py"))
+    _loader = importlib.util.module_from_spec(_spec)
+    sys.modules["_dsh_impr_loader"] = _loader
+    _spec.loader.exec_module(_loader)
 
-def _load_lexer():
-    loader = sys.modules.get("_dsh_impr_loader")
-    if loader is not None and hasattr(loader, "load_locate_module"):
-        return loader.load_locate_module("rust_lexer.py")
-    cached = sys.modules.get("_locate_sibling_rust_lexer")
-    if cached is not None:
-        return cached
-    target = Path(__file__).with_name("rust_lexer.py")
-    spec = importlib.util.spec_from_file_location("_locate_sibling_rust_lexer", target)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load sibling module: {target}")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["_locate_sibling_rust_lexer"] = mod
-    try:
-        spec.loader.exec_module(mod)
-    except Exception:
-        sys.modules.pop("_locate_sibling_rust_lexer", None)
-        raise
-    return mod
+# Keep rust_slicer strictly isolated from rust_ckg (only loads rust_lexer, config, regex_catalog).
+_config_mod = _loader.load_locate_module("config.py")
+_regex_mod = _loader.load_locate_module("regex_catalog.py")
+_rust_lexer = _loader.load_locate_module("rust_lexer.py")
 
-
-_rust_lexer = _load_lexer()
+_CFG = _config_mod.DEFAULT_CONFIG.diag_slicer
 _STD_SKIP_TYPES = _rust_lexer._STD_SKIP_TYPES
 _SKIP_CALL_NAMES = _rust_lexer._SKIP_CALL_NAMES
 
-_RUST_STD_FRAME_PREFIXES = (
-    "/rustc/",
-    "/.cargo/",
-    "/library/core/",
-    "/library/std/",
-    "/library/alloc/",
-)
-_BACKTRACE_FN_RE = re.compile(r"^\s*\d+:\s*(.+?)\s*$")
-_BACKTRACE_AT_RE = re.compile(r"^\s*(?:->\s*)?(?:at\s+)?((?:\./)?(?:[\w.-]+/)*[\w.-]+\.rs):(\d+)(?::\d+)?(?:\s*\(in\s+([^)]+)\))?")
-_PANIC_LOC_RE = re.compile(r"panicked at .*?(?:,\s*|\s+)((?:\./)?(?:[\w.-]+/)*[\w.-]+\.rs):(\d+)(?::\d+)?")
-_HASH_SUFFIX_RE = re.compile(r"::h[0-9a-f]{8,}$")
-_GENERIC_SUFFIX_RE = re.compile(r"<[^<>]*>")
-_IDENT_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
+_IDENT_RE = _regex_mod.IDENT_WORD_RE
+_NUMBERED_EXCERPT_LINE_RE = re.compile(r"^(\d+): (.*)$")
 _SLICE_IGNORE_IDENTS = frozenset({
     "self", "Self", "mut", "ref", "let", "if", "else", "match", "for", "while",
     "loop", "return", "break", "continue", "true", "false", "Some", "None",
@@ -56,173 +35,15 @@ _SLICE_IGNORE_IDENTS = frozenset({
 })
 
 
-def _clean_backtrace_symbol(raw_fn: str) -> tuple[str, str]:
-    """Normalize a Rust symbol from panic backtraces into (full_symbol, leaf_symbol)."""
-    sym = raw_fn.strip()
-    sym = _HASH_SUFFIX_RE.sub("", sym)
-    while "<" in sym and ">" in sym:
-        updated = _GENERIC_SUFFIX_RE.sub("", sym)
-        if updated == sym:
-            break
-        sym = updated
-    sym = sym.replace("<", "").replace(">", "").strip(": ")
-    if "::{{closure}}" in sym:
-        sym = sym.split("::{{closure}}", 1)[0]
-    leaf = sym.split("::")[-1].strip().removeprefix("r#") if sym else ""
-    return sym, leaf
-
-
-def _normalize_project_path(raw_path: str) -> str:
-    rel = raw_path.strip().replace("\\", "/")
-    if rel.startswith("./"):
-        rel = rel[2:]
-    return rel
-
-
-def extract_project_frames_from_text(text: str) -> list[dict[str, Any]]:
-    """Extract deduplicated repository-local panic frames (path, line, symbol) from test output."""
-    if not text or ("panicked at" not in text and "stack backtrace:" not in text and "at " not in text):
-        return []
-
-    frames: list[dict[str, Any]] = []
-    seen: set[tuple[str, int, str]] = set()
-    current_fn = ""
-    in_trace = False
-
-    for line in text.splitlines():
-        if "stack backtrace:" in line:
-            in_trace = True
-            current_fn = ""
-            continue
-        if in_trace and (not line.strip() or line.startswith("test result:")):
-            in_trace = False
-            current_fn = ""
-
-        m_panic = _PANIC_LOC_RE.search(line)
-        if m_panic:
-            rel = _normalize_project_path(m_panic.group(1))
-            ln = int(m_panic.group(2))
-            if rel and not any(tok in rel for tok in _RUST_STD_FRAME_PREFIXES):
-                key = (rel, ln, "")
-                if key not in seen:
-                    seen.add(key)
-                    frames.append({"path": rel, "line": ln, "symbol": "", "kind": "panic"})
-
-        if in_trace:
-            m_fn = _BACKTRACE_FN_RE.match(line)
-            if m_fn:
-                current_fn = m_fn.group(1).strip()
-                continue
-
-        m_at = _BACKTRACE_AT_RE.match(line)
-        if m_at:
-            rel = _normalize_project_path(m_at.group(1))
-            ln = int(m_at.group(2))
-            inline_fn = (m_at.group(3) or "").strip()
-            raw_fn = inline_fn or current_fn
-            if not rel or any(tok in rel for tok in _RUST_STD_FRAME_PREFIXES):
-                continue
-            full_sym, leaf = _clean_backtrace_symbol(raw_fn)
-            if leaf.startswith("__test_regression_"):
-                continue
-            key = (rel, ln, leaf)
-            if key not in seen:
-                seen.add(key)
-                frames.append({
-                    "path": rel,
-                    "line": ln,
-                    "symbol": leaf,
-                    **({"full_symbol": full_sym} if full_sym else {}),
-                    "kind": "backtrace",
-                })
-    return frames
-
-
-def extract_dynamic_observations(state: Any) -> dict[str, Any]:
-    """Aggregate Red-phase panic frames, failing tests, and dynamically invoked production symbols."""
-    frames: list[dict[str, Any]] = []
-    seen_frames: set[tuple[str, int, str]] = set()
-    files: list[str] = []
-    symbols: list[str] = []
-    failed_tests: list[str] = []
-
-    def _add_unique(dst: list[str], value: str) -> None:
-        v = str(value or "").strip()
-        if v and v not in dst:
-            dst.append(v)
-
-    def _ingest_frame(fr: dict[str, Any]) -> None:
-        rel = _normalize_project_path(str(fr.get("path") or ""))
-        ln = int(fr.get("line") or 0)
-        sym = str(fr.get("symbol") or "").split("::")[-1].strip().removeprefix("r#")
-        if not rel or ln <= 0:
-            return
-        key = (rel, ln, sym)
-        if key not in seen_frames:
-            seen_frames.add(key)
-            entry = {"path": rel, "line": ln, "symbol": sym}
-            if fr.get("full_symbol"):
-                entry["full_symbol"] = str(fr["full_symbol"])
-            frames.append(entry)
-        if not rel.startswith("tests/") and "/tests/" not in rel:
-            _add_unique(files, rel)
-        if sym and not sym.startswith(("test_", "__test_regression_")):
-            _add_unique(symbols, sym)
-
-    for obs in getattr(state, "_red_observations", ()) or ():
-        if not isinstance(obs, dict):
-            continue
-        for fr in obs.get("frames") or ():
-            if isinstance(fr, dict):
-                _ingest_frame(fr)
-        for ft in obs.get("failures") or ():
-            _add_unique(failed_tests, ft)
-
-    for (_rel_manifest, _tgt), info in (getattr(state, "_reproduced_regressions", {}) or {}).items():
-        if not isinstance(info, dict):
-            continue
-        for fr in info.get("frames") or ():
-            if isinstance(fr, dict):
-                _ingest_frame(fr)
-        for ft in info.get("failures") or ():
-            _add_unique(failed_tests, ft)
-
-    ckg = getattr(state, "ckg", None)
-    root = getattr(state, "root", None)
-    if ckg is not None and root is not None:
-        root_path = Path(root).resolve()
-        reg_files = getattr(state, "regression_files", None) or {}
-        for rel_file in list(reg_files.keys()):
-            parsed = ckg.get_parsed_file((root_path / rel_file).resolve())
-            if parsed is None:
-                continue
-            for it in parsed.items:
-                if it.get("kind") != "fn":
-                    continue
-                for ce in it.get("callees") or ():
-                    leaf = str(ce).split("::")[-1].strip().removeprefix("r#")
-                    if leaf and leaf not in _SLICE_IGNORE_IDENTS and not leaf.startswith("assert"):
-                        _add_unique(symbols, leaf)
-                for tr in it.get("type_refs") or ():
-                    if tr and tr not in _SLICE_IGNORE_IDENTS:
-                        _add_unique(symbols, str(tr))
-
-    return {
-        "frames": frames[:16],
-        "files": files[:10],
-        "symbols": symbols[:24],
-        "failed_tests": failed_tests[:16],
-    }
-
-
 def render_contiguous_window(
     source_lines: list[str],
     start_line: int,
     end_line: int,
     *,
     focus_lines: tuple[int, ...] | list[int] | set[int] = (),
-    max_display_lines: int = 56,
+    max_display_lines: int = _CFG.slicer_max_display_lines,
     line_number_offset: int = 0,
+    snap_spans: tuple[tuple[int, int], ...] | list[tuple[int, int]] = (),
 ) -> dict[str, Any]:
     """Render a contiguous line-numbered window over a Rust item or excerpt."""
     total_file_lines = len(source_lines)
@@ -266,6 +87,21 @@ def render_contiguous_window(
         win_s = s
         win_e = min(e, s + max_display_lines - 1)
 
+    if snap_spans:
+        ordered_spans = sorted(
+            ((int(a), int(b)) for a, b in snap_spans if s <= int(a) <= int(b) <= e),
+            key=lambda ab: (ab[1] - ab[0], ab[0]),
+        )
+        max_snapped = max_display_lines + 8
+        for sp_s, sp_e in ordered_spans:
+            if sp_s < win_s <= sp_e and (win_s - sp_s) <= 6 and (win_e - sp_s + 1) <= max_snapped:
+                win_s = sp_s
+                break
+        for sp_s, sp_e in ordered_spans:
+            if sp_s <= win_e < sp_e and (sp_e - win_e) <= 6 and (sp_e - win_s + 1) <= max_snapped:
+                win_e = sp_e
+                break
+
     lines_out: list[str] = []
     if win_s > s:
         lines_out.append(f"... [lines {s + line_number_offset}-{win_s - 1 + line_number_offset} omitted; use read_file(...) if needed]")
@@ -293,21 +129,7 @@ def _collect_slice_focus(
     focus_lines_by_file: dict[str, set[int]] = {}
     focus_syms: set[str] = set()
 
-    if isinstance(blackboard, dict):
-        contract = blackboard.get("issue_contract") or {}
-        for sh in contract.get("symbol_hints") or ():
-            if sh:
-                focus_syms.add(str(sh))
-        dyn = blackboard.get("dynamic_observations") or {}
-        for fr in dyn.get("frames") or ():
-            if isinstance(fr, dict) and fr.get("path") and fr.get("line"):
-                p = _normalize_project_path(str(fr["path"]))
-                focus_lines_by_file.setdefault(p, set()).add(int(fr["line"]))
-            if isinstance(fr, dict) and fr.get("symbol"):
-                focus_syms.add(str(fr["symbol"]))
-        for ds in dyn.get("symbols") or ():
-            if ds:
-                focus_syms.add(str(ds))
+    _ = blackboard
 
     for ch in chains:
         for node in ch.get("nodes") or ():
@@ -358,16 +180,80 @@ def _resolve_ckg_item_span(node: dict[str, Any], parsed: Any) -> tuple[int, int]
     return (meta[0], meta[1]) if meta is not None else None
 
 
+def _prioritize_chain_nodes(chains: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ordered: list[tuple[int, int, int, dict[str, Any]]] = []
+    for ch_idx, ch in enumerate(chains):
+        for n_idx, node in enumerate(ch.get("nodes", [])):
+            nrole = str(node.get("role") or "").strip().lower()
+            if nrole in ("root_candidate", "modify"):
+                prio = 0
+            elif nrole == "bridge_or_helper":
+                prio = 1
+            elif not nrole:
+                prio = 2
+            else:
+                prio = 3
+            ordered.append((prio, ch_idx, n_idx, node))
+    ordered.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [item[3] for item in ordered]
+
+
+def _resolve_node_focus_lines(
+    rel: str,
+    node: dict[str, Any],
+    lines: list[str],
+    l_start: int,
+    l_end: int,
+    raw_start: int,
+    raw_end: int,
+    parsed: Any,
+    focus_lines_by_file: dict[str, set[int]],
+    focus_syms: set[str],
+) -> set[int]:
+    node_focus_lines = set(focus_lines_by_file.get(rel, set()))
+    if node.get("line"):
+        node_focus_lines.add(int(node["line"]))
+    if raw_end >= raw_start and raw_end - raw_start <= 20:
+        node_focus_lines.update(range(raw_start, raw_end + 1))
+
+    if parsed is not None:
+        for ms in parsed.match_sites:
+            if l_start <= int(ms.get("line") or 0) <= l_end and ms.get("wildcard_line"):
+                node_focus_lines.add(int(ms["wildcard_line"]))
+
+    node_syms = set(focus_syms)
+    if node.get("symbol"):
+        node_syms.add(str(node["symbol"]))
+    if not node_focus_lines and node_syms:
+        cand_terms = [
+            str(s).split("::")[-1].removeprefix("r#").strip()
+            for s in node_syms
+            if str(s).strip()
+        ]
+        cand_terms = [
+            t for t in dict.fromkeys(cand_terms)
+            if len(t) >= 3 and t not in _SLICE_IGNORE_IDENTS
+        ]
+        cand_terms.sort(key=len, reverse=True)
+        for idx_ln in range(l_start, l_end + 1):
+            src_ln = lines[idx_ln - 1]
+            if any(re.search(rf"\b{re.escape(t)}\b", src_ln) for t in cand_terms[:8]):
+                node_focus_lines.add(idx_ln)
+                if len(node_focus_lines) >= 6:
+                    break
+    return node_focus_lines
+
+
 def build_sliced_snippet_context(
     root: Path,
     chains: list[dict[str, Any]],
     *,
     blackboard: dict[str, Any] | None = None,
     ckg: Any = None,
-    max_chars: int = 7500,
-    max_display_lines: int = 56,
-    verbatim_root_max_lines: int = 120,
-    max_verbatim_roots: int = 2,
+    max_chars: int = _CFG.slicer_max_chars,
+    max_display_lines: int = _CFG.slicer_max_display_lines,
+    verbatim_root_max_lines: int = _CFG.slicer_verbatim_root_max_lines,
+    max_verbatim_roots: int = _CFG.slicer_max_verbatim_roots,
 ) -> tuple[str, dict[str, Any]]:
     """Build compact contiguous line-numbered windows over function spans while keeping exact line numbers."""
     root = Path(root).resolve()
@@ -377,7 +263,7 @@ def build_sliced_snippet_context(
     total_chars = 0
     verbatim_roots_used = 0
     focus_lines_by_file, focus_syms = _collect_slice_focus(chains, blackboard)
-    stats = {
+    stats: dict[str, Any] = {
         "nodes": 0,
         "verbatim_roots": 0,
         "verbatim_ranges": [],
@@ -393,31 +279,15 @@ def build_sliced_snippet_context(
 
     def _add_active_type(val: str) -> None:
         clean = str(val or "").removeprefix("r#").strip()
-        if clean and clean[0].isupper() and any(c.islower() for c in clean) and clean not in skip_types:
-            if clean not in active_types:
-                active_types.append(clean)
+        if clean and clean[0].isupper() and any(c.islower() for c in clean) and clean not in skip_types and clean not in active_types:
+            active_types.append(clean)
 
     def _add_active_sym(val: str) -> None:
         clean = str(val or "").removeprefix("r#").strip()
         if clean and clean not in _SLICE_IGNORE_IDENTS and clean not in active_symbols:
             active_symbols.append(clean)
 
-    ordered_nodes: list[tuple[int, int, int, dict[str, Any]]] = []
-    for ch_idx, ch in enumerate(chains):
-        for n_idx, node in enumerate(ch.get("nodes", [])):
-            nrole = str(node.get("role") or "").strip().lower()
-            if nrole in ("root_candidate", "modify"):
-                prio = 0
-            elif nrole == "bridge_or_helper":
-                prio = 1
-            elif not nrole:
-                prio = 2
-            else:
-                prio = 3
-            ordered_nodes.append((prio, ch_idx, n_idx, node))
-    ordered_nodes.sort(key=lambda item: (item[0], item[1], item[2]))
-
-    for _prio, _ch_idx, _n_idx, node in ordered_nodes:
+    for node in _prioritize_chain_nodes(chains):
         rel = str(node.get("path") or "").replace("\\", "/")
         if not rel:
             continue
@@ -469,59 +339,29 @@ def build_sliced_snippet_context(
         if l_start > l_end:
             continue
 
-        node_focus_lines = set(focus_lines_by_file.get(rel, set()))
-        if node.get("line"):
-            node_focus_lines.add(int(node["line"]))
-        if raw_end >= raw_start and raw_end - raw_start <= 20:
-            node_focus_lines.update(range(raw_start, raw_end + 1))
-
-        # Also pull wildcard match lines inside this file from CKG if available.
+        node_focus_lines = _resolve_node_focus_lines(
+            rel, node, lines, l_start, l_end, raw_start, raw_end, parsed, focus_lines_by_file, focus_syms,
+        )
+        snap_spans: list[tuple[int, int]] = []
         if parsed is not None:
-            for ms in parsed.match_sites:
-                if l_start <= int(ms.get("line") or 0) <= l_end and ms.get("wildcard_line"):
-                    node_focus_lines.add(int(ms["wildcard_line"]))
+            for it in getattr(parsed, "items", ()) or ():
+                if it.get("kind") in ("fn", "struct", "enum", "impl", "trait"):
+                    it_s = int(it.get("line") or 0)
+                    it_e = int(it.get("end_line") or it_s)
+                    if l_start <= it_s <= it_e <= l_end and it_e > it_s:
+                        snap_spans.append((it_s, it_e))
 
-        node_syms = set(focus_syms)
-        if node.get("symbol"):
-            node_syms.add(str(node["symbol"]))
-        if not node_focus_lines and node_syms:
-            cand_terms = [
-                str(s).split("::")[-1].removeprefix("r#").strip()
-                for s in node_syms
-                if str(s).strip()
-            ]
-            cand_terms = [
-                t for t in dict.fromkeys(cand_terms)
-                if len(t) >= 3 and t not in _SLICE_IGNORE_IDENTS
-            ]
-            cand_terms.sort(key=len, reverse=True)
-            for idx_ln in range(l_start, l_end + 1):
-                src_ln = lines[idx_ln - 1]
-                if any(re.search(rf"\b{re.escape(t)}\b", src_ln) for t in cand_terms[:8]):
-                    node_focus_lines.add(idx_ln)
-                    if len(node_focus_lines) >= 6:
-                        break
-
-        def _render_item(disp_lines: int) -> dict[str, Any]:
-            return render_contiguous_window(
-                lines,
-                l_start,
-                l_end,
-                focus_lines=node_focus_lines,
-                max_display_lines=disp_lines,
+        def _render_block(disp_lines: int) -> tuple[dict[str, Any], str]:
+            res = render_contiguous_window(
+                lines, l_start, l_end, focus_lines=node_focus_lines,
+                max_display_lines=disp_lines, snap_spans=snap_spans,
             )
+            tag = " [WINDOW]" if res.get("truncated") else " [VERBATIM]"
+            return res, f"--- {rel}:{res['start_line']}-{res['end_line']} ({node.get('symbol', '')}){tag} ---\n{res['text']}"
 
-        def _format_tag(res: dict[str, Any]) -> str:
-            return " [WINDOW]" if res.get("truncated") else " [VERBATIM]"
-
-        rendered = _render_item(node_max_display)
-        excerpt_tag = _format_tag(rendered)
-        block = f"--- {rel}:{rendered['start_line']}-{rendered['end_line']} ({node.get('symbol', '')}){excerpt_tag} ---\n{rendered['text']}"
+        rendered, block = _render_block(node_max_display)
         if is_root_fn and not rendered.get("truncated") and total_chars + len(block) > max_chars:
-            # Degrade oversized verbatim root function cleanly to a contiguous window instead of char-chopping.
-            rendered = _render_item(max_display_lines)
-            excerpt_tag = _format_tag(rendered)
-            block = f"--- {rel}:{rendered['start_line']}-{rendered['end_line']} ({node.get('symbol', '')}){excerpt_tag} ---\n{rendered['text']}"
+            rendered, block = _render_block(max_display_lines)
             is_root_fn = False
 
         char_truncated = False
@@ -562,9 +402,6 @@ def build_sliced_snippet_context(
     return "\n\n".join(blocks), stats
 
 
-_NUMBERED_EXCERPT_LINE_RE = re.compile(r"^(\d+): (.*)$")
-
-
 def slice_shared_read_excerpt(
     key: str,
     text_val: str,
@@ -572,15 +409,11 @@ def slice_shared_read_excerpt(
     blackboard: dict[str, Any] | None = None,
     chains: list[dict[str, Any]] | None = None,
     exempt_paths: set[str] | None = None,
-    max_display_lines: int = 56,
+    max_display_lines: int = _CFG.slicer_max_display_lines,
 ) -> dict[str, Any]:
     """Render overly long Rust numbered excerpts in shared_read_excerpts as contiguous windows."""
     rel = key.split(":", 1)[0].replace("\\", "/")
-    if (
-        not text_val
-        or not rel.endswith(".rs")
-        or (exempt_paths and rel in exempt_paths)
-    ):
+    if not text_val or not rel.endswith(".rs") or (exempt_paths and rel in exempt_paths):
         return {"text": text_val, "sliced": False, "omitted_lines": 0}
 
     parsed_lines: list[tuple[int, str]] = []

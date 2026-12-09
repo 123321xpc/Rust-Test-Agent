@@ -251,6 +251,19 @@ def parse_log_serde(log: str) -> dict[str, str]:
     pass
 
 
+_CARGO_PASSED_RE = re.compile(r"test ([\s\S]+) \.\.\. ok")
+_CARGO_FAILED_RE = re.compile(r"test ([\s\S]+) \.\.\. (error|failed|FAILED)")
+_CARGO_PANIC_RE = re.compile(r"test ([\s\S]+) \.\.\.An uncaught panic occurred:")
+_CARGO_SKIP_RE = re.compile(r"test ([\s\S]+) \.\.\. ignored")
+_CARGO_SECTION_RE = re.compile(
+    r"^\s*("
+    r"Running\s+(?:`[^`]+`|unittests\b.*|(?:tests|benches|examples|src|target)/\S.*|/\S+/deps/\S.*|\S+\s+\([^)]*(?:target|deps)[^)]*\))"
+    r"|Doc-tests\s+\S.*"
+    r")\s*$"
+)
+_CARGO_RESULT_RE = re.compile(r"^\s*test result:\s*(ok|FAILED)\.\s*(\d+)\s+passed;\s*(\d+)\s+failed;")
+
+
 def _merge_cargo_status(existing: str | None, new: str) -> str:
     """Keep stricter status across duplicate test names (FAILED/ERROR > PASSED > SKIPPED)."""
     if existing in ("FAILED", "ERROR"):
@@ -271,72 +284,79 @@ def _record_cargo_test(test_status_map: dict[str, str], name: str, status: str) 
             test_status_map[outer] = _merge_cargo_status(test_status_map.get(outer), status)
 
 
+def parse_log_cargo_with_diagnostics(log: str, *, use_search: bool = False) -> tuple[dict[str, str], list[str]]:
+    """
+    Parse Cargo test output into `{test_name: status}` plus any unclosed/failed section names.
+
+    Detects test binaries (`Running ...` / `Doc-tests ...`) that aborted before printing
+    `test result:` or reported `test result: FAILED` without an individual `FAILED` test line.
+    """
+    test_status_map: dict[str, str] = {}
+    section_errors: list[str] = []
+    active_section: str | None = None
+    active_section_failed_lines = 0
+
+    def _close_incomplete_section() -> None:
+        if active_section is not None:
+            section_errors.append(f"incomplete_section:{active_section}")
+
+    for line in log.splitlines():
+        if (m := _CARGO_SECTION_RE.match(line)):
+            _close_incomplete_section()
+            active_section = m.group(1).strip()
+            active_section_failed_lines = 0
+            continue
+        if (m := _CARGO_RESULT_RE.match(line)):
+            outcome = m.group(1)
+            failed_count = int(m.group(3))
+            if (outcome == "FAILED" or failed_count > 0) and active_section_failed_lines == 0:
+                label = active_section or "cargo_test"
+                section_errors.append(f"failed_section_without_case:{label}")
+            active_section = None
+            active_section_failed_lines = 0
+            continue
+
+        if use_search:
+            if (m := _CARGO_PASSED_RE.search(line)):
+                _record_cargo_test(test_status_map, m.group(1), "PASSED")
+            elif (m := _CARGO_FAILED_RE.search(line)):
+                _record_cargo_test(test_status_map, m.group(1), "FAILED")
+                active_section_failed_lines += 1
+            elif (m := _CARGO_PANIC_RE.search(line)):
+                _record_cargo_test(test_status_map, m.group(1), "FAILED")
+                active_section_failed_lines += 1
+            elif (m := _CARGO_SKIP_RE.search(line)):
+                _record_cargo_test(test_status_map, m.group(1), "SKIPPED")
+        else:
+            if (m := _CARGO_PASSED_RE.match(line)):
+                _record_cargo_test(test_status_map, m.group(1), "PASSED")
+            elif (m := _CARGO_FAILED_RE.match(line)):
+                _record_cargo_test(test_status_map, m.group(1), "FAILED")
+                active_section_failed_lines += 1
+            elif (m := _CARGO_PANIC_RE.match(line)):
+                _record_cargo_test(test_status_map, m.group(1), "FAILED")
+                active_section_failed_lines += 1
+            elif (m := _CARGO_SKIP_RE.match(line)):
+                _record_cargo_test(test_status_map, m.group(1), "SKIPPED")
+
+    _close_incomplete_section()
+    return test_status_map, section_errors
+
+
 def parse_log_cargo(log: str) -> dict[str, str]:
     """
     Parses cargo test output and extracts the test case names and their statuses (PASSED or FAILED).
-
-    Args:
-        log (str): The cargo test output log as a string.
-
-    Returns:
-        dict: A dictionary where the keys are test case names and the values are 'PASSED' or 'FAILED'.
     """
-    test_status_map = {}
-
-    # Split the log into lines for easier processing
-    lines = log.split("\n")
-
-    # Regular expressions to match test results
-    passed_re = re.compile(r"test ([\s\S]+) \.\.\. ok")
-    failed_re = re.compile(r"test ([\s\S]+) \.\.\. (error|failed|FAILED)")
-    panic_re = re.compile(r"test ([\s\S]+) \.\.\.An uncaught panic occurred:")
-    skip_re = re.compile(r"test ([\s\S]+) \.\.\. ignored")
-
-    for line in lines:
-        if (m := passed_re.match(line)):
-            _record_cargo_test(test_status_map, m.group(1), "PASSED")
-        elif (m := failed_re.match(line)):
-            _record_cargo_test(test_status_map, m.group(1), "FAILED")
-        elif (m := panic_re.match(line)):
-            _record_cargo_test(test_status_map, m.group(1), "FAILED")
-        elif (m := skip_re.match(line)):
-            _record_cargo_test(test_status_map, m.group(1), "SKIPPED")
-
-    return test_status_map
+    status_map, _ = parse_log_cargo_with_diagnostics(log, use_search=False)
+    return status_map
 
 
 def parse_log_clap(log: str) -> dict[str, str]:
     """
-    Parses cargo test output and extracts the test case names and their statuses (PASSED or FAILED).
-
-    Args:
-        log (str): The cargo test output log as a string.
-
-    Returns:
-        dict: A dictionary where the keys are test case names and the values are 'PASSED' or 'FAILED'.
+    Parses cargo test output for clap using substring search matching.
     """
-    test_status_map = {}
-
-    # Split the log into lines for easier processing
-    lines = log.split("\n")
-
-    # Regular expressions to match test results
-    passed_re = re.compile(r"test ([\s\S]+) \.\.\. ok")
-    failed_re = re.compile(r"test ([\s\S]+) \.\.\. (error|failed|FAILED)")
-    panic_re = re.compile(r"test ([\s\S]+) \.\.\.An uncaught panic occurred:")
-    skip_re = re.compile(r"test ([\s\S]+) \.\.\. ignored")
-
-    for line in lines:
-        if (m := passed_re.search(line)):
-            _record_cargo_test(test_status_map, m.group(1), "PASSED")
-        elif (m := failed_re.search(line)):
-            _record_cargo_test(test_status_map, m.group(1), "FAILED")
-        elif (m := panic_re.search(line)):
-            _record_cargo_test(test_status_map, m.group(1), "FAILED")
-        elif (m := skip_re.search(line)):
-            _record_cargo_test(test_status_map, m.group(1), "SKIPPED")
-
-    return test_status_map
+    status_map, _ = parse_log_cargo_with_diagnostics(log, use_search=True)
+    return status_map
 
 parse_log_astroid = parse_log_pytest
 parse_log_flask = parse_log_pytest

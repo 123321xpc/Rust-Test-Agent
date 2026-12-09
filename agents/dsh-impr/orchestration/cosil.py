@@ -30,12 +30,13 @@ def _load_locate_module(rel_path: str):
 
 _hooks = _load_locate_module("orchestration/facade_hooks.py")
 _call_hook = _hooks.call_hook
-_contracts = _load_locate_module("orchestration/contracts_and_routing.py")
-_StageBudgetReached = _contracts._StageBudgetReached
-_StageReserveReached = _contracts._StageReserveReached
-_client_calls_made = _contracts._client_calls_made
-_client_remaining_calls = _contracts._client_remaining_calls
-_is_non_prod_path = _contracts._is_non_prod_path
+_common = _load_locate_module("orchestration/common.py")
+_CFG = _common.ORCHESTRATION_CFG
+_StageBudgetReached = _common._StageBudgetReached
+_StageReserveReached = _common._StageReserveReached
+_client_calls_made = _common.client_calls_made
+_client_remaining_calls = _common.client_remaining_calls
+_is_non_prod_path = _common.is_non_prod_path
 _rust_slicer = _load_locate_module("rust_slicer.py")
 _rust_impact = _load_locate_module("rust_impact.py")
 
@@ -52,8 +53,7 @@ _DEFAULT_GENERIC_STOPWORDS = frozenset({
 })
 
 
-def _norm_locate_node(raw: str) -> str:
-    return str(raw or "").strip().replace("\\", "/")
+_norm_locate_node = _common.norm_locate_node
 
 
 def _add_unique_capped(dst: list[str], val: str, *, cap: int = 12, exclude: set[str] | None = None) -> None:
@@ -129,22 +129,15 @@ def _score_nav_observation(
     norm_path = _norm_locate_node(path)
     norm_target = _norm_locate_node(target)
     if norm_path and _is_non_prod_path(norm_path):
-        return -1.0, ["non_prod_path"]
+        return _CFG.cosil_non_prod_penalty, ["non_prod_path"]
 
     bb = blackboard if isinstance(blackboard, dict) else {}
     contract = bb.get("issue_contract") or {}
-    dyn_obs = _rust_slicer.extract_dynamic_observations(state) if state is not None else (bb.get("dynamic_observations") or {})
-    if isinstance(blackboard, dict) and dyn_obs.get("frames"):
-        blackboard["dynamic_observations"] = dyn_obs
-
-    dyn_files = {_norm_locate_node(f) for f in (dyn_obs.get("files") or ())}
-    dyn_syms = {str(s).split("::")[-1].removeprefix("r#") for s in (dyn_obs.get("symbols") or ()) if s}
     ref_files = {_norm_locate_node(f) for f in (contract.get("referenced_files") or ())}
     contract_syms = {
         str(s).split("::")[-1].removeprefix("r#")
         for s in (
             list(contract.get("requested_symbols") or ())
-            + list(contract.get("symbol_hints") or ())
             + list(contract.get("new_api_candidates") or ())
         )
         if str(s).strip()
@@ -152,25 +145,22 @@ def _score_nav_observation(
     sym_base = norm_target.split(":")[-1].split("::")[-1].removeprefix("r#")
     falsified = {_norm_locate_node(x) for x in (bb.get("locate_falsified_nodes") or ())}
 
-    if (norm_path and norm_path in dyn_files) or (sym_base and sym_base in dyn_syms):
-        score += 0.60
-        reasons.append("dynamic_hit")
     if (norm_path and any(rf in norm_path or norm_path.endswith(rf) for rf in ref_files if rf)) or (
         sym_base and sym_base in contract_syms
     ):
-        score += 0.45
+        score += _CFG.cosil_contract_hit_weight
         reasons.append("contract_hit")
     elif contract_syms and any(re.search(rf"\b{re.escape(cs)}\b", out_text[:1800]) for cs in list(contract_syms)[:6] if len(cs) >= 3):
-        score += 0.30
+        score += _CFG.cosil_contract_overlap_weight
         reasons.append("contract_text_overlap")
 
     visible_set = {_norm_locate_node(v) for v in (activity.get("visible_nodes") or ())}
     if norm_target in visible_set or norm_path in visible_set or any(norm_target and (norm_target in v or v in norm_target) for v in visible_set):
-        score += 0.35
+        score += _CFG.cosil_frontier_hit_weight
         reasons.append("frontier_hit")
 
     if focused_reread:
-        score += 0.30
+        score += _CFG.cosil_focused_reread_weight
         reasons.append("focused_reread")
 
     if structured_hint or (
@@ -178,19 +168,19 @@ def _score_nav_observation(
         and isinstance(parsed_json, dict)
         and parsed_json.get("structure_tree")
     ):
-        score += 0.25
+        score += _CFG.cosil_ckg_structured_weight
         reasons.append("ckg_structured")
 
     ckg = graph_provider if graph_provider is not None else (getattr(state, "ckg", None) if state is not None else None)
     stopwords = _resolve_stopwords(ckg)
-    if sym_base and sym_base in stopwords and sym_base not in dyn_syms and sym_base not in contract_syms:
-        score -= 0.35
+    if sym_base and sym_base in stopwords and sym_base not in contract_syms:
+        score += _CFG.cosil_generic_stopword_penalty
         reasons.append("generic_stopword")
     if (norm_path and norm_path in falsified) or (norm_target and norm_target in falsified):
-        score -= 0.50
+        score += _CFG.cosil_falsified_node_penalty
         reasons.append("falsified_node")
 
-    if not (dyn_files or dyn_syms or ref_files or contract_syms):
+    if not (ref_files or contract_syms):
         reasons.append("blind_no_anchors")
 
     return round(score, 3), reasons
@@ -221,6 +211,17 @@ def _expand_visible_from_payload(
         ftype = str(ti.get("for_type") or "").strip()
         if tpath and ftype and not _is_non_prod_path(tpath):
             _add_unique_capped(visible, f"{tpath}:{ftype}", cap=10, exclude=excluded)
+    for nb_path in list(parsed_json.get("imports_from") or ()) + list(parsed_json.get("imported_by") or ()):
+        clean_nb = _norm_locate_node(str(nb_path or ""))
+        if clean_nb and not _is_non_prod_path(clean_nb):
+            _add_unique_capped(visible, clean_nb, cap=10, exclude=excluded)
+    for cons in list(parsed_json.get("enum_match_consumers") or ()) + list(parsed_json.get("struct_literal_consumers") or ()):
+        if not isinstance(cons, dict):
+            continue
+        cpath = _norm_locate_node(str(cons.get("path") or ""))
+        cfn = str(cons.get("caller") or "").strip()
+        if cpath and not _is_non_prod_path(cpath):
+            _add_unique_capped(visible, f"{cpath}:{cfn or cons.get('line', 1)}", cap=10, exclude=excluded)
 
 
 def _update_nav_frontier(
@@ -248,7 +249,8 @@ def _update_nav_frontier(
             obj = json.loads(out_text)
             if isinstance(obj, dict):
                 parsed_json = obj
-        except Exception:
+        except Exception as exc:
+            _common.record_internal_warning(None, "cosil.parse_neighborhood_json", exc, blackboard=blackboard)
             parsed_json = None
 
     ckg = graph_provider if graph_provider is not None else (getattr(state, "ckg", None) if state is not None else None)
@@ -262,7 +264,8 @@ def _update_nav_frontier(
                 exclude_tests=True,
                 limit=10,
             )
-        except Exception:
+        except Exception as exc:
+            _common.record_internal_warning(None, "cosil.expand_frontier_neighbors", exc, blackboard=blackboard)
             expansion = None
 
     norm_path = _norm_locate_node(path)
@@ -306,11 +309,11 @@ def _update_nav_frontier(
         and "generic_stopword" not in reasons
         and "falsified_node" not in reasons
     )
-    keep_shared = (score >= 0.25) or warm_keep or blind_or_nockg_keep
+    keep_shared = (score >= _CFG.cosil_keep_threshold) or warm_keep or blind_or_nockg_keep
 
     if not keep_shared:
         if norm_key:
-            _add_unique_capped(pruned, norm_key, cap=24)
+            _add_unique_capped(pruned, norm_key, cap=_CFG.cosil_pruned_nodes_cap)
         if tool_name in ("inspect_rust_neighborhood", "rust_symbols") and visible and "[Soft Pruner:" not in out_text:
             top_v = ", ".join(visible[:4])
             return False, (
@@ -355,12 +358,12 @@ def _update_nav_frontier(
                     mfn = str(mh.get("caller") or "").strip()
                     if mpath and not _is_non_prod_path(mpath):
                         _add_unique_capped(visible, f"{mpath}:{mfn or mh.get('line', 1)}", cap=10, exclude=excluded)
-            except Exception:
-                pass
+            except Exception as exc:
+                _common.record_internal_warning(None, "cosil.enum_match_consumers", exc, blackboard=blackboard)
     elif tool_name == "inspect_rust_neighborhood" and isinstance(parsed_json, dict):
         _expand_visible_from_payload(visible, parsed_json, excluded=excluded, stopwords=stopwords)
         defs_for_enum = parsed_json.get("definitions") or parsed_json.get("items") or []
-        if ckg is not None and defs_for_enum and isinstance(defs_for_enum[0], dict):
+        if "enum_match_consumers" not in parsed_json and ckg is not None and defs_for_enum and isinstance(defs_for_enum[0], dict):
             try:
                 match_hits = _rust_impact.enum_match_consumers_for_defs(ckg, [defs_for_enum[0]], limit=4)
                 for mh in match_hits:
@@ -368,8 +371,8 @@ def _update_nav_frontier(
                     mfn = str(mh.get("caller") or "").strip()
                     if mpath and not _is_non_prod_path(mpath):
                         _add_unique_capped(visible, f"{mpath}:{mfn or mh.get('line', 1)}", cap=10, exclude=excluded)
-            except Exception:
-                pass
+            except Exception as exc:
+                _common.record_internal_warning(None, "cosil.enum_match_consumers", exc, blackboard=blackboard)
 
     if visible and "[Graph Frontier (visible_nodes):" not in out_text:
         if tool_name == "inspect_rust_neighborhood":
@@ -484,8 +487,6 @@ def _build_nav_wrapup_context(
     wrap_msg: str,
 ) -> list[dict[str, str]]:
     """CoSIL clean short-context wrap-up input (replaces bloated full conversation compression)."""
-    dyn_obs = _rust_slicer.extract_dynamic_observations(state) if state is not None else (blackboard.get("dynamic_observations") or {})
-    repro_status = "reproduced" if (state is not None and getattr(state, "reproduced", lambda: False)()) else "not_reproduced"
     raw_ctx = list(activity.get("context_nodes") or blackboard.get("locate_context_nodes") or ())
     rs_ctx = [cn for cn in raw_ctx if str(cn.get("path") or "").endswith(".rs")]
     ctx_lines = [
@@ -514,7 +515,6 @@ def _build_nav_wrapup_context(
     parts = [
         f"Issue Summary:\n{issue[:950]}",
         f"Issue Anchors: symbols={issue_contract.get('requested_symbols', [])[:15]}, files={issue_contract.get('referenced_files', [])[:8]}",
-        f"Dynamic Reproduction ({repro_status}): failed_tests={dyn_obs.get('failed_tests', [])[:4]}, frames={dyn_obs.get('frames', [])[:4]}",
     ]
     if ctx_lines:
         parts.append("Verified Graph Context Nodes:\n" + "\n".join(ctx_lines))
@@ -568,7 +568,7 @@ def _run_nav_reflective_alignment(
     nav_holder["payload"] = None
     align_prompt = (
         "Reflective Localization Alignment (final single step):\n"
-        "Review the candidate chains below against the Verified Graph Context Nodes and Dynamic Reproduction observations.\n"
+        "Review the candidate chains below against the Verified Graph Context Nodes.\n"
         "- Prune bystander chains if one chain is clearly backed by direct code/backtrace evidence (set needs_architecture_planning=False if single-file root is clear).\n"
         "- If two chains remain genuinely indistinguishable, keep both in candidate_chains, set unresolved_chain_ids, and explain why.\n"
         "- Ensure every root_candidate ChainNode cites concrete evidence and accurate CKG path/symbol/spans.\n\n"
@@ -621,3 +621,6 @@ def _run_nav_reflective_alignment(
             )
         return aligned_payload
     return nav_payload
+
+
+_hooks.register_layer(globals(), ["observe_navigation_tool", "_run_nav_reflective_alignment"])

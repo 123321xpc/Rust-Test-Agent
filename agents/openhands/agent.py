@@ -35,6 +35,7 @@ _TOOLS = _load_mod("openhands_tools", Path(__file__).with_name("tools.py"))
 
 TraceHTTPClient = _SUPPORT.TraceHTTPClient
 IsolatedRepoWorkspace = _SUPPORT.IsolatedRepoWorkspace
+resolve_llm_timeout = _SUPPORT.resolve_llm_timeout
 
 
 def _compress_messages(messages: list[Any], keep_recent_tools: int = 8) -> list[Any]:
@@ -77,7 +78,7 @@ def run_agent(
         tools, state = _TOOLS.make_tools(workspace)
         tool_map = {t.name: t for t in tools}
 
-        client = TraceHTTPClient(trace, max_calls=max_api_calls)
+        client = TraceHTTPClient(trace, max_calls=max_api_calls, base_url=base_url)
         state.set_budget(client)
         try:
             llm = ChatOpenAI(
@@ -85,7 +86,7 @@ def run_agent(
                 api_key=api_key,
                 base_url=base_url,
                 temperature=0,
-                timeout=180,
+                timeout=resolve_llm_timeout(base_url),
                 max_retries=3,
                 http_client=client,
             )

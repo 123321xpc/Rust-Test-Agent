@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Freeze the balanced 50-task test set."""
+"""Freeze the 50-task test set under Rule H difficulty stratification."""
 import hashlib
+import importlib.util
 import json
 import re
 import subprocess
@@ -10,16 +11,17 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = Path(__file__).resolve().parents[2]
 TEST_TASK_COUNT = 50
-SMALL_TASK_COUNT = 24
-MEDIUM_TASK_COUNT = 20
-LARGE_TASK_COUNT = 6
+EXPECTED_TIER_COUNTS = {
+    'Easy': 16,
+    'Medium': 23,
+    'Hard': 11,
+}
 EXPECTED_SOURCE_IMAGE_COUNT = 110
 MIN_TOOLCHAIN_VERSION = (1, 40)
-SELECTION = ('24 small patches (at most 15 changed lines), 20 medium patches '
-             '(16-150 changed lines), and 6 large patches (>150 changed lines); '
-             'ten small tasks chosen from already-cached candidate images and three '
-             'additional small task images built through the configured proxy; selected '
-             'Cargo toolchains are Rust 1.40 or newer')
+SELECTION = (
+    '50 tasks stratified under Rule H (16 Easy, 23 Medium, 11 Hard); '
+    'selected Cargo toolchains are Rust 1.40 or newer'
+)
 SELECTED_INSTANCE_IDS = (
     'BurntSushi__ripgrep-2209',
     'ast-grep__ast-grep-1558',
@@ -73,6 +75,10 @@ SELECTED_INSTANCE_IDS = (
     'tracel-ai__burn-815',
 )
 
+_diff_spec = importlib.util.spec_from_file_location('suite_difficulty', ROOT / 'suites/common/difficulty.py')
+_difficulty = importlib.util.module_from_spec(_diff_spec)
+_diff_spec.loader.exec_module(_difficulty)
+
 
 def toolchain_version(task):
     match = re.match(r'^(\d+)\.(\d+)', task['rust_toolchain'])
@@ -81,12 +87,8 @@ def toolchain_version(task):
     return tuple(map(int, match.groups()))
 
 
-def patch_size(line_count):
-    return 'small' if line_count <= 15 else 'medium' if line_count <= 150 else 'large'
-
-
 def select_tasks(tasks):
-    """Return the explicit frozen selection after checking its size/toolchain contract."""
+    """Return the explicit frozen selection after checking Rule H difficulty and toolchain contracts."""
     by_id = {}
     for task in tasks:
         iid = task['instance_id']
@@ -101,35 +103,21 @@ def select_tasks(tasks):
 
     selected = [by_id[iid] for iid in SELECTED_INSTANCE_IDS]
     for task in selected:
-        expected_size = patch_size(task['patch_changed_lines'])
-        if task['size'] != expected_size:
-            raise ValueError(f"{task['instance_id']}: size does not match changed-line count")
+        diff = task['difficulty']
+        m = diff['metrics']
+        expected_tier = _difficulty.classify_tier(
+            m['eff_lines'], m['eff_files'], m['eff_hunks'], m['has_anchor']
+        )
+        if diff['tier'] != expected_tier:
+            raise ValueError(f"{task['instance_id']}: tier does not match Rule H metrics")
         if toolchain_version(task) < MIN_TOOLCHAIN_VERSION:
             raise ValueError(f"{task['instance_id']}: Rust toolchain is older than 1.40")
-    counts = Counter(task['size'] for task in selected)
-    expected_counts = Counter({
-        'small': SMALL_TASK_COUNT,
-        'medium': MEDIUM_TASK_COUNT,
-        'large': LARGE_TASK_COUNT,
-    })
-    if counts != expected_counts:
-        raise ValueError(f'Expected {SMALL_TASK_COUNT} small, {MEDIUM_TASK_COUNT} medium, and {LARGE_TASK_COUNT} large tasks; found {dict(counts)}')
+    counts = dict(Counter(task['difficulty']['tier'] for task in selected))
+    if counts != EXPECTED_TIER_COUNTS:
+        raise ValueError(f'Expected tier counts {EXPECTED_TIER_COUNTS}; found {counts}')
     if len({task['image'] for task in selected}) != TEST_TASK_COUNT:
         raise ValueError('Frozen selection must contain 50 distinct task images')
     return sorted(selected, key=lambda task: task['instance_id'])
-
-
-def changed_lines(patch):
-    in_hunk = False
-    count = 0
-    for line in patch.splitlines():
-        if line.startswith('diff --git '):
-            in_hunk = False
-        elif line.startswith('@@ '):
-            in_hunk = True
-        elif in_hunk and line.startswith(('+', '-')):
-            count += 1
-    return count
 
 
 def build_manifest(images, rows, validation, bug_reports):
@@ -169,15 +157,31 @@ def build_manifest(images, rows, validation, bug_reports):
         match = re.match(r'^.*:pr-\d+-rust-(.+)-[0-9a-f]{12}-[0-9a-f]{10}$', image)
         if not match:
             raise ValueError(f'Cannot parse toolchain from {image}')
-        size = changed_lines(row.get('patch') or '')
-        tasks.append({'instance_id': iid, 'repo': row['repo'], 'base_commit': row['base_commit'],
-                      'image': image, 'rust_toolchain': match.group(1),
-                      'patch_changed_lines': size, 'size': patch_size(size)})
+        tasks.append({
+            'instance_id': iid,
+            'repo': row['repo'],
+            'base_commit': row['base_commit'],
+            'image': image,
+            'rust_toolchain': match.group(1),
+            'difficulty': _difficulty.classify_task(row),
+        })
     expected_candidates = EXPECTED_SOURCE_IMAGE_COUNT - len(excluded_ids)
     if len(tasks) != expected_candidates or len({t['instance_id'] for t in tasks}) != expected_candidates:
         raise ValueError(f'Expected {expected_candidates} distinct non-validation candidate tasks')
-    return {'version': 1, 'source_image_count': len(images), 'selection': SELECTION,
-            'validation_instance_ids': sorted(excluded_ids), 'tasks': select_tasks(tasks)}
+    selected = select_tasks(tasks)
+    tier_counts = {
+        tier: sum(1 for t in selected if t['difficulty']['tier'] == tier)
+        for tier in _difficulty.TIER_ORDER
+    }
+    return {
+        'version': 3,
+        'source_image_count': len(images),
+        'selection': SELECTION,
+        'difficulty_scheme': _difficulty.RULE_H_SCHEME,
+        'tier_counts': tier_counts,
+        'validation_instance_ids': sorted(excluded_ids),
+        'tasks': selected,
+    }
 
 
 def main():

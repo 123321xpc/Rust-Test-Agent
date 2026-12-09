@@ -1,21 +1,60 @@
-import importlib.util
-"""Run Cargo and classify structured rustc diagnostics for the test agent."""
+"""Run Cargo and classify, compact, snippet-attach, and enrich rustc diagnostics."""
 
+from __future__ import annotations
+
+import importlib.util
 import json
-import os
 import re
 import subprocess
+import sys
+import time
 from pathlib import Path
+from typing import Any, Callable
 
 from langchain_core.tools import tool
 
+_loader = sys.modules.get("_dsh_impr_loader")
+if _loader is None:
+    _spec = importlib.util.spec_from_file_location("_dsh_impr_loader", Path(__file__).with_name("_loader.py"))
+    _loader = importlib.util.module_from_spec(_spec)
+    sys.modules["_dsh_impr_loader"] = _loader
+    _spec.loader.exec_module(_loader)
+
+_config_mod = _loader.load_locate_module("config.py")
+_regex_mod = _loader.load_locate_module("regex_catalog.py")
+_sem_diag_mod = _loader.load_locate_module("ckg/semantic_diagnostics.py")
+
+_CFG = _config_mod.DEFAULT_CONFIG
+_ERR_CFG = _CFG.errors
+_DIAG_CFG = _CFG.diag_slicer
+
 # Error codes take precedence over wording, which can change across compiler versions.
-_CODES = {
-    "ownership_move": {"E0382", "E0507", "E0508", "E0509"},
-    "borrow_conflict": {"E0499", "E0500", "E0501", "E0502", "E0503", "E0505", "E0506", "E0596"},
-    "lifetime": {"E0106", "E0310", "E0311", "E0495", "E0515", "E0521", "E0597", "E0621"},
-    "trait_bound": {"E0277", "E0276", "E0271"},
-    "type_mismatch": {"E0308"},
+_CODES = {k: set(v) for k, v in _ERR_CFG.category_codes.items()}
+_REMEDIATION_HINTS = dict(_ERR_CFG.remediation_hints)
+_CODE_HINTS = dict(_ERR_CFG.code_hints)
+_CASCADE_ERROR_CODES = _ERR_CFG.cascade_error_codes
+
+_SHARED_DIAG_MASK_CACHE: dict[Path, dict] = {}
+_SPAN_KEYS = (
+    "file_name", "line_start", "line_end", "column_start", "column_end",
+    "is_primary", "label", "suggested_replacement", "suggestion_applicability",
+)
+_CHILD_SPAN_KEYS = (
+    "file_name", "line_start", "line_end", "column_start", "column_end",
+    "label", "suggested_replacement", "suggestion_applicability",
+)
+_CKG_LOOKUP_CODES = frozenset({"E0425", "E0412", "E0405", "E0432", "E0433", "E0599"})
+_IDENT_VALID_RE = re.compile(r"^[A-Za-z_]\w*$")
+_E0599_RE = re.compile(
+    r"(?:no method|no function or associated item) named `([^`]+)` found for (?:type|struct|enum|trait|reference|union) `([^`]+)`"
+)
+_E0308_RE = re.compile(r"expected (?:struct |enum |type )?`([^`]+)`, found (?:struct |enum |type )?`([^`]+)`")
+_UNRESOLVED_PATTERNS: dict[str, tuple[re.Pattern[str], bool]] = {
+    "E0425": (re.compile(r"cannot find (?:value|function|macro) `([^`]+)` in this scope"), False),
+    "E0412": (re.compile(r"cannot find type `([^`]+)` in this scope"), False),
+    "E0405": (re.compile(r"cannot find trait `([^`]+)` in this scope"), False),
+    "E0432": (re.compile(r"unresolved import `([^`]+)`"), True),
+    "E0433": (re.compile(r"failed to resolve: use of undeclared (?:crate or module|type) `([^`]+)`"), False),
 }
 
 
@@ -39,46 +78,42 @@ def classify_diagnostic(message):
     return "other"
 
 
-_REMEDIATION_HINTS = {
-    "ownership_move": "Value was moved. Consider borrowing (&/&mut), cloning (.clone()) if Clone is implemented, or restructuring usage before the move.",
-    "borrow_conflict": "Conflicting mutable/immutable borrow. Try narrowing borrow scope, separating read/write operations, or using interior mutability if needed.",
-    "lifetime": "Lifetime mismatch or reference outlives referent. Check if an owned value should be stored, or adjust lifetime annotations on the struct/function.",
-    "trait_bound": "Required trait bound is unsatisfied. Check if the type needs deriving/implementing the trait, an in-scope import (`use ...`), or a where clause.",
-    "type_mismatch": "Types do not match. Check expected vs found types, Result/Option unwrapping (.unwrap()/?), or conversions (.into(), as, deref).",
-}
-
-_CODE_HINTS = {
-    "E0599": "No method found on type. Check if the required trait is in scope (`use ...`), or if a deref/conversion is missing.",
-    "E0425": "Unresolved name. Check `use` imports, typo, or feature flags.",
-    "E0433": "Unresolved module or crate. Check `use` path, extern crate, or Cargo.toml dependencies.",
-    "E0432": "Unresolved import. Verify the crate name, module path, or re-exports in src/lib.rs, and check if a feature flag is needed in Cargo.toml.",
-    "E0412": "Type name not in scope. Check if `use ...` is missing or if the type requires a generic parameter.",
-    "E0405": "Trait not in scope. Check if `use ...` is needed to bring the trait into scope before using or implementing it.",
-    "E0753": "Inner doc comment `//!` or attribute `#![...]` used in an invalid context. Inner attributes must appear at the top of the file before other items.",
-    "E0282": "Type cannot be inferred. Add an explicit type annotation (e.g. `let x: TargetType = ...` or `::<Type>`).",
-    "E0061": "Mismatched number of function arguments. Inspect the function signature with rust_symbols(name=..., kind='fn').",
-    "E0407": "Method definition not in trait. Verify method name spelling and check the trait definition.",
-    "E0616": "Field is private. Use public accessor methods or add visibility in the defining module.",
-    "E0624": "Associated item is private. Check item visibility or use public constructor/methods.",
-    "E0609": "No such field on type. Check exact struct fields or accessor methods in Type Context.",
-    "E0560": "Unknown struct field in literal/pattern. Check exact struct field names in Type Context.",
-    "E0063": "Missing struct field(s) in initializer. Supply all required fields or use an existing constructor.",
-}
-
-
 def get_remediation_hint(category: str, code: str | None, message: str | None) -> str | None:
     if code in _CODE_HINTS:
         return _CODE_HINTS[code]
     return _REMEDIATION_HINTS.get(category)
 
 
-def _compact_span(span, keys):
+def _compact_expansion(exp, depth: int = 0):
+    max_depth = int(getattr(_DIAG_CFG, "macro_expansion_max_depth", 4))
+    if not isinstance(exp, dict) or depth >= max_depth:
+        return None
+    out = {}
+    m_name = exp.get("macro_decl_name")
+    if m_name:
+        out["macro_decl_name"] = m_name
+    cs = exp.get("span")
+    if isinstance(cs, dict):
+        out["span"] = _compact_span(cs, _CHILD_SPAN_KEYS, include_expansion=True, exp_depth=depth + 1)
+    ds = exp.get("def_site_span")
+    if isinstance(ds, dict):
+        c_ds = _compact_span(ds, _CHILD_SPAN_KEYS, include_expansion=False)
+        if c_ds:
+            out["def_site_span"] = c_ds
+    return out or None
+
+
+def _compact_span(span, keys, *, include_expansion: bool = True, exp_depth: int = 0):
     out = {}
     for k in keys:
         val = span.get(k)
         if val is None or (k == "is_primary" and not val) or (k == "label" and val == ""):
             continue
         out[k] = val
+    if include_expansion and isinstance(span.get("expansion"), dict):
+        comp_exp = _compact_expansion(span["expansion"], depth=exp_depth)
+        if comp_exp:
+            out["expansion"] = comp_exp
     return out
 
 
@@ -91,14 +126,7 @@ def _is_redundant_child(child_msg: str) -> bool:
 
 
 def _simplify(message):
-    spans = [
-        _compact_span(
-            span,
-            ("file_name", "line_start", "line_end", "column_start", "column_end", "is_primary", "label", "suggested_replacement", "suggestion_applicability"),
-        )
-        for span in message.get("spans", [])
-    ]
-
+    spans = [_compact_span(span, _SPAN_KEYS) for span in message.get("spans", [])]
     category = classify_diagnostic(message)
     code = (message.get("code") or {}).get("code")
     level = message.get("level")
@@ -138,10 +166,7 @@ def _simplify(message):
         c_msg = child.get("message") or ""
         if _is_redundant_child(c_msg) and not child.get("spans"):
             continue
-        c_spans = [
-            _compact_span(s, ("file_name", "line_start", "column_start", "suggested_replacement", "suggestion_applicability"))
-            for s in child.get("spans", [])
-        ]
+        c_spans = [_compact_span(s, _CHILD_SPAN_KEYS) for s in child.get("spans", [])]
         c_entry = {"level": child.get("level"), "message": child.get("message")}
         if c_spans:
             c_entry["spans"] = c_spans
@@ -171,7 +196,11 @@ def _is_summary_diagnostic(diag):
     return any(phrase in text for phrase in ("aborting due to", "warning emitted", "warnings emitted", "previous error"))
 
 
-def compact_diagnostics(diagnostics, max_warnings=10, max_errors=12):
+def compact_diagnostics(
+    diagnostics,
+    max_warnings: int = _DIAG_CFG.max_warnings,
+    max_errors: int = _DIAG_CFG.max_errors,
+):
     """Prioritize error diagnostics, deduplicate exact copies, cluster cascading errors,
     and cap repetitive warnings to save context."""
     non_summary = [d for d in diagnostics if not _is_summary_diagnostic(d)]
@@ -179,7 +208,7 @@ def compact_diagnostics(diagnostics, max_warnings=10, max_errors=12):
     has_errors = any(d.get("level") == "error" for d in items)
     if has_errors:
         items = [d for d in items if d.get("level") == "error"] + [d for d in items if d.get("level") != "error"]
-    warning_budget = min(max_warnings, 5) if has_errors else max_warnings
+    warning_budget = min(max_warnings, _DIAG_CFG.warning_budget_with_errors) if has_errors else max_warnings
     error_count = 0
     warning_count = 0
     kept = []
@@ -210,12 +239,12 @@ def compact_diagnostics(diagnostics, max_warnings=10, max_errors=12):
             cluster_key = (code, msg_text) if (code or msg_text) else None
             if cluster_key is not None:
                 cur_count = cluster_counts.get(cluster_key, 0)
-                if cur_count >= 2:
+                if cur_count >= _DIAG_CFG.cluster_min_count:
                     rep = cluster_first.get(cluster_key)
                     if rep is not None and file_name and line_start:
                         loc = f"{file_name}:{line_start}"
                         also_at = rep.setdefault("also_at", [])
-                        if len(also_at) < 8 and loc not in also_at:
+                        if len(also_at) < _DIAG_CFG.cluster_also_at_cap and loc not in also_at:
                             also_at.append(loc)
                     omitted += 1
                     cluster_counts[cluster_key] = cur_count + 1
@@ -244,54 +273,62 @@ def compact_diagnostics(diagnostics, max_warnings=10, max_errors=12):
     return kept, omitted
 
 
-def clean_cargo_stderr(stderr: str, max_chars: int = 2000) -> str:
+def clean_cargo_stderr(stderr: str, max_chars: int = _DIAG_CFG.clean_stderr_max_chars) -> str:
     """Strip repetitive Cargo compilation progress lines while preserving actual errors/warnings."""
     if not stderr:
         return ""
     lines = stderr.splitlines()
-    filtered = [
-        line for line in lines
-        if not re.match(r"^\s*(?:Compiling|Checking|Downloading|Downloaded|Updating|Fresh|Locking)\s+", line)
-    ]
+    filtered = [line for line in lines if not _regex_mod.CARGO_PROGRESS_LINE_RE.match(line)]
     cleaned = "\n".join(filtered).strip()
     if not cleaned:
         cleaned = "\n".join(lines[-6:]).strip()
     return cleaned[-max_chars:]
 
 
-def attach_diagnostic_snippets(diagnostics, root, manifest_dir=None, context_lines=2, max_total_chars=4000):
-    """Inline source code snippets around primary and child spans for error diagnostics."""
-    root_path = Path(root).resolve()
-    file_cache = {}
-    total_chars = 0
+class SourceSpanReader:
+    """Shared path resolver and line cache for repository diagnostic spans."""
 
-    def get_file_lines(file_path: Path):
-        if file_path not in file_cache:
-            try:
-                file_cache[file_path] = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
-            except OSError:
-                file_cache[file_path] = None
-        return file_cache[file_path]
+    def __init__(self, root: Path | None, manifest_dir: Path | None = None):
+        self.root_path = Path(root).resolve() if root else None
+        self.manifest_dir = Path(manifest_dir).resolve() if manifest_dir is not None else None
+        self._file_cache: dict[Path, list[str] | None] = {}
 
-    def resolve_span_file(fname: str) -> Path | None:
-        if not fname or fname.startswith("<"):
+    def resolve_span_file(self, fname: str, *, skip_git: bool = False) -> Path | None:
+        if self.root_path is None or not fname or fname.startswith("<"):
             return None
         p = Path(fname)
-        candidates = []
-        if p.is_absolute():
-            candidates.append(p.resolve())
-        else:
-            candidates.append((root_path / p).resolve())
-            if manifest_dir is not None:
-                candidates.append((Path(manifest_dir).resolve() / p).resolve())
+        candidates = [p.resolve()] if p.is_absolute() else [(self.root_path / p).resolve()]
+        if not p.is_absolute() and self.manifest_dir is not None:
+            candidates.append((self.manifest_dir / p).resolve())
         for candidate in candidates:
             try:
-                if candidate.is_file() and candidate.is_relative_to(root_path):
-                    if not any(part.lower() == ".git" for part in candidate.relative_to(root_path).parts):
-                        return candidate
+                if candidate.is_file() and candidate.is_relative_to(self.root_path):
+                    if skip_git and any(part.lower() == ".git" for part in candidate.relative_to(self.root_path).parts):
+                        continue
+                    return candidate
             except OSError:
                 continue
         return None
+
+    def get_file_lines(self, file_path: Path) -> list[str] | None:
+        if file_path not in self._file_cache:
+            try:
+                self._file_cache[file_path] = file_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                self._file_cache[file_path] = None
+        return self._file_cache[file_path]
+
+
+def attach_diagnostic_snippets(
+    diagnostics,
+    root,
+    manifest_dir=None,
+    context_lines: int = _DIAG_CFG.snippet_context_lines,
+    max_total_chars: int = _DIAG_CFG.snippet_max_total_chars,
+):
+    """Inline source code snippets around primary and child spans for error diagnostics."""
+    reader = SourceSpanReader(root, manifest_dir)
+    total_chars = 0
 
     for diag in diagnostics:
         if diag.get("level") != "error" or total_chars >= max_total_chars:
@@ -299,7 +336,6 @@ def attach_diagnostic_snippets(diagnostics, root, manifest_dir=None, context_lin
 
         seen_windows = set()
         spans_to_enrich = []
-        # Primary spans first, then other direct spans, then up to 2 child spans
         primary = [s for s in diag.get("spans", []) if s.get("is_primary")]
         secondary = [s for s in diag.get("spans", []) if not s.get("is_primary")]
         spans_to_enrich.extend(primary + secondary)
@@ -321,19 +357,17 @@ def attach_diagnostic_snippets(diagnostics, root, manifest_dir=None, context_lin
             l_end = span.get("line_end") or l_start
             if not fname or not isinstance(l_start, int) or l_start < 1:
                 continue
-            target_file = resolve_span_file(fname)
+            target_file = reader.resolve_span_file(fname, skip_git=True)
             if target_file is None:
                 continue
-            lines = get_file_lines(target_file)
-            if not lines:
+            lines = reader.get_file_lines(target_file)
+            if not lines or l_start > len(lines):
                 continue
             total_lines = len(lines)
-            if l_start > total_lines:
-                continue
             w_start = max(1, l_start - context_lines)
             w_end = min(total_lines, l_end + context_lines)
-            if w_end - w_start >= 12:
-                w_end = min(total_lines, w_start + 11)
+            if w_end - w_start >= _DIAG_CFG.snippet_max_window_span:
+                w_end = min(total_lines, w_start + _DIAG_CFG.snippet_max_window_span - 1)
 
             win_key = (target_file, w_start, w_end)
             if win_key in seen_windows:
@@ -341,11 +375,12 @@ def attach_diagnostic_snippets(diagnostics, root, manifest_dir=None, context_lin
             seen_windows.add(win_key)
 
             snippet_lines = []
+            max_line_chars = _DIAG_CFG.snippet_line_max_chars
             for ln in range(w_start, w_end + 1):
                 marker = ">" if (l_start <= ln <= l_end) else " "
                 text = lines[ln - 1]
-                if len(text) > 180:
-                    text = text[:177] + "..."
+                if len(text) > max_line_chars:
+                    text = text[: max_line_chars - 3] + "..."
                 snippet_lines.append(f"{marker} {ln:4d}: {text}")
 
             snippet = "\n".join(snippet_lines)
@@ -354,45 +389,31 @@ def attach_diagnostic_snippets(diagnostics, root, manifest_dir=None, context_lin
                 total_chars += len(snippet)
 
 
+class _EnrichmentContext:
+    def __init__(
+        self,
+        *,
+        root: Path,
+        symbols_module: Any,
+        ckg: Any,
+        manifest_dir: Path | None,
+        mask_cache: dict,
+        deadline: float | None,
+    ):
+        self.root = root
+        self.symbols_module = symbols_module
+        self.ckg = ckg
+        self.manifest_dir = manifest_dir
+        self.mask_cache = mask_cache
+        self.deadline = deadline
+        self.enriched_count = 0
+        self.seen_queries: set[tuple[str, ...]] = set()
+        self.seen_type_ctx: set[str] = set()
 
-_SHARED_DIAG_MASK_CACHE: dict[Path, dict] = {}
-
-
-def enrich_diagnostic_symbol_lookup(
-    diagnostics: list[dict],
-    root: Path,
-    symbols_module=None,
-    ckg=None,
-    manifest_dir: Path | None = None,
-    mask_cache: dict | None = None,
-    time_budget_sec: float = 5.0,
-    max_diags: int = 5,
-):
-    """Enrich compiler error diagnostics with cached, deadline-bounded symbol lookup and guidance."""
-    import time as _time
-
-    if not diagnostics or not root:
-        return
-    if time_budget_sec is not None and time_budget_sec <= 0:
-        return
-    if symbols_module is None:
-        try:
-            spec = importlib.util.spec_from_file_location("rust_symbols_lookup", Path(__file__).with_name("rust_symbols.py"))
-            symbols_module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(symbols_module)
-        except Exception:
-            return
-
-    resolved_root = Path(root).resolve()
-    if mask_cache is None:
-        mask_cache = _SHARED_DIAG_MASK_CACHE.setdefault(resolved_root, {})
-    deadline = _time.monotonic() + time_budget_sec if time_budget_sec and time_budget_sec > 0 else None
-    enriched_count = 0
-    seen_queries: set[tuple[str, ...]] = set()
-    seen_type_ctx: set[str] = set()
-
-    def _append_type_context(raw_types: list[str], q_terms: list[str], target_info: list[str], *, max_types: int = 1, max_methods: int = 8) -> None:
-        if ckg is None or not hasattr(ckg, "extract_type_context"):
+    def append_type_context(
+        self, raw_types: list[str], q_terms: list[str], target_info: list[str], *, max_types: int = 1, max_methods: int = 8,
+    ) -> None:
+        if self.ckg is None or not hasattr(self.ckg, "extract_type_context"):
             return
         candidates: list[str] = []
         for rt in raw_types:
@@ -404,18 +425,18 @@ def enrich_diagnostic_symbol_lookup(
                 s = updated
             s = re.sub(r"^\s*(?:&(?:\s*'[A-Za-z_]\w*)?(?:\s*mut)?|\*(?:const|mut)|dyn\s+|impl\s+)+", "", s)
             leaf = s.split("::")[-1].strip().strip("()[] ").removeprefix("r#")
-            if leaf and re.match(r"^[A-Za-z_]\w*$", leaf) and leaf not in seen_type_ctx:
+            if leaf and _IDENT_VALID_RE.match(leaf) and leaf not in self.seen_type_ctx:
                 candidates.append(leaf)
         if not candidates:
             return
         try:
-            tc = ckg.extract_type_context(
+            tc = self.ckg.extract_type_context(
                 candidates,
                 query_terms=q_terms,
                 exclude_tests=True,
                 max_types=max_types,
                 max_methods_per_type=max_methods,
-                max_chars=700,
+                max_chars=_DIAG_CFG.lookup_type_ctx_max_chars,
                 allow_1hop_neighbors=False,
             )
         except Exception:
@@ -423,176 +444,231 @@ def enrich_diagnostic_symbol_lookup(
         if tc and tc.get("text"):
             for t in tc.get("types") or ():
                 if t.get("name"):
-                    seen_type_ctx.add(t["name"])
+                    self.seen_type_ctx.add(t["name"])
             target_info.append(f"[Auto-Lookup Type Context:\n{tc['text']}]")
 
+
+def _enrich_e0599(ctx: _EnrichmentContext, diag: dict, msg: str, lookup_info: list[str]) -> tuple[str | None, bool]:
+    m = _E0599_RE.search(msg)
+    if not m:
+        return None, False
+    fn_name, ty_name = m.group(1).strip(), m.group(2).strip()
+    qkey = ("E0599", fn_name, ty_name)
+    if qkey in ctx.seen_queries:
+        return None, True
+    ctx.seen_queries.add(qkey)
+    ctx.enriched_count += 1
+    matches = ctx.symbols_module.lookup_symbol_details(
+        ctx.root, name=fn_name, kind="fn", exact=True, max_results=3,
+        mask_cache=ctx.mask_cache, priority_dir=ctx.manifest_dir, deadline=ctx.deadline, ckg=ctx.ckg,
+    )
+    if matches:
+        top = matches[0]
+        enclosing = top.get("enclosing")
+        vis = top.get("vis", "private")
+        loc = f"{top['path']}:{top['line']}"
+        if enclosing:
+            lookup_info.append(
+                f"[Auto-Lookup: Method '{fn_name}' is defined in '{enclosing}' at {loc} (vis: {vis}). "
+                f"Ensure the enclosing trait/type is imported or check receiver type.]"
+            )
+        else:
+            lookup_info.append(
+                f"[Auto-Lookup: Function/method '{fn_name}' is defined at {loc} (vis: {vis}). "
+                f"Check if receiver type '{ty_name}' matches the definition.]"
+            )
+    ctx.append_type_context([ty_name], [fn_name], lookup_info, max_types=1, max_methods=8)
+    return fn_name, False
+
+
+def _enrich_struct_fields(ctx: _EnrichmentContext, diag: dict, msg: str, lookup_info: list[str]) -> tuple[str | None, bool]:
+    if ctx.ckg is None:
+        return None, False
+    code = diag.get("code")
+    ty_name = ""
+    q_fields: list[str] = []
+    if code == "E0609":
+        m = re.search(r"no field `([^`]+)` on type `([^`]+)`", msg)
+        if m:
+            q_fields, ty_name = [m.group(1).strip()], m.group(2).strip()
+    elif code == "E0560":
+        m = re.search(r"struct `([^`]+)` has no field named `([^`]+)`", msg)
+        if m:
+            ty_name, q_fields = m.group(1).strip(), [m.group(2).strip()]
+    else:
+        m = re.search(r"missing fields? (.+?) in initializer of `([^`]+)`", msg)
+        if m:
+            q_fields = re.findall(r"`([^`]+)`", m.group(1))
+            ty_name = m.group(2).strip()
+    if ty_name:
+        if (code, ty_name) in ctx.seen_queries:
+            return None, True
+        ctx.seen_queries.add((code, ty_name))
+        ctx.enriched_count += 1
+        ctx.append_type_context([ty_name], q_fields, lookup_info, max_types=1, max_methods=6)
+    return None, False
+
+
+def _enrich_e0308(ctx: _EnrichmentContext, diag: dict, msg: str, lookup_info: list[str]) -> tuple[str | None, bool]:
+    if ctx.ckg is None:
+        return None, False
+    text_blobs = [msg]
+    for sp in diag.get("spans") or ():
+        if sp.get("label"):
+            text_blobs.append(str(sp["label"]))
+    for ch in diag.get("children") or ():
+        if ch.get("message"):
+            text_blobs.append(str(ch["message"]))
+    m = _E0308_RE.search("\n".join(text_blobs))
+    if m:
+        exp_ty, found_ty = m.group(1).strip(), m.group(2).strip()
+        if ("E0308", exp_ty, found_ty) not in ctx.seen_queries:
+            ctx.seen_queries.add(("E0308", exp_ty, found_ty))
+            ctx.enriched_count += 1
+            ctx.append_type_context(
+                [exp_ty, found_ty],
+                ["new", "from", "into", "as", "to"],
+                lookup_info,
+                max_types=2,
+                max_methods=5,
+            )
+    return None, False
+
+
+def _enrich_unresolved_symbol(ctx: _EnrichmentContext, diag: dict, msg: str, lookup_info: list[str]) -> tuple[str | None, bool]:
+    code = str(diag.get("code") or "")
+    pat, split_path = _UNRESOLVED_PATTERNS[code]
+    m = pat.search(msg)
+    sym = None
+    if m:
+        sym = m.group(1).strip().split("::")[-1].strip("{}") if split_path else m.group(1).strip()
+    if sym and _IDENT_VALID_RE.match(sym):
+        if (code, sym) in ctx.seen_queries:
+            return sym, True
+        ctx.seen_queries.add((code, sym))
+        ctx.enriched_count += 1
+        matches = ctx.symbols_module.lookup_symbol_details(
+            ctx.root, name=sym, exact=True, max_results=3,
+            mask_cache=ctx.mask_cache, priority_dir=ctx.manifest_dir, deadline=ctx.deadline, ckg=ctx.ckg,
+        )
+        if matches:
+            top = matches[0]
+            vis = top.get("vis", "private")
+            kind = top.get("kind", "item")
+            loc = f"{top['path']}:{top['line']}"
+            vis_hint = (
+                " Note: pub(crate) items cannot be accessed from external tests/ (use an in-module test or re-export)."
+                if vis == "pub(crate)" else ""
+            )
+            lookup_info.append(f"[Auto-Lookup: '{sym}' ({kind}) is defined at {loc} (vis: {vis}).{vis_hint}]")
+        reexports = ctx.symbols_module.find_reexports(
+            ctx.root, symbol_name=sym, max_results=1,
+            mask_cache=ctx.mask_cache, priority_dir=ctx.manifest_dir, deadline=ctx.deadline, ckg=ctx.ckg,
+        )
+        if reexports:
+            r_top = reexports[0]
+            lookup_info.append(
+                f"[Auto-Lookup: '{sym}' is re-exported at {r_top['path']}:{r_top['line']} ('{r_top['reexport']}').]"
+            )
+    return sym, False
+
+
+def _enrich_e0277(ctx: _EnrichmentContext, diag: dict, msg: str, lookup_info: list[str]) -> tuple[str | None, bool]:
+    m = re.search(r"the trait bound `([^:]+): ([^`]+)` is not satisfied", msg)
+    if m:
+        ty_name, trait_name = m.group(1).strip(), m.group(2).strip()
+        base_trait = trait_name.split("<")[0].split("::")[-1].strip()
+        if _IDENT_VALID_RE.match(base_trait):
+            if ("E0277", base_trait) in ctx.seen_queries:
+                return None, True
+            ctx.seen_queries.add(("E0277", base_trait))
+            ctx.enriched_count += 1
+            impls = ctx.symbols_module.find_trait_implementations(
+                ctx.root, trait_name=base_trait, max_results=2,
+                mask_cache=ctx.mask_cache, priority_dir=ctx.manifest_dir, deadline=ctx.deadline, ckg=ctx.ckg,
+            )
+            if impls:
+                top = impls[0]
+                lookup_info.append(
+                    f"[Auto-Lookup: Trait '{base_trait}' has existing implementation at {top['path']}:{top['line']} ('{top['header']}'). "
+                    f"Check if '{ty_name}' needs implementing '{base_trait}' or deriving it.]"
+                )
+    return None, False
+
+
+DiagnosticEnricher = Callable[[_EnrichmentContext, dict, str, list[str]], tuple[str | None, bool]]
+
+_ENRICHER_REGISTRY: dict[str, DiagnosticEnricher] = {
+    "E0599": _enrich_e0599,
+    "E0609": _enrich_struct_fields,
+    "E0560": _enrich_struct_fields,
+    "E0063": _enrich_struct_fields,
+    "E0308": _enrich_e0308,
+    "E0425": _enrich_unresolved_symbol,
+    "E0412": _enrich_unresolved_symbol,
+    "E0405": _enrich_unresolved_symbol,
+    "E0432": _enrich_unresolved_symbol,
+    "E0433": _enrich_unresolved_symbol,
+    "E0277": _enrich_e0277,
+}
+
+
+def enrich_diagnostic_symbol_lookup(
+    diagnostics: list[dict],
+    root: Path,
+    symbols_module=None,
+    ckg=None,
+    manifest_dir: Path | None = None,
+    mask_cache: dict | None = None,
+    time_budget_sec: float = _DIAG_CFG.lookup_time_budget_sec,
+    max_diags: int = _DIAG_CFG.lookup_max_diags,
+):
+    """Enrich compiler error diagnostics with cached, deadline-bounded symbol lookup and guidance."""
+    if not diagnostics or not root:
+        return
+    if time_budget_sec is not None and time_budget_sec <= 0:
+        return
+    if symbols_module is None:
+        try:
+            symbols_module = _loader.load_locate_module("rust_symbols.py")
+        except Exception:
+            return
+
+    resolved_root = Path(root).resolve()
+    if mask_cache is None:
+        mask_cache = _SHARED_DIAG_MASK_CACHE.setdefault(resolved_root, {})
+    deadline = time.monotonic() + time_budget_sec if time_budget_sec and time_budget_sec > 0 else None
+    ctx = _EnrichmentContext(
+        root=root,
+        symbols_module=symbols_module,
+        ckg=ckg,
+        manifest_dir=manifest_dir,
+        mask_cache=mask_cache,
+        deadline=deadline,
+    )
+
+    reader = SourceSpanReader(root, manifest_dir)
+    semantic_on = bool(ckg is None or getattr(ckg, "semantic_enabled", True))
     for diag in diagnostics:
         if diag.get("level") != "error":
             continue
-        if enriched_count >= max_diags:
+        if ctx.enriched_count >= max_diags:
             break
-        if deadline is not None and _time.monotonic() >= deadline:
+        if deadline is not None and time.monotonic() >= deadline:
             break
         code = diag.get("code")
         msg = diag.get("message") or ""
-        lookup_info = []
-        sym = None
-        fn_name = None
+        lookup_info: list[str] = []
+        target_sym: str | None = None
 
-        # 1. E0599: No method found on type
-        if code == "E0599":
-            m = re.search(r"(?:no method|no function or associated item) named `([^`]+)` found for (?:type|struct|enum|trait|reference|union) `([^`]+)`", msg)
-            if m:
-                fn_name, ty_name = m.group(1).strip(), m.group(2).strip()
-                if (code, fn_name, ty_name) in seen_queries:
-                    continue
-                seen_queries.add((code, fn_name, ty_name))
-                enriched_count += 1
-                matches = symbols_module.lookup_symbol_details(
-                    root, name=fn_name, kind="fn", exact=True, max_results=3,
-                    mask_cache=mask_cache, priority_dir=manifest_dir, deadline=deadline,
-                )
-                if matches:
-                    top = matches[0]
-                    enclosing = top.get("enclosing")
-                    vis = top.get("vis", "private")
-                    loc = f"{top['path']}:{top['line']}"
-                    if enclosing:
-                        lookup_info.append(
-                            f"[Auto-Lookup: Method '{fn_name}' is defined in '{enclosing}' at {loc} (vis: {vis}). "
-                            f"Ensure the enclosing trait/type is imported or check receiver type.]"
-                        )
-                    else:
-                        lookup_info.append(
-                            f"[Auto-Lookup: Function/method '{fn_name}' is defined at {loc} (vis: {vis}). "
-                            f"Check if receiver type '{ty_name}' matches the definition.]"
-                        )
-                _append_type_context([ty_name], [fn_name], lookup_info, max_types=1, max_methods=8)
+        enricher = _ENRICHER_REGISTRY.get(code)
+        if enricher is not None:
+            target_sym, should_skip = enricher(ctx, diag, msg, lookup_info)
+            if should_skip:
+                continue
 
-        # 1b. E0609 / E0560 / E0063: Missing or invalid struct field
-        elif code in ("E0609", "E0560", "E0063") and ckg is not None:
-            ty_name = ""
-            q_fields: list[str] = []
-            if code == "E0609":
-                m = re.search(r"no field `([^`]+)` on type `([^`]+)`", msg)
-                if m:
-                    q_fields, ty_name = [m.group(1).strip()], m.group(2).strip()
-            elif code == "E0560":
-                m = re.search(r"struct `([^`]+)` has no field named `([^`]+)`", msg)
-                if m:
-                    ty_name, q_fields = m.group(1).strip(), [m.group(2).strip()]
-            else:
-                m = re.search(r"missing fields? (.+?) in initializer of `([^`]+)`", msg)
-                if m:
-                    q_fields = re.findall(r"`([^`]+)`", m.group(1))
-                    ty_name = m.group(2).strip()
-            if ty_name:
-                if (code, ty_name) in seen_queries:
-                    continue
-                seen_queries.add((code, ty_name))
-                enriched_count += 1
-                _append_type_context([ty_name], q_fields, lookup_info, max_types=1, max_methods=6)
-
-        # 1c. E0308: Mismatched types (surface repo type constructors/fields/conversions)
-        elif code == "E0308" and ckg is not None:
-            text_blobs = [msg]
-            for sp in diag.get("spans") or ():
-                if sp.get("label"):
-                    text_blobs.append(str(sp["label"]))
-            for ch in diag.get("children") or ():
-                if ch.get("message"):
-                    text_blobs.append(str(ch["message"]))
-            m = re.search(
-                r"expected (?:struct |enum |type )?`([^`]+)`, found (?:struct |enum |type )?`([^`]+)`",
-                "\n".join(text_blobs),
-            )
-            if m:
-                exp_ty, found_ty = m.group(1).strip(), m.group(2).strip()
-                if (code, exp_ty, found_ty) not in seen_queries:
-                    seen_queries.add((code, exp_ty, found_ty))
-                    enriched_count += 1
-                    _append_type_context(
-                        [exp_ty, found_ty],
-                        ["new", "from", "into", "as", "to"],
-                        lookup_info,
-                        max_types=2,
-                        max_methods=5,
-                    )
-
-        # 2. E0425, E0412, E0405, E0432, E0433: Unresolved names, types, traits, imports, modules
-        elif code in ("E0425", "E0412", "E0405", "E0432", "E0433"):
-            sym = None
-            if code == "E0425":
-                m = re.search(r"cannot find (?:value|function|macro) `([^`]+)` in this scope", msg)
-                if m: sym = m.group(1).strip()
-            elif code == "E0412":
-                m = re.search(r"cannot find type `([^`]+)` in this scope", msg)
-                if m: sym = m.group(1).strip()
-            elif code == "E0405":
-                m = re.search(r"cannot find trait `([^`]+)` in this scope", msg)
-                if m: sym = m.group(1).strip()
-            elif code == "E0432":
-                m = re.search(r"unresolved import `([^`]+)`", msg)
-                if m:
-                    parts = m.group(1).strip().split("::")
-                    sym = parts[-1].strip("{}")
-            elif code == "E0433":
-                m = re.search(r"failed to resolve: use of undeclared (?:crate or module|type) `([^`]+)`", msg)
-                if m: sym = m.group(1).strip()
-
-            if sym and re.match(r"^[A-Za-z_]\w*$", sym):
-                if (code, sym) in seen_queries:
-                    continue
-                seen_queries.add((code, sym))
-                enriched_count += 1
-                matches = symbols_module.lookup_symbol_details(
-                    root, name=sym, exact=True, max_results=3,
-                    mask_cache=mask_cache, priority_dir=manifest_dir, deadline=deadline,
-                )
-                if matches:
-                    top = matches[0]
-                    vis = top.get("vis", "private")
-                    kind = top.get("kind", "item")
-                    loc = f"{top['path']}:{top['line']}"
-                    vis_hint = " Note: pub(crate) items cannot be accessed from external tests/ (use an in-module test or re-export)." if vis == "pub(crate)" else ""
-                    lookup_info.append(
-                        f"[Auto-Lookup: '{sym}' ({kind}) is defined at {loc} (vis: {vis}).{vis_hint}]"
-                    )
-                reexports = symbols_module.find_reexports(
-                    root, symbol_name=sym, max_results=1,
-                    mask_cache=mask_cache, priority_dir=manifest_dir, deadline=deadline,
-                )
-                if reexports:
-                    r_top = reexports[0]
-                    lookup_info.append(
-                        f"[Auto-Lookup: '{sym}' is re-exported at {r_top['path']}:{r_top['line']} ('{r_top['reexport']}').]"
-                    )
-
-        # 3. E0277: Trait bound not satisfied
-        elif code == "E0277":
-            m = re.search(r"the trait bound `([^:]+): ([^`]+)` is not satisfied", msg)
-            if m:
-                ty_name, trait_name = m.group(1).strip(), m.group(2).strip()
-                base_trait = trait_name.split("<")[0].split("::")[-1].strip()
-                if re.match(r"^[A-Za-z_]\w*$", base_trait):
-                    if (code, base_trait) in seen_queries:
-                        continue
-                    seen_queries.add((code, base_trait))
-                    enriched_count += 1
-                    impls = symbols_module.find_trait_implementations(
-                        root, trait_name=base_trait, max_results=2,
-                        mask_cache=mask_cache, priority_dir=manifest_dir, deadline=deadline,
-                    )
-                    if impls:
-                        top = impls[0]
-                        lookup_info.append(
-                            f"[Auto-Lookup: Trait '{base_trait}' has existing implementation at {top['path']}:{top['line']} ('{top['header']}'). "
-                            f"Check if '{ty_name}' needs implementing '{base_trait}' or deriving it.]"
-                        )
-
-        if ckg is not None and code in ("E0425", "E0412", "E0405", "E0432", "E0433", "E0599") and (deadline is None or _time.monotonic() < deadline):
-            target_sym = sym or fn_name
-            if target_sym and re.match(r"^[A-Za-z_]\w*$", target_sym):
+        if ckg is not None and code in _CKG_LOOKUP_CODES and (deadline is None or time.monotonic() < deadline):
+            if target_sym and _IDENT_VALID_RE.match(target_sym):
                 try:
                     nb = ckg.query_neighborhood(target_sym, exclude_tests=True)
                     pub_paths = []
@@ -601,20 +677,30 @@ def enrich_diagnostic_symbol_lookup(
                             if pp not in pub_paths:
                                 pub_paths.append(pp)
                     if pub_paths:
-                        use_hint = f"[Auto-Lookup CKG: Public import path(s) for '{target_sym}': " + ", ".join(f"use {p};" for p in pub_paths[:3]) + "]"
+                        use_hint = (
+                            f"[Auto-Lookup CKG: Public import path(s) for '{target_sym}': "
+                            + ", ".join(f"use {p};" for p in pub_paths[:3]) + "]"
+                        )
                         if use_hint not in lookup_info:
                             lookup_info.append(use_hint)
                 except Exception:
                     pass
 
+        if semantic_on:
+            witness = _sem_diag_mod.build_ownership_lifetime_witness(diag, reader, ckg=ckg)
+            if witness:
+                diag["causal_witness"] = witness
+                lookup_info.append(witness)
+            bridge = _sem_diag_mod.build_macro_expansion_bridge(diag, reader, ckg=ckg)
+            if bridge:
+                diag["macro_bridge"] = bridge
+                lookup_info.append(bridge)
+
         if lookup_info:
-            full_lookup = chr(10).join(lookup_info)
+            full_lookup = "\n".join(lookup_info)
             diag["auto_lookup"] = full_lookup
             existing_hint = diag.get("remediation_hint")
-            if existing_hint:
-                diag["remediation_hint"] = f"{existing_hint}\n{full_lookup}"
-            else:
-                diag["remediation_hint"] = full_lookup
+            diag["remediation_hint"] = f"{existing_hint}\n{full_lookup}" if existing_hint else full_lookup
 
 
 def attach_snippets_and_lookup(diagnostics, root, manifest_dir=None, ckg=None, mask_cache=None):
@@ -626,13 +712,13 @@ def attach_snippets_and_lookup(diagnostics, root, manifest_dir=None, ckg=None, m
         )
 
 
-_CASCADE_ERROR_CODES = frozenset({
-    "E0004", "E0061", "E0308", "E0063", "E0560", "E0046",
-    "E0023", "E0027", "E0532", "E0599", "E0277",
-})
-
-
-def build_cross_file_cascade(kept_diagnostics, all_diagnostics=None, root=None, manifest_dir=None, max_groups=4):
+def build_cross_file_cascade(
+    kept_diagnostics,
+    all_diagnostics=None,
+    root=None,
+    manifest_dir=None,
+    max_groups: int = _DIAG_CFG.cascade_max_groups,
+):
     """Aggregate cross-file cascading compiler errors and attach compact snippets for unexpanded sites."""
     source_diags = all_diagnostics if all_diagnostics is not None else kept_diagnostics
     if not source_diags:
@@ -660,28 +746,15 @@ def build_cross_file_cascade(kept_diagnostics, all_diagnostics=None, root=None, 
         fname = str(primary["file_name"])
         if fname.startswith("<"):
             continue
-        line_no = int(primary["line_start"])
-        by_code.setdefault(code, []).append((fname, line_no, str(diag.get("message") or "")))
+        by_code.setdefault(code, []).append((fname, int(primary["line_start"]), str(diag.get("message") or "")))
 
-    root_path = Path(root).resolve() if root else None
-    file_cache: dict[Path, list[str] | None] = {}
+    reader = SourceSpanReader(root, manifest_dir)
 
     def _read_mini_window(fname: str, line_no: int) -> str:
-        if root_path is None:
-            return ""
-        p = Path(fname)
-        cands = [p.resolve()] if p.is_absolute() else [(root_path / p).resolve()]
-        if not p.is_absolute() and manifest_dir is not None:
-            cands.append((Path(manifest_dir).resolve() / p).resolve())
-        target = next((c for c in cands if c.is_file() and c.is_relative_to(root_path)), None)
+        target = reader.resolve_span_file(fname)
         if target is None:
             return ""
-        if target not in file_cache:
-            try:
-                file_cache[target] = target.read_text(encoding="utf-8", errors="replace").splitlines()
-            except OSError:
-                file_cache[target] = None
-        lines = file_cache[target]
+        lines = reader.get_file_lines(target)
         if not lines or line_no < 1 or line_no > len(lines):
             return ""
         w_start = max(1, line_no - 1)
@@ -712,7 +785,7 @@ def build_cross_file_cascade(kept_diagnostics, all_diagnostics=None, root=None, 
         }
         missing_snippets = {}
         for fname, line_no, _msg in unique_sites[:10]:
-            if len(missing_snippets) >= 4 or snippet_chars >= 1200:
+            if len(missing_snippets) >= _DIAG_CFG.cascade_max_snippets or snippet_chars >= _DIAG_CFG.cascade_snippet_chars_cap:
                 break
             if (fname, line_no) in snipped_locs:
                 continue
@@ -730,13 +803,22 @@ def build_cross_file_cascade(kept_diagnostics, all_diagnostics=None, root=None, 
 
 def make_cargo_check_tool(
     root, resolve_path, env=None, on_result=None, ckg=None, mask_cache=None, is_untouched_test_only=None,
+    enable_diag_enrichment=True,
 ):
     """Build a Cargo check tool for the agent's isolated working copy."""
+    timeout_sec = _DIAG_CFG.cargo_check_timeout_sec
+
     @tool
-    def cargo_check(manifest_path: str = "Cargo.toml", package: str = "",
-                    features: list[str] | None = None, all_features: bool = False,
-                    no_default_features: bool = False, target: str = "",
-                    tests: bool = False, all_targets: bool = False) -> str:
+    def cargo_check(
+        manifest_path: str = "Cargo.toml",
+        package: str = "",
+        features: list[str] | None = None,
+        all_features: bool = False,
+        no_default_features: bool = False,
+        target: str = "",
+        tests: bool = False,
+        all_targets: bool = False,
+    ) -> str:
         """Run `cargo check` and classify compiler diagnostics; optional `package`, `features`, `target`, `tests`, or `all_targets`."""
         try:
             if tests and all_targets:
@@ -757,7 +839,7 @@ def make_cargo_check_tool(
                 not features
                 and not all_features
                 and not no_default_features
-                and os.getenv("RUSTBENCH_ALL_FEATURES", "1").lower() not in {"0", "false", "off"}
+                and _CFG.env.all_features_enabled()
             )
             if all_features or implicit_all_features:
                 command.append("--all-features")
@@ -771,7 +853,10 @@ def make_cargo_check_tool(
                 command.append("--all-targets")
 
             def _run_and_parse(cmd):
-                res = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env=env)
+                res = subprocess.run(
+                    cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=timeout_sec, env=env,
+                )
                 diags = []
                 for line in res.stdout.splitlines():
                     try:
@@ -784,15 +869,20 @@ def make_cargo_check_tool(
 
             result, diagnostics = _run_and_parse(command)
             if implicit_all_features and result.returncode != 0 and any(
-                d.get("level") == "error" and d.get("code") == "E0554"
-                for d in diagnostics
+                d.get("level") == "error" and d.get("code") == "E0554" for d in diagnostics
             ):
                 fallback_cmd = [c for c in command if c != "--all-features"]
                 result, diagnostics = _run_and_parse(fallback_cmd)
                 command = fallback_cmd
+            if ckg is not None and getattr(ckg, "semantic_enabled", True) and hasattr(ckg, "ingest_compiler_diagnostics"):
+                ckg.ingest_compiler_diagnostics(diagnostics, root=root, manifest_dir=manifest.parent)
             kept, omitted = compact_diagnostics(diagnostics)
-            attach_snippets_and_lookup(kept, root, manifest_dir=manifest.parent, ckg=ckg, mask_cache=mask_cache)
-            cascades = build_cross_file_cascade(kept, all_diagnostics=diagnostics, root=root, manifest_dir=manifest.parent)
+            diag_enrichment = enable_diag_enrichment() if callable(enable_diag_enrichment) else bool(enable_diag_enrichment)
+            if diag_enrichment:
+                attach_snippets_and_lookup(kept, root, manifest_dir=manifest.parent, ckg=ckg, mask_cache=mask_cache)
+                cascades = build_cross_file_cascade(kept, all_diagnostics=diagnostics, root=root, manifest_dir=manifest.parent)
+            else:
+                cascades = []
 
             has_errors = any(d.get("level") == "error" for d in kept)
             if result.returncode == 0:
@@ -811,30 +901,44 @@ def make_cargo_check_tool(
                 and is_untouched_test_only(diagnostics)
             ):
                 prod_cmd = [c for c in command if c not in ("--tests", "--all-targets")]
-                prod_res = subprocess.run(prod_cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env=env)
+                prod_res = subprocess.run(
+                    prod_cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=timeout_sec, env=env,
+                )
                 prod_ok = prod_res.returncode == 0
 
-            payload = {"exit_code": result.returncode, "diagnostics": kept,
-                       "cargo_output": cargo_output}
+            compat_status = (
+                "breaking_contract_isolated" if prod_ok
+                else ("test_regression" if result.returncode else "full_pass")
+            )
+            payload = {
+                "exit_code": result.returncode,
+                "diagnostics": kept,
+                "cargo_output": cargo_output,
+                "compatibility_status": compat_status,
+            }
             if prod_ok:
                 payload["production_compile_ok"] = True
                 payload["untouched_test_only_errors"] = True
+                proof_obj = getattr(getattr(is_untouched_test_only, "__self__", None), "_last_isolation_proof", None)
+                if isinstance(proof_obj, dict) and proof_obj:
+                    payload["isolation_proof"] = dict(proof_obj)
                 payload["untouched_test_guidance"] = (
                     "Production targets compiled cleanly (exit_code=0); remaining errors occur only inside untouched "
-                    "#[cfg(test)]/test blocks that benchmark test_patch updates. Do NOT roll back valid production "
-                    "trait/struct changes or edit pre-existing tests; verify via cargo_check(tests=False) and a standalone tests/test_regression_*.rs."
+                    "pre-existing #[cfg(test)]/test fixtures and satisfy contract-scoped isolation. "
+                    "Do NOT roll back valid production edits or edit pre-existing tests; verify via cargo_check(tests=False) or edit_file(..., check=True)."
                 )
             if cascades:
                 payload["cross_file_cascade"] = cascades
             if omitted:
                 payload["diagnostics_omitted"] = omitted
             if on_result:
-                strategy_warning = on_result(0 if prod_ok else result.returncode, [] if prod_ok else kept)
+                strategy_warning = on_result(result.returncode, kept)
                 if strategy_warning:
                     payload["strategy_warning"] = strategy_warning
             return json.dumps(payload, ensure_ascii=False)
         except subprocess.TimeoutExpired:
-            return "Error: cargo check timed out after 120 seconds."
+            return f"Error: cargo check timed out after {timeout_sec} seconds."
         except (OSError, ValueError) as exc:
             return f"Error running cargo check: {exc}"
 

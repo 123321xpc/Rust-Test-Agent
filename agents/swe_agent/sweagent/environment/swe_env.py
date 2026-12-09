@@ -510,14 +510,15 @@ class SWEEnv(gym.Env):
             "export ROOT=$(pwd -P)",
         ]
         if effective_task_image:
-            # Protect /testbed/.cargo config without copying gigabytes of offline registry data
+            # Protect /testbed/.cargo config without copying gigabytes of offline registry data,
+            # and scrub upstream Git history + home copies to eliminate future commit leaks.
             clean_cmds.extend([
                 'if [ -d /testbed/.cargo ] && [ ! -d /root/.cargo_testbed_backup ]; then mkdir -p /root/.cargo_testbed_backup && for f in config config.toml; do if [ -e "/testbed/.cargo/$f" ]; then cp -a "/testbed/.cargo/$f" /root/.cargo_testbed_backup/; fi; done; fi',
+                'rm -rf /testbed/.git /home/*/.git /home/fix.patch /home/test.patch',
+                'git init -q',
+                'git config user.email "sweagent@example.com" && git config user.name "SWE-agent"',
                 'mkdir -p "$ROOT/.git/info" && for p in "target/" "Cargo.lock" "**/*.rs.bk" ".cargo/"; do grep -Fxq "$p" "$ROOT/.git/info/exclude" 2>/dev/null || printf "%s\\n" "$p" >> "$ROOT/.git/info/exclude"; done',
-                "git status",
-                "git restore .",
-                f"git reset --hard {self.base_commit}",
-                "git clean -fdq -e .cargo -e .cargo/**",
+                'git add -A && git commit -qm base --allow-empty',
                 "if [ -d /root/.cargo_testbed_backup ]; then mkdir -p /testbed/.cargo && cp -a /root/.cargo_testbed_backup/. /testbed/.cargo/; fi",
             ])
         else:

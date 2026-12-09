@@ -50,9 +50,9 @@ def test_configured_model_defaults_to_yj_and_supports_api_limit(monkeypatch):
     monkeypatch.setenv("YJ_BASE_URL", "https://yj.example/v1")
     monkeypatch.setenv("YJ_API_KEY", "yj-key")
     monkeypatch.setenv("YJ_MODEL", "yj-model")
-    monkeypatch.setenv("OLLAMA_1_BASE_URL", "https://ollama1.example/v1")
-    monkeypatch.setenv("OLLAMA_1_API_KEY", "ollama1-key")
-    monkeypatch.setenv("OLLAMA_1_MODEL", "ollama1-model")
+    monkeypatch.setenv("ALIYUN_BASE_URL", "https://aliyun.example/v1")
+    monkeypatch.setenv("ALIYUN_API_KEY", "aliyun-key")
+    monkeypatch.setenv("ALIYUN_MODEL", "aliyun-model")
     monkeypatch.setenv("OLLAMA_2_BASE_URL", "https://ollama2.example/v1")
     monkeypatch.setenv("OLLAMA_2_API_KEY", "ollama2-key")
     monkeypatch.setenv("OLLAMA_2_MODEL", "ollama2-model")
@@ -64,12 +64,12 @@ def test_configured_model_defaults_to_yj_and_supports_api_limit(monkeypatch):
     client.assert_called_once_with(api_key="yj-key", base_url="https://yj.example/v1",
                                    http_client=ANY, max_retries=0)
 
-    resolve_api_env(api="ollama1", api_limit=15)
+    resolve_api_env(api="aliyun", api_limit=15)
     with patch("sweagent.agent.models.OpenAI") as client2:
-        ollama1_model = get_model(ModelArguments("configured"))
-    assert ollama1_model.api_model == "ollama1-model"
-    assert ollama1_model.api_budget.limit == 15
-    client2.assert_called_once_with(api_key="ollama1-key", base_url="https://ollama1.example/v1",
+        aliyun_model = get_model(ModelArguments("configured"))
+    assert aliyun_model.api_model == "aliyun-model"
+    assert aliyun_model.api_budget.limit == 15
+    client2.assert_called_once_with(api_key="aliyun-key", base_url="https://aliyun.example/v1",
                                     http_client=ANY, max_retries=0)
 
     resolve_api_env(api="ollama2", api_limit=20)
@@ -87,9 +87,9 @@ def test_resolve_api_env_model_override_and_validation(monkeypatch):
     monkeypatch.setenv("YJ_BASE_URL", "https://yj.example/v1")
     monkeypatch.setenv("YJ_API_KEY", "yj-key")
     monkeypatch.setenv("YJ_MODEL", "yj-model")
-    monkeypatch.setenv("OLLAMA_1_BASE_URL", "https://ollama1.example/v1")
-    monkeypatch.setenv("OLLAMA_1_API_KEY", "ollama1-key")
-    monkeypatch.setenv("OLLAMA_1_MODEL", "ollama1-model")
+    monkeypatch.setenv("ALIYUN_BASE_URL", "https://aliyun.example/v1")
+    monkeypatch.setenv("ALIYUN_API_KEY", "aliyun-key")
+    monkeypatch.setenv("ALIYUN_MODEL", "aliyun-model")
     monkeypatch.setenv("OLLAMA_2_BASE_URL", "https://ollama2.example/v1")
     monkeypatch.setenv("OLLAMA_2_API_KEY", "ollama2-key")
     monkeypatch.setenv("OLLAMA_2_MODEL", "ollama2-model")
@@ -98,16 +98,16 @@ def test_resolve_api_env_model_override_and_validation(monkeypatch):
     with patch("sweagent.agent.models.OpenAI"):
         assert get_model(ModelArguments("configured")).api_model == "custom-yj"
 
-    resolve_api_env(api="ollama1", model="custom-ollama1")
+    resolve_api_env(api="aliyun", model="custom-aliyun")
     with patch("sweagent.agent.models.OpenAI"):
-        assert get_model(ModelArguments("configured")).api_model == "custom-ollama1"
+        assert get_model(ModelArguments("configured")).api_model == "custom-aliyun"
 
     resolve_api_env(api="ollama2", model="custom-ollama2")
     with patch("sweagent.agent.models.OpenAI"):
         assert get_model(ModelArguments("configured")).api_model == "custom-ollama2"
 
-    with pytest.raises(ValueError, match="--api must be one of yj, ollama1, ollama2"):
-        resolve_api_env(api="ollama")
+    with pytest.raises(ValueError, match="--api must be one of yj, aliyun, ollama2"):
+        resolve_api_env(api="ollama1")
 
     monkeypatch.setenv("API_KEY", "env-key")
     monkeypatch.setenv("MODEL", "env-default")
@@ -253,7 +253,7 @@ def test_budget_http_client_retries_401_and_5xx_every_5s_without_consuming_extra
     assert model.api_budget.failed_requests == 5
 
 
-def test_budget_http_client_sticky_fallback_on_transport_error(monkeypatch):
+def test_budget_http_client_sticky_direct_fallback_on_proxy_transport_error(monkeypatch):
     import httpx
     from sweagent.agent.models import BudgetHTTPClient
 
@@ -267,23 +267,23 @@ def test_budget_http_client_sticky_fallback_on_transport_error(monkeypatch):
     with patch("sweagent.agent.models.OpenAI"):
         model = get_model(ModelArguments("configured"))
 
-    direct_calls = []
     proxy_calls = []
+    direct_calls = []
 
-    class FakeProxyClient:
+    class BrokenProxyClient:
         def send(self, request, **kwargs):
             proxy_calls.append(request.url.path)
-            return httpx.Response(200, request=request, json={"ok": len(proxy_calls)})
+            raise httpx.ConnectError("proxy down", request=request)
 
         def close(self):
             pass
 
     client = BudgetHTTPClient(model)
-    client._proxy_fallback._proxy_client_factory = lambda **kw: FakeProxyClient()
+    client._proxy_fallback._proxy_client_factory = lambda **kw: BrokenProxyClient()
     client._transport = httpx.MockTransport(
         lambda req: (
             direct_calls.append(req.url.path)
-            or (_ for _ in ()).throw(httpx.ConnectError("direct down", request=req))
+            or httpx.Response(200, request=req, json={"ok": len(direct_calls)})
         )
     )
     client._mounts = {}
@@ -294,7 +294,7 @@ def test_budget_http_client_sticky_fallback_on_transport_error(monkeypatch):
         assert r2.json() == {"ok": 2}
     finally:
         client.close()
-    assert len(direct_calls) == 1
-    assert proxy_calls == ["/v1/chat/completions", "/v1/chat/completions"]
+    assert len(proxy_calls) == 1
+    assert direct_calls == ["/v1/chat/completions", "/v1/chat/completions"]
     assert model.api_budget.count == 2
     assert model.api_budget.failed_requests == 0

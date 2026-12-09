@@ -1,35 +1,79 @@
 from __future__ import annotations
 
+import io
 import docker
 import os
 import signal
+import socket
 import tarfile
 import threading
 import time
 import traceback
 from pathlib import Path
+from urllib.parse import urlsplit
 import re
 from docker.models.containers import Container
 
 HEREDOC_DELIMITER = "EOF_1399519320"  # different from dataset HEREDOC_DELIMITERs!
-NETWORK_PROXY = os.environ.get("NETWORK_PROXY", "http://127.0.0.1:11321")
+DEFAULT_EVAL_PROXY = "http://127.0.0.1:11322"
+_PROXY_CHECK_ENV_KEYS = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+
+
+def _probe_proxy(proxy_url: str, *, timeout: float = 2.0) -> bool:
+    raw = (proxy_url or "").strip()
+    if not raw:
+        return False
+    parsed = urlsplit(raw if "://" in raw else f"http://{raw}")
+    host = parsed.hostname
+    if not host:
+        return False
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _active_network_proxy() -> str:
+    if "NETWORK_PROXY" in os.environ:
+        proxy = os.environ.get("NETWORK_PROXY", "").strip()
+        if not proxy:
+            return ""
+        if os.environ.get("RUSTBENCH_STRICT_PROXY") == "1" or _probe_proxy(proxy):
+            return proxy
+        return ""
+    if any(os.environ.get(name, "").strip() for name in _PROXY_CHECK_ENV_KEYS):
+        return ""
+    default_proxy = os.environ.get("RUSTBENCH_PROXY", DEFAULT_EVAL_PROXY).strip() or DEFAULT_EVAL_PROXY
+    return default_proxy if _probe_proxy(default_proxy) else ""
 
 
 def network_proxy_environment():
-    """Return proxy variables for host and container processes."""
+    """Return proxy variables for host and container processes when proxy is configured."""
+    proxy = _active_network_proxy()
+    if not proxy:
+        preserved = {}
+        for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "NO_PROXY"):
+            for name in (key, key.lower()):
+                val = os.environ.get(name)
+                if val:
+                    preserved[name] = val
+        return preserved
     values = {
-        "HTTP_PROXY": NETWORK_PROXY,
-        "HTTPS_PROXY": NETWORK_PROXY,
-        "ALL_PROXY": NETWORK_PROXY,
-        "FTP_PROXY": NETWORK_PROXY,
-        "NO_PROXY": "localhost,127.0.0.1,::1",
+        "HTTP_PROXY": proxy,
+        "HTTPS_PROXY": proxy,
+        "ALL_PROXY": proxy,
+        "FTP_PROXY": proxy,
+        "NO_PROXY": os.environ.get("NO_PROXY") or "localhost,127.0.0.1,::1",
     }
     return {key: value for name, value in values.items() for key in (name, name.lower())}
 
 
 def configure_network_proxy():
-    """Route harness downloads and clones through the local reverse-tunnel proxy."""
-    os.environ.update(network_proxy_environment())
+    """Route harness downloads through NETWORK_PROXY when explicitly configured."""
+    if _active_network_proxy():
+        os.environ.update(network_proxy_environment())
 
 
 def get_docker_client(*, timeout=None, version=None):
@@ -41,47 +85,37 @@ def get_docker_client(*, timeout=None, version=None):
 
 def copy_to_container(container: Container, src: Path, dst: Path):
     """
-    Copy a file from local to a docker container
-
-    Args:
-        container (Container): Docker container to copy to
-        src (Path): Source file path
-        dst (Path): Destination file path in the container
+    Copy a file from local to a docker container using an in-memory tar archive.
     """
-    # Check if destination path is valid
-    if os.path.dirname(dst) == "":
+    dst_parent = dst.parent.as_posix()
+    if not dst_parent or dst_parent == ".":
         raise ValueError(
             f"Destination path parent directory cannot be empty!, dst: {dst}"
         )
 
-    # temporary tar file
-    tar_path = src.with_suffix(".tar")
-    with tarfile.open(tar_path, "w") as tar:
-        tar.add(src, arcname=src.name)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        tar.add(src, arcname=dst.name)
 
-    # get bytes for put_archive cmd
-    with open(tar_path, "rb") as tar_file:
-        data = tar_file.read()
-
-    # Make directory if necessary
-    container.exec_run(f"mkdir -p {dst.parent}")
-
-    # Send tar file to container and extract
-    container.put_archive(os.path.dirname(dst), data)
-    container.exec_run(f"tar -xf {dst}.tar -C {dst.parent}")
-
-    # clean up in locally and in container
-    tar_path.unlink()
-    container.exec_run(f"rm {dst}.tar")
+    container.exec_run(["mkdir", "-p", dst_parent], user="root")
+    container.put_archive(dst_parent, buf.getvalue())
 
 
 def write_to_container(container: Container, data: str, dst: Path):
-    """
-    Write a string to a file in a docker container
-    """
-    # echo with heredoc to file
-    command = f"cat <<'{HEREDOC_DELIMITER}' > {dst}\n{data}\n{HEREDOC_DELIMITER}"
-    container.exec_run(command)
+    """Write a string to a file in a docker container via in-memory tar archive."""
+    dst_parent = dst.parent.as_posix()
+    if not dst_parent or dst_parent == ".":
+        raise ValueError(
+            f"Destination path parent directory cannot be empty!, dst: {dst}"
+        )
+    payload = data.encode("utf-8")
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        info = tarfile.TarInfo(name=dst.name)
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+    container.exec_run(["mkdir", "-p", dst_parent], user="root")
+    container.put_archive(dst_parent, buf.getvalue())
 
 
 def remove_image(client, image_id, logger=None):
@@ -388,13 +422,13 @@ def should_remove(
     Determine if an image should be removed based on cache level and clean flag.
     """
     existed_before = image_name in prior_images
-    if image_name.startswith("sweb.base"):
+    if image_name.startswith(("rustb.base", "sweb.base")):
         if cache_level in {"none"} and (clean or not existed_before):
             return True
-    elif image_name.startswith("sweb.env"):
+    elif image_name.startswith(("rustb.env", "sweb.env")):
         if cache_level in {"none", "base"} and (clean or not existed_before):
             return True
-    elif image_name.startswith("sweb.eval"):
+    elif image_name.startswith(("rustbench/", "sweb.eval")):
         if cache_level in {"none", "base", "env"} and (clean or not existed_before):
             return True
     return False

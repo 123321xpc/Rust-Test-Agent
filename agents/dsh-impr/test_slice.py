@@ -4,7 +4,6 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
-from types import SimpleNamespace
 
 
 def _load(name: str):
@@ -65,10 +64,6 @@ fn test_fmt_year() {
 """.lstrip(),
         encoding="utf-8",
     )
-    (tmp_path / "tests" / "test_regression_repro.rs").write_text(
-        "#[test]\nfn __test_regression_case() { assert_eq!(demo::parse_offset(\"-\"), -1); }\n",
-        encoding="utf-8",
-    )
 
     graph = ckg_mod.RustCodeGraph(tmp_path)
     sel = graph.select_tests_for_slice(["validate_sign"], ["src/lib.rs"], max_hops=2)
@@ -76,53 +71,9 @@ fn test_fmt_year() {
     direct_names = {t["test_name"] for t in sel["direct_tests"] + sel["impact_tests"]}
     assert "test_direct_parse" in direct_names
     assert "test_fmt_year" not in direct_names
-    assert "__test_regression_case" not in direct_names
     rec_targets = {r["test_target"] for r in sel["recommended_targets"] if not r["lib"]}
     assert "offset_cases" in rec_targets
     assert "unrelated_fmt" not in rec_targets
-    assert "test_regression_repro" not in rec_targets
-
-
-def test_build_fault_chains_prefers_dynamic_and_tr_focused_over_generic_util(tmp_path):
-    ckg_mod = _load("rust_ckg")
-    (tmp_path / "Cargo.toml").write_text('[package]\nname = "ochiai_demo"\nversion = "0.1.0"\n', encoding="utf-8")
-    (tmp_path / "src").mkdir()
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "src" / "lib.rs").write_text(
-        """
-pub fn entry_api(s: &str) -> i32 {
-    if s.is_empty() { generic_util(s) } else { target_parser(s) }
-}
-pub fn target_parser(s: &str) -> i32 {
-    generic_util(s)
-}
-pub fn generic_util(s: &str) -> i32 {
-    s.len() as i32
-}
-""".lstrip(),
-        encoding="utf-8",
-    )
-    (tmp_path / "tests" / "parser_test.rs").write_text(
-        "#[test]\nfn test_target() { let _ = ochiai_demo::target_parser(\"a\"); }\n",
-        encoding="utf-8",
-    )
-    for idx in range(5):
-        (tmp_path / "tests" / f"util_{idx}.rs").write_text(
-            f"#[test]\nfn test_u{idx}() {{ let _ = ochiai_demo::generic_util(\"x\"); }}\n",
-            encoding="utf-8",
-        )
-
-    graph = ckg_mod.RustCodeGraph(tmp_path)
-    chains = graph.build_fault_chains(
-        ["entry_api", "generic_util", "target_parser"],
-        seed_files=["src/lib.rs"],
-        dynamic_hits=[{"path": "src/lib.rs", "line": 5, "symbol": "target_parser"}],
-        issue_symbols=["target_parser"],
-    )
-    assert chains
-    first_root = chains[0]["nodes"][0]
-    assert first_root["symbol"] == "target_parser"
-    assert "dynamic_backtrace_span" in first_root.get("slice_reasons", [])
 
 
 def test_verifier_probe_compares_against_baseline_and_reports_new_failures(tmp_path, monkeypatch):
@@ -248,54 +199,4 @@ def test_summarize_horizontal_scope_prioritizes_centrality_and_traits(tmp_path):
     assert "src/io_mod.rs" in lifetime
     assert "AssetLoader" in lifetime
     assert "src/loader.rs" in lifetime
-    assert "[suspect]" in lifetime
-
-
-def test_slicer_is_standalone_from_ckg_and_supports_contiguous_window_fallback(tmp_path):
-    """Verify rust_slicer loads without rust_ckg and renders contiguous [WINDOW] excerpts."""
-    import sys
-
-    removed_ckg = sys.modules.pop("rust_ckg", None)
-    try:
-        spec = importlib.util.spec_from_file_location("standalone_slicer_test", Path(__file__).with_name("rust_slicer.py"))
-        slicer = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(slicer)
-        assert "rust_ckg" not in sys.modules
-    finally:
-        if removed_ckg is not None:
-            sys.modules["rust_ckg"] = removed_ckg
-
-    (tmp_path / "src").mkdir(parents=True)
-    body_lines = "\n".join(f"    let v_{i} = {i};" for i in range(1, 90))
-    (tmp_path / "src" / "big.rs").write_text(
-        f"pub struct BigCfg;\npub fn long_work(cfg: &BigCfg) -> i32 {{\n{body_lines}\n    v_45\n}}\n",
-        encoding="utf-8",
-    )
-    chains = [{
-        "chain_id": "C1",
-        "nodes": [{"path": "src/big.rs", "symbol": "long_work", "line_start": 2, "line_end": 92, "line": 46, "role": "root_candidate"}],
-    }]
-    bb_off = {"dynamic_observations": {"frames": [{"path": "src/big.rs", "line": 46, "symbol": "long_work"}], "symbols": ["long_work"]}}
-    win_txt, win_stats = slicer.build_sliced_snippet_context(
-        tmp_path, chains, blackboard=bb_off, max_display_lines=20, verbatim_root_max_lines=20,
-    )
-    assert "[WINDOW]" in win_txt and "[SLICED]" not in win_txt
-    assert "46: " in win_txt
-    assert win_stats["verbatim_ranges"] == []
-    assert "long_work" in win_stats["active_symbols"]
-
-    numbered_raw = "\n".join(f"{i}: let x_{i} = {i};" for i in range(1, 80))
-    ex_win = slicer.slice_shared_read_excerpt(
-        "src/big.rs:1-79", numbered_raw, blackboard=bb_off, chains=chains, max_display_lines=20,
-    )
-    assert ex_win["sliced"] is False and ex_win["truncated"] is True
-    assert "[SLICED]" not in ex_win["text"]
-
-    fake_state = SimpleNamespace(
-        ckg=None,
-        root=tmp_path,
-        _red_observations=[{"frames": [{"path": "src/big.rs", "line": 46, "symbol": "long_work"}], "failures": ["t1"]}],
-        _reproduced_regressions={},
-    )
-    dyn = slicer.extract_dynamic_observations(fake_state)
-    assert dyn["files"] == ["src/big.rs"] and dyn["symbols"] == ["long_work"]
+    assert "[suspect]" not in lifetime

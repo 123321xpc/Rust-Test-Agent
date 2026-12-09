@@ -37,17 +37,35 @@ from swebench.harness.docker_build import (
 )
 from swebench.harness.grading import get_eval_report, classify_detailed_status, has_rust_compile_error
 from swebench.harness.constants import DetailedResolvedStatus
-from swebench.harness.test_spec import make_test_spec, TestSpec, make_nightly_test_spec, make_test_spec_wo_features, make_test_spec_nightly_wo_feature
+from swebench.harness.test_spec import (
+    make_test_spec,
+    TestSpec,
+    make_test_spec_from_config,
+    resolve_instance_config,
+)
 from swebench.harness.utils import load_swebench_dataset, sanitize_model_patch, str2bool, extract_minimal_patch
 
 
+def _patch_touches_cargo_manifest(patch_text: str) -> bool:
+    """Return True when the model patch modifies any Cargo.toml or Cargo.lock."""
+    for line in (patch_text or "").splitlines():
+        if line.startswith("diff --git "):
+            parts = line.split()
+            for token in parts[2:]:
+                cleaned = token[2:] if token.startswith(("a/", "b/")) else token
+                if Path(cleaned).name in ("Cargo.toml", "Cargo.lock"):
+                    return True
+    return False
+
+
 class EvaluationError(Exception):
-    def __init__(self, instance_id, message, logger):
+    def __init__(self, instance_id, message, logger, *, infra_error: bool = False):
         super().__init__(message)
         self.super_str = super().__str__()
         self.instance_id = instance_id
         self.log_file = logger.log_file
         self.logger = logger
+        self.infra_error = infra_error
 
     def __str__(self):
         return (
@@ -99,7 +117,12 @@ def run_instance(
     # Set up report file + logger
     report_path = log_dir / "report.json"
     if report_path.exists():
-        return instance_id, json.loads(report_path.read_text())
+        try:
+            existing_report = json.loads(report_path.read_text(encoding="utf-8"))
+            if not existing_report.get(instance_id, {}).get("infra_error"):
+                return instance_id, existing_report
+        except (OSError, json.JSONDecodeError):
+            pass
     logger = setup_logger(instance_id, log_file)
 
     # Run the instance
@@ -194,7 +217,17 @@ def run_instance(
 
             # If original patch fails with fuzz, reset partial edits before trying repaired patch
             if val.exit_code != 0 and (log_dir / "patch_repaired.diff").exists():
-                container.exec_run("git checkout -- . && git clean -fd", workdir="/testbed", user="root")
+                reset_res = container.exec_run(
+                    ["/bin/sh", "-c", "git checkout -- . && git clean -fd -e /.cargo -e /target"],
+                    workdir="/testbed",
+                    user="root",
+                )
+                if reset_res.exit_code != 0:
+                    raise EvaluationError(
+                        instance_id,
+                        f"{APPLY_PATCH_FAIL}: failed to reset workspace before repaired patch",
+                        logger,
+                    )
                 logger.info(f"Trying GNU patch --batch --fuzz={patch_fuzz} on auto-repaired patch...")
                 val = container.exec_run(
                     f"patch --batch --fuzz={patch_fuzz} -p1 -i /tmp/patch_repaired.diff",
@@ -204,7 +237,11 @@ def run_instance(
                 apply_method = f"patch --batch --fuzz={patch_fuzz} (auto-repaired patch)"
 
             if val.exit_code != 0:
-                container.exec_run("git checkout -- . && git clean -fd", workdir="/testbed", user="root")
+                container.exec_run(
+                    ["/bin/sh", "-c", "git checkout -- . && git clean -fd -e /.cargo -e /target"],
+                    workdir="/testbed",
+                    user="root",
+                )
 
         if val.exit_code != 0:
             err_out = val.output.decode("utf-8", errors="replace")
@@ -219,12 +256,17 @@ def run_instance(
 
         # Get git diff before running eval script
         git_diff_output_before = (
-            container.exec_run("git diff", workdir="/testbed").output.decode("utf-8").strip()
+            container.exec_run("git diff", workdir="/testbed").output.decode("utf-8", errors="replace").strip()
         )
         logger.info(f"Git diff before:\n{git_diff_output_before}")
 
         eval_file = Path(log_dir / "eval.sh")
-        eval_file.write_text(test_spec.eval_script)
+        eval_script = (
+            test_spec.render_eval_script(skip_reset=True)
+            if hasattr(test_spec, "render_eval_script")
+            else test_spec.eval_script
+        )
+        eval_file.write_text(eval_script, encoding="utf-8", newline="\n")
         logger.info(
             f"Eval script for {instance_id} written to {eval_file}; copying to container..."
         )
@@ -249,24 +291,29 @@ def run_instance(
                     instance_id,
                     f"Test timed out after {timeout} seconds.",
                     logger,
+                    infra_error=True,
                 )
             if oom_killed or exit_code == 137:
                 raise EvaluationError(
                     instance_id,
                     f"Evaluation container killed (OOMKilled={oom_killed}, exit_code={exit_code}).",
                     logger,
+                    infra_error=True,
                 )
             if exit_code != 0:
+                is_infra = False
                 if "ERROR: failed to apply test patch" in test_output:
                     failure_reason = "Test patch failed to apply."
                 elif "No space left on device" in test_output:
                     failure_reason = "Disk space exhausted during evaluation (No space left on device)."
+                    is_infra = True
                 else:
                     failure_reason = f"Evaluation script exited with status {exit_code}."
                 raise EvaluationError(
                     instance_id,
                     failure_reason,
                     logger,
+                    infra_error=is_infra,
                 )
             if "No space left on device" in test_output and (
                 has_rust_compile_error(test_output_path) or "test result:" not in test_output
@@ -275,17 +322,18 @@ def run_instance(
                     instance_id,
                     "Disk space exhausted during evaluation (No space left on device).",
                     logger,
+                    infra_error=True,
                 )
-
-        # Get git diff after running eval script
-        git_diff_output_after = (
-            container.exec_run("git diff", workdir="/testbed").output.decode("utf-8").strip()
-        )
-
-        # Check if git diff changed after running eval script
-        logger.info(f"Git diff after:\n{git_diff_output_after}")
-        if git_diff_output_after != git_diff_output_before:
-            logger.info(f"Git diff changed after running eval script")
+            if (
+                "attempting to make an HTTP request, but --offline was specified" in test_output
+                and not _patch_touches_cargo_manifest(pred.get("model_patch") or "")
+            ):
+                raise EvaluationError(
+                    instance_id,
+                    "Offline Cargo cache missing dependency during evaluation.",
+                    logger,
+                    infra_error=True,
+                )
 
         # Get report from test output
         logger.info(f"Grading answer for {instance_id}...")
@@ -322,14 +370,28 @@ def run_instance(
                     else DetailedResolvedStatus.PATCH_APPLY_FAIL.value
                 ),
                 "error": str(e),
+                **({"infra_error": True} if getattr(e, "infra_error", False) else {}),
             }
         }
-        report_path.write_text(json.dumps(error_report, indent=4))
+        report_path.write_text(json.dumps(error_report, indent=4), encoding="utf-8")
         return instance_id, error_report
     except BuildImageError as e:
         error_msg = traceback.format_exc()
         logger.info(error_msg)
         print(e)
+        infra_report = {
+            instance_id: {
+                "patch_is_None": False,
+                "patch_exists": bool(pred.get("model_patch")),
+                "patch_successfully_applied": False,
+                "resolved": False,
+                "detailed_status": DetailedResolvedStatus.NO_OP.value,
+                "error": str(e),
+                "infra_error": True,
+            }
+        }
+        report_path.write_text(json.dumps(infra_report, indent=4), encoding="utf-8")
+        return instance_id, infra_report
     except Exception as e:
         error_msg = (f"Error in evaluating model for {instance_id}: {e}\n"
                      f"{traceback.format_exc()}\n"
@@ -374,28 +436,16 @@ def run_instances(
     def make_test_spec_config(instances, configs):
         test_specs = []
         for instance in instances:
-            test_spec = None
-            if instance[KEY_INSTANCE_ID] in configs["default"]:
-                test_spec = make_test_spec(instance)
-                test_spec.config = configs["default"]
-                print(f"Instance {instance[KEY_INSTANCE_ID]} is in default config")
-            elif instance[KEY_INSTANCE_ID] in configs["nightly"]:
-                test_spec = make_nightly_test_spec(instance)
-                test_spec.config = configs["nightly"]
-                print(f"Instance {instance[KEY_INSTANCE_ID]} is in nightly config")
-            elif instance[KEY_INSTANCE_ID] in configs["test"]:
-                test_spec = make_test_spec_wo_features(instance)
-                test_spec.config = configs["test"]
-                print(f"Instance {instance[KEY_INSTANCE_ID]} is in test config")
-            elif instance[KEY_INSTANCE_ID] in configs["nightly_wo_features"]:
-                test_spec = make_test_spec_nightly_wo_feature(instance)
-                test_spec.config = configs["nightly_wo_features"]
-                print(f"Instance {instance[KEY_INSTANCE_ID]} is in nightly_wo_features config")
-            elif instance[KEY_INSTANCE_ID] in configs["all_failed"]:
-                print(f"Error: Instance {instance[KEY_INSTANCE_ID]} is in all_failed config")
+            iid = instance[KEY_INSTANCE_ID]
+            info = resolve_instance_config(iid, configs)
+            if info["bucket"] == "all_failed":
+                print(f"Error: Instance {iid} is in all_failed config")
                 continue
-            else:
-                raise ValueError(f"Instance {instance[KEY_INSTANCE_ID]} not found in any config")
+            test_spec = make_test_spec_from_config(instance, configs)
+            if test_spec is None:
+                continue
+            test_spec.config = configs.get(info["bucket"], [])
+            print(f"Instance {iid} is in {info['bucket']} config")
             test_specs.append(test_spec)
         return test_specs
 
@@ -451,7 +501,8 @@ def get_dataset_from_preds(
         instance_ids: list,
         predictions: dict,
         run_id: str,
-        exclude_completed: bool = True
+        exclude_completed: bool = True,
+        retry_infra_errors: bool = True,
     ):
     """
     Return only instances that have predictions and are in the dataset.
@@ -495,7 +546,13 @@ def get_dataset_from_preds(
             / "report.json"
         )
         if report_file.exists():
-            completed_ids.add(instance[KEY_INSTANCE_ID])
+            try:
+                existing_report = json.loads(report_file.read_text(encoding="utf-8"))
+                is_infra = bool(existing_report.get(instance[KEY_INSTANCE_ID], {}).get("infra_error"))
+            except (OSError, json.JSONDecodeError):
+                is_infra = True
+            if not (retry_infra_errors and is_infra):
+                completed_ids.add(instance[KEY_INSTANCE_ID])
 
     if completed_ids and exclude_completed:
         # filter dataset to only instances that have not been run
@@ -600,8 +657,9 @@ def make_run_report(
             error_ids.add(instance_id)
 
     dataset_ids = {i[KEY_INSTANCE_ID] for i in full_dataset}
+    submitted_in_dataset = sorted(set(predictions.keys()) & dataset_ids)
     print(f"Total instances: {len(full_dataset)}")
-    print(f"Instances submitted: {len(set(predictions.keys()) & dataset_ids)}")
+    print(f"Instances submitted: {len(submitted_in_dataset)}")
     print(f"Instances completed: {len(completed_ids)}")
     print(f"Instances incomplete: {len(incomplete_ids)}")
     print(f"Instances resolved: {len(resolved_ids)}")
@@ -620,7 +678,7 @@ def make_run_report(
     # write report to file
     report = {
         "total_instances": len(full_dataset),
-        "submitted_instances": len(predictions),
+        "submitted_instances": len(submitted_in_dataset),
         "completed_instances": len(completed_ids),
         "resolved_instances": len(resolved_ids),
         "unresolved_instances": len(unresolved_ids),
@@ -636,7 +694,7 @@ def make_run_report(
         "completed_ids": list(sorted(completed_ids)),
         "incomplete_ids": list(sorted(incomplete_ids)),
         "empty_patch_ids": list(sorted(empty_patch_ids)),
-        "submitted_ids": list(sorted(predictions.keys())),
+        "submitted_ids": submitted_in_dataset,
         "resolved_ids": list(sorted(resolved_ids)),
         "unresolved_ids": list(sorted(unresolved_ids)),
         "breaking_resolved_ids": list(sorted(breaking_resolved_ids)),
@@ -650,11 +708,9 @@ def make_run_report(
         "unremoved_images": list(sorted(unremoved_images)),
         "schema_version": 2,
     }
-    report_file = Path("reports")/(
-        list(predictions.values())[0]["model_name_or_path"].replace("/", "__")
-        + f".{run_id}"
-        + ".json"
-    )
+    first_pred = next(iter(predictions.values()), {})
+    model_label = str(first_pred.get("model_name_or_path") or "none").replace("/", "__")
+    report_file = Path("reports") / (f"{model_label}.{run_id}.json")
     if not report_file.parent.exists():
         report_file.parent.mkdir(parents=True, exist_ok=True)
     with open(report_file, "w") as f:
@@ -691,14 +747,14 @@ def main(
         timeout: int,
         config_path: str,
         build_image_only: bool = False,
+        skip_report: bool = False,
+        retry_infra_errors: bool = True,
+        report_only: bool = False,
     ):
     """
     Run evaluation harness for the given dataset and predictions.
     """
-    # set open file limit
     assert len(run_id) > 0, "Run ID must be provided"
-    resource.setrlimit(resource.RLIMIT_NOFILE, (open_file_limit, open_file_limit))
-    client = get_docker_client(timeout=300, version="1.45")
 
     # load predictions as map of instance_id to prediction
     if predictions_path == 'gold':
@@ -715,12 +771,26 @@ def main(
             raise ValueError("Predictions path must be \"gold\", .json, or .jsonl")
     predictions = {pred[KEY_INSTANCE_ID]: pred for pred in predictions}
 
-    # get dataset from predictions
-    dataset = get_dataset_from_preds(dataset_name, split, instance_ids, predictions, run_id)
-    full_dataset = load_swebench_dataset(dataset_name, split, instance_ids)
-    print(f"listing images")
+    if report_only:
+        full_dataset = load_swebench_dataset(dataset_name, split, instance_ids)
+        make_run_report(predictions, full_dataset, None, run_id)
+        return
 
-    # existing_images = list_images(client)
+    # set open file limit
+    resource.setrlimit(resource.RLIMIT_NOFILE, (open_file_limit, open_file_limit))
+    client = get_docker_client(timeout=300, version="1.45")
+
+    # get dataset from predictions
+    dataset = get_dataset_from_preds(
+        dataset_name,
+        split,
+        instance_ids,
+        predictions,
+        run_id,
+        retry_infra_errors=retry_infra_errors,
+    )
+    full_dataset = load_swebench_dataset(dataset_name, split, instance_ids)
+    existing_images = list_images(client) if (clean or cache_level != "instance") else set()
     print(f"Running {len(dataset)} unevaluated instances...")
     if not dataset:
         print("No instances to run.")
@@ -729,10 +799,10 @@ def main(
         build_env_images(client, dataset, force_rebuild, max_workers)
         run_instances(predictions, dataset, cache_level, clean, force_rebuild, max_workers, run_id, timeout, config_path=config_path,build_image_only=build_image_only)
 
-
-    # clean images + make final report
-    # clean_images(client, existing_images, cache_level, clean)
-    make_run_report(predictions, full_dataset, client, run_id)
+    if clean or cache_level != "instance":
+        clean_images(client, existing_images, cache_level, clean)
+    if not skip_report:
+        make_run_report(predictions, full_dataset, client, run_id)
 
 
 if __name__ == "__main__":
@@ -768,6 +838,24 @@ if __name__ == "__main__":
         type=str2bool,
         required=True,
         help="If true, only build the images and do not run the instances",
+    )
+    parser.add_argument(
+        "--skip_report",
+        type=str2bool,
+        default=False,
+        help="Skip writing the aggregate run report (used for per-instance streaming eval)",
+    )
+    parser.add_argument(
+        "--retry_infra_errors",
+        type=str2bool,
+        default=True,
+        help="Re-evaluate existing reports marked with infra_error=True",
+    )
+    parser.add_argument(
+        "--report_only",
+        type=str2bool,
+        default=False,
+        help="Skip running instances and generate only the aggregate run report",
     )
     args = parser.parse_args()
 

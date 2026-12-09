@@ -12,11 +12,10 @@ from swebench.harness.constants import KEY_INSTANCE_ID
 from swebench.harness.test_spec import (
     _create_test_spec_base,
     make_nightly_repo_script_list,
-    make_nightly_test_spec,
     make_repo_script_list,
     make_test_spec,
-    make_test_spec_nightly_wo_feature,
-    make_test_spec_wo_features,
+    make_test_spec_from_config,
+    resolve_instance_config,
 )
 from swebench.harness.utils import load_swebench_dataset
 
@@ -61,10 +60,7 @@ def resolve_instance_image_key(inst: Dict[str, Any], config_path: Optional[str] 
             configs = json.load(f)
 
     instance_id = inst.get("instance_id") or inst.get(KEY_INSTANCE_ID)
-    is_nightly = (
-        instance_id in configs.get("nightly", [])
-        or instance_id in configs.get("nightly_wo_features", [])
-    )
+    is_nightly = resolve_instance_config(instance_id, configs)["nightly"]
     repo_gen = make_nightly_repo_script_list if is_nightly else make_repo_script_list
     spec = _create_test_spec_base(
         inst,
@@ -89,17 +85,9 @@ def resolve_test_spec(dataset_name: str, instance_id: str, config_path: str):
     inst = matched[0]
     with open(config_path, "r", encoding="utf-8") as f:
         configs = json.load(f)
-    if instance_id in configs.get("default", []):
-        spec = make_test_spec(inst)
-    elif instance_id in configs.get("nightly", []):
-        spec = make_nightly_test_spec(inst)
-    elif instance_id in configs.get("test", []):
-        spec = make_test_spec_wo_features(inst)
-    elif instance_id in configs.get("nightly_wo_features", []):
-        spec = make_test_spec_nightly_wo_feature(inst)
-    else:
-        spec = make_test_spec(inst)
-    return spec
+    if resolve_instance_config(instance_id, configs)["bucket"] is not None:
+        return make_test_spec_from_config(inst, configs)
+    return make_test_spec(inst)
 
 
 def resolve_image_name(

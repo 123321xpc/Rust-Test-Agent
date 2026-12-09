@@ -26,8 +26,9 @@ def _load_locate_module(rel_path: str):
 
 _hooks = _load_locate_module("orchestration/facade_hooks.py")
 _call_hook = _hooks.call_hook
+_common = _load_locate_module("orchestration/common.py")
 _contracts = _load_locate_module("orchestration/contracts_and_routing.py")
-_is_non_prod_path = _contracts._is_non_prod_path
+_is_non_prod_path = _common.is_non_prod_path
 _localization_impact_inputs = _contracts._localization_impact_inputs
 _ctx = _load_locate_module("orchestration/context_and_handoff.py")
 _format_reduced_tests_block = _ctx._format_reduced_tests_block
@@ -35,15 +36,13 @@ _qa = _load_locate_module("orchestration/qa_checks.py")
 _documentation_only_patch = _qa._documentation_only_patch
 _extract_selected_source_paths = _qa._extract_selected_source_paths
 _role = _load_locate_module("orchestration/role_tools_and_llm.py")
-_collect_regression_test_contents = _role._collect_regression_test_contents
 _rust_impact = _load_locate_module("rust_impact.py")
 _tools_helpers = _load_locate_module("tools.py")
 _macro_invocation_callers = _tools_helpers._macro_invocation_callers
 _is_env_dependency_blocker = _tools_helpers.is_env_dependency_blocker
 
 
-def _call_extract_selected(state: Any) -> list[Path]:
-    return _call_hook("_extract_selected_source_paths", _extract_selected_source_paths, state)
+_call_extract_selected = _common.call_extract_selected
 
 
 def _feature_sha256(value: Any) -> tuple[bool, str | None, int]:
@@ -126,8 +125,6 @@ def _build_issue_contract_features(issue: str, issue_contract: dict[str, Any]) -
 def _build_localization_features(
     blackboard: dict[str, Any],
     state: Any,
-    *,
-    repro_contents: str = "",
 ) -> dict[str, Any]:
     loc = blackboard.get("localization") or {}
     chains = list(loc.get("candidate_chains") or [])
@@ -143,13 +140,10 @@ def _build_localization_features(
             nrole = str(node.get("role") or "").strip().lower()
             if nrole in ("root_candidate", "modify"):
                 root_candidates.append({"path": p, "symbol": str(node.get("symbol") or ""), "vis": str(node.get("vis") or "unknown")})
-    repro_meta = loc.get("repro_meta") or {}
-    repro_targets = list(repro_meta.get("targets") or [])
     shared_reads = blackboard.get("shared_read_excerpts") or {}
     shared_ckg = blackboard.get("shared_ckg_notes") or {}
     downstream = list(blackboard.get("downstream_dependents") or [])
     req_apis = list(loc.get("requested_apis") or [])
-    repro_status = str(loc.get("reproduction_status") or "not_reproduced")
     return {
         "localization_summary": _feature_meta(loc.get("summary") or "", consumers=["suggester", "fixer"]),
         "candidate_chains": _feature_meta(
@@ -169,18 +163,6 @@ def _build_localization_features(
             consumers=["router"],
             extra={"value": bool(loc.get("needs_architecture_planning"))},
         ),
-        "reproduction_status": _feature_meta(
-            repro_status,
-            consumers=["router", "suggester", "fixer"],
-            extra={
-                "status": repro_status,
-                "target_count": len(repro_targets),
-                "red_verified_count": sum(1 for t in repro_targets if t.get("red_verified")),
-                "clean_red_count": sum(1 for t in repro_targets if t.get("clean_red")),
-                "in_module_count": sum(1 for t in repro_targets if t.get("is_in_module")),
-            },
-        ),
-        "repro_test_contents": _feature_meta(repro_contents, consumers=["suggester", "fixer", "verifier"]),
         "shared_read_excerpts": _feature_meta(
             shared_reads,
             consumers=["suggester", "fixer"],
@@ -240,10 +222,6 @@ def _build_fixer_handoff_features(
         selected = []
     selected_strs = [p.as_posix() for p in selected]
     stuck = state.stuck_status() if hasattr(state, "stuck_status") else {}
-    verified_flag = bool(state.verified()) if hasattr(state, "verified") else False
-    repro_clean_flag = bool(state.reproduced_cleanly()) if hasattr(state, "reproduced_cleanly") else False
-    missing_steps = state.missing_verification_steps() if hasattr(state, "missing_verification_steps") else ""
-    passed_regs = sorted(f"{k[0].as_posix()}::{k[1]}" for k in (getattr(state, "_passed_regressions", set()) or set()))
     exec_targets = list(getattr(state, "_executed_test_targets", []) or [])
     err_codes = [
         e.get("code")
@@ -259,23 +237,7 @@ def _build_fixer_handoff_features(
         "changed_files": _feature_meta(
             selected_strs,
             consumers=["qa", "verifier"],
-            extra={"paths": selected_strs[:20], "patch_bytes": patch_bytes},
-        ),
-        "regression_verification": _feature_meta(
-            {
-                "verified": verified_flag,
-                "reproduced_cleanly": repro_clean_flag,
-                "passed_regressions": passed_regs,
-                "executed_targets_count": len(exec_targets),
-                "missing": missing_steps,
-            },
-            consumers=["qa", "verifier"],
-            extra={
-                "verified": verified_flag,
-                "reproduced_cleanly": repro_clean_flag,
-                "passed_count": len(passed_regs),
-                "executed_targets_count": len(exec_targets),
-            },
+            extra={"paths": selected_strs[:20], "patch_bytes": patch_bytes, "executed_targets_count": len(exec_targets)},
         ),
         "stuck_status": _feature_meta(
             stuck,
@@ -302,11 +264,8 @@ def _build_fixer_handoff_features(
             "missing_contract_apis": list(det_qa.get("missing_contract_apis") or [])[:10],
             "added_inline_tests_count": len(det_qa.get("added_inline_tests") or []),
             "modified_inline_tests_count": len(det_qa.get("modified_inline_tests") or []),
-            "doctest_shifts": list(hygiene.get("doctest_shifts") or [])[:8],
-            "doctest_status": str(det_qa.get("doctest_status") or "not_run")[:120],
             "existing_test_failures_count": len(det_qa.get("existing_test_failures") or []),
             "untouched_referenced_files": list(det_qa.get("untouched_referenced_files") or [])[:8],
-            "static_manifest_tests": list(det_qa.get("static_manifest_tests") or [])[:6],
             "untested_integration_targets_count": len(det_qa.get("untested_integration_targets") or []),
             "added_dbg_lines_count": len(hygiene.get("added_dbg_lines") or []),
             "scratch_files_count": len(hygiene.get("scratch_files") or []),
@@ -343,7 +302,12 @@ def _record_plan_consistency_audit(trace: Any, blackboard: dict[str, Any], patch
     )
 
 
-def _format_qa_repair_feedback(payload: dict[str, Any] | None, *, round_number: int) -> str:
+def _format_qa_repair_feedback(
+    payload: dict[str, Any] | None,
+    *,
+    round_number: int,
+    probe_evidence: dict[str, Any] | None = None,
+) -> str:
     """Turn a Verifier rejection into an explicit, actionable Fixer checklist."""
     payload = payload or {}
     objections = [str(item) for item in (payload.get("objections") or [])]
@@ -351,7 +315,7 @@ def _format_qa_repair_feedback(payload: dict[str, Any] | None, *, round_number: 
     conflicts = [str(item) for item in (payload.get("plan_conflicts") or [])]
     lines = [
         f"Verifier rejected the candidate patch on QA round {round_number}.",
-        "Do not resubmit the same diff. Inspect the current diff, repair every applicable item below, rerun the affected verification, and submit only after the repair is reflected in the diff.",
+        "Inspect the current diff, repair every applicable item below, rerun verification, and resubmit.",
     ]
     if objections:
         lines.append("objections (actionable):")
@@ -362,6 +326,20 @@ def _format_qa_repair_feedback(payload: dict[str, Any] | None, *, round_number: 
     if conflicts:
         lines.append("plan_conflicts (informational; reconcile only if they expose an issue-contract or verification defect):")
         lines.extend(f"- {item}" for item in conflicts)
+    if isinstance(probe_evidence, dict) and probe_evidence:
+        quad = str(probe_evidence.get("differential_quadrant") or "uncompared")
+        lines.append(f"Failing Verifier Assertion Probe (quadrant={quad}):")
+        if probe_evidence.get("baseline_note"):
+            lines.append(f"- baseline: {probe_evidence['baseline_note']}")
+        if probe_evidence.get("assertion_code"):
+            lines.append(f"- probe_code:\n{str(probe_evidence['assertion_code'])[:1000]}")
+        if probe_evidence.get("stdout_tail"):
+            lines.append(f"- probe_output_tail:\n{str(probe_evidence['stdout_tail'])[-600:]}")
+        if quad != "induced_regression":
+            lines.append(
+                "If this probe reveals a real bug, fix the production code. If the probe itself contradicts the issue "
+                "contract or source types, keep the valid fix and pass concrete issue/source evidence in submit_for_qa(summary=..., probe_dispute=...)."
+            )
     if not objections and not missing and not conflicts:
         lines.append("The Verifier returned no structured details; inspect the complete QA summary and re-audit the candidate diff before resubmitting.")
     lines.append("If a plan item is wrong, update the implementation decision in your summary and keep the patch aligned with the issue contract and visible tests.")
@@ -395,38 +373,11 @@ def _record_consistency_blocked(trace: Any, blackboard: dict[str, Any], patch: s
 
 
 
-def _format_repro_status_for_blackboard(state: Any) -> tuple[str, dict[str, Any]]:
-    targets = state.get_regression_targets()
-    if not targets:
-        return "not_reproduced", {"targets": []}
-    target_summaries = []
-    status = "not_reproduced"
-    for key, info in targets.items():
-        rep = state._reproduced_regressions.get(key, {})
-        if rep.get("runtime_failure"):
-            status = "runtime_failure"
-        elif rep.get("compile_reproduction") and status == "not_reproduced":
-            status = "compile_reproduction"
-        target_summaries.append({
-            "manifest": key[0].as_posix(),
-            "name": key[1],
-            "is_in_module": info.get("is_in_module", False),
-            "path": info["path"].as_posix(),
-            "red_verified": bool(rep.get("runtime_failure") or rep.get("compile_reproduction")),
-            "clean_red": bool(rep.get("clean_red", False)),
-            "failures": rep.get("failures", [])[:5],
-        })
-    return status, {"targets": target_summaries}
-
-
 def _fixer_budget_hint(st: Any, remaining: int) -> str:
     source_changes = _call_extract_selected(st)
-    if st.verified() and source_changes:
-        return "Verification passed -> call submit_for_qa(summary=...) immediately."
-    missing = st.missing_verification_steps() if hasattr(st, "missing_verification_steps") else ""
     if not source_changes:
         return "No production edits made yet. Apply the minimal fix and run required tests before budget runs out."
-    return f"Verification still pending ({missing}). Run the pending cargo_test check and call submit_for_qa(summary=...)."
+    return "Run remaining cargo_test checks if needed and call submit_for_qa(summary=...) before budget runs out."
 
 
 def _repair_progress_signature(state: Any) -> tuple:
@@ -435,103 +386,17 @@ def _repair_progress_signature(state: Any) -> tuple:
         file_path = state.root / path
         digest = hashlib.sha256(file_path.read_bytes()).hexdigest() if file_path.is_file() else None
         changes.append((path.as_posix(), digest))
-    targets = []
-    for key in sorted(state.get_regression_targets()):
-        target_hash = state._target_sha256(key)
-        reproduced = state._reproduced_regressions.get(key) or {}
-        targets.append((str(key[0]), key[1], target_hash, key in state._passed_regressions,
-                        bool(reproduced.get("clean_red"))))
-    return (tuple(changes), tuple(targets), state.missing_verification_steps())
+    executed = tuple(
+        (str(x.get("manifest") or ""), str(x.get("target") or ""), str(x.get("status") or ""))
+        for x in (getattr(state, "_executed_test_targets", ()) or ())
+        if isinstance(x, dict)
+    )
+    return (tuple(changes), executed)
 
 
 _VERIFIER_TOOLS = (
     "read_file", "search_code", "rust_symbols", "verifier_probe",
 )
-
-
-def _is_valid_external_unreproduced_reason(
-    reason: str,
-    issue_contract: dict[str, Any] | None = None,
-    *,
-    state: Any = None,
-    blackboard: dict[str, Any] | None = None,
-    issue_text: str = "",
-) -> bool:
-    """Allow skipping Red reproduction only when external constraints match actual runtime/issue evidence."""
-    text = (reason or "").strip()
-    if len(text) < 20:
-        return False
-    signals = (issue_contract or {}).get("signals") or {}
-    if signals.get("requests_documentation_change"):
-        return True
-    low = text.lower()
-    if state is None and blackboard is None and not issue_text:
-        external_markers = (
-            "documentation", "doc-only", "rustdoc", "readme", "changelog",
-            "windows", "macos", "darwin", "freebsd", "aarch64", "cross-compil",
-            "target triple", "platform-specific", "os-specific",
-            "network", "offline", "github", "download", "internet", "proxy", "remote",
-            "tty", "interactive", "terminal", "gui", "display",
-        )
-        return any(marker in low for marker in external_markers)
-
-    issue_low = (issue_text or "").lower()
-    diff_low = ""
-    if state is not None and hasattr(state, "build_patch") and hasattr(state, "changed_paths"):
-        try:
-            sel = _call_extract_selected(state)
-            if sel:
-                diff_low = (state.build_patch(sel) or "").lower()
-        except Exception:
-            diff_low = ""
-    evidence_low = issue_low + "\n" + diff_low
-
-    if any(m in low for m in ("documentation", "doc-only", "rustdoc", "readme", "changelog")):
-        if signals.get("mentions_documentation") or (state is not None and _documentation_only_patch(state, issue_contract or {})):
-            return True
-
-    if any(m in low for m in ("network", "offline", "github", "download", "internet", "proxy", "remote")):
-        if (blackboard or {}).get("environment_blocker"):
-            return True
-        if state is not None:
-            env_texts = [
-                json.dumps(getattr(state, "_existing_test_failures", []) or [], ensure_ascii=False),
-                json.dumps((state.stuck_status() or {}).get("last_test_failure") or {}, ensure_ascii=False) if hasattr(state, "stuck_status") else "",
-                json.dumps(list((getattr(state, "_reproduction_notes", {}) or {}).values()), ensure_ascii=False),
-            ]
-            combined = "\n".join(env_texts).lower()
-            if _is_env_dependency_blocker(combined) or any(t in combined for t in ("network", "could not resolve", "connection refused", "timed out")):
-                return True
-        if any(t in issue_low for t in ("network", "offline", "http", "https", "github", "download", "registry")):
-            return True
-
-    platform_markers = ("windows", "macos", "darwin", "freebsd", "aarch64", "cross-compil", "target triple", "platform-specific", "os-specific")
-    matched_plat = [m for m in platform_markers if m in low]
-    if matched_plat and (any(m in evidence_low for m in matched_plat) or "target_os" in evidence_low or "target_arch" in evidence_low or "cfg(" in diff_low):
-        return True
-
-    interactive_markers = ("tty", "interactive", "terminal", "gui", "display")
-    matched_ui = [m for m in interactive_markers if m in low]
-    if matched_ui and any(t in evidence_low for t in (*interactive_markers, "isatty", "termios", "crossterm", "ratatui", "stdin")):
-        return True
-
-    allocator_markers = (
-        "allocator", "system allocator", "jemalloc", "miri", "layout mismatch",
-        "dealloc", "undefined behavior", "ub ",
-    )
-    if any(m in low for m in allocator_markers) and any(
-        t in evidence_low for t in ("alloc", "layout", "dealloc", "vec", "unsafe", "vtable", "rebuild_vec", "capacity")
-    ):
-        return True
-
-    refactor_markers = ("lifetime", "elision", "rpitit", "trait signature", "signature cleanup")
-    if any(m in low for m in refactor_markers) and (
-        (blackboard or {}).get("scope_audit_mode") == "lifetime"
-        or any(t in evidence_low for t in ("lifetime", "rpitit", "impl future", "impl trait", "<'"))
-    ):
-        return True
-
-    return False
 
 
 def _changed_lines_by_file(state: Any, rels: list[str]) -> dict[str, list[int]]:
@@ -544,7 +409,7 @@ def _changed_lines_by_file(state: Any, rels: list[str]) -> dict[str, list[int]]:
     for rel in rels:
         if not rel.endswith(".rs"):
             continue
-        entry = originals.get(rel)
+        entry = originals.get(Path(rel)) or originals.get(rel)
         if not entry or entry[0] is None:
             continue
         try:
@@ -629,44 +494,51 @@ def _build_impact_prompt_block(
     return out[:1800] if len(out) > 1800 else out
 
 
-def _build_red_lock_prompt_block(state: Any) -> str:
-    """Report the Red-phase test lock status so the Verifier knows the oracle is immutable."""
-    reporter = getattr(state, "locked_regression_report", None)
-    if not callable(reporter):
+def _cap_list_preview(items: Any, limit: int = 8, item_chars: int = 120) -> str:
+    """Format a bounded list summary so massive target inventories cannot bloat prompts."""
+    if not items:
         return ""
-    try:
-        report = reporter()
-    except Exception:
+    seq = list(items) if isinstance(items, (list, tuple, set)) else [items]
+    preview = [str(x)[:item_chars] for x in seq[:limit]]
+    extra = f" (+{len(seq) - limit} more)" if len(seq) > limit else ""
+    return json.dumps(preview, ensure_ascii=False) + extra
+
+
+def _compact_smoke_summary(items: Any, limit: int = 8) -> str:
+    """Summarize smoke test items without unbounded stdout blobs."""
+    if not items or not isinstance(items, list):
         return ""
-    if not report.get("locked"):
+    compact: list[dict[str, Any]] = []
+    for item in items[:limit]:
+        if isinstance(item, dict):
+            entry: dict[str, Any] = {
+                k: item[k]
+                for k in ("target", "manifest", "status", "passed", "failed")
+                if k in item and item[k] is not None
+            }
+            if str(item.get("status") or "").lower() not in ("passed", "ok") and item.get("output_tail"):
+                entry["tail"] = str(item.get("output_tail"))[-240:]
+            compact.append(entry)
+        else:
+            compact.append({"item": str(item)[:140]})
+    extra = f" (+{len(items) - limit} more)" if len(items) > limit else ""
+    return json.dumps(compact, ensure_ascii=False) + extra
+
+
+def _compact_executed_targets(items: Any, limit: int = 8) -> str:
+    """Summarize post-edit cargo test targets concisely."""
+    if not items or not isinstance(items, list):
         return ""
-    lines = [
-        "Locked Red-phase Regression Test(s) (immutable contract oracle; the Fixer cannot rewrite them):",
-    ]
-    for entry in report.get("locked", []):
-        lines.append(
-            f"  * {entry.get('path')} :: {entry.get('name')} (sha256={str(entry.get('locked_sha256'))[:12]}, status={entry.get('status')})"
-        )
-    if report.get("tampered"):
-        lines.append(
-            "WARNING: a locked regression test was modified or removed after it was confirmed Red. "
-            "Treat the current test as an unreliable oracle and REJECT with the concrete tampering evidence."
-        )
-    for violation in report.get("violations", []) or []:
-        lines.append(
-            f"  * lock violation: {violation.get('action')} on {violation.get('path')} "
-            f"(x{violation.get('count', 1)}) {violation.get('detail', '')}".rstrip()
-        )
-    unlocked = getattr(state, "_unlocked_regressions", None) or {}
-    for meta in unlocked.values():
-        lines.append(
-            f"  * lock RELEASED by the Architect on {meta.get('path')} :: {meta.get('name')} "
-            f"- reason: {meta.get('reason', '')}"
-        )
-        lines.append(
-            "    The Architect confirmed this oracle was factually wrong; judge the replacement test on its own merits."
-        )
-    return "\n".join(lines) + "\n\n"
+    parts: list[str] = []
+    for x in items[:limit]:
+        if isinstance(x, dict):
+            lbl = x.get("target") or x.get("manifest") or "test"
+            st = x.get("status") or "?"
+            parts.append(f"{lbl}:{st}(+{x.get('passed', 0)}/-{x.get('failed', 0)})")
+        else:
+            parts.append(str(x)[:100])
+    extra = f" (+{len(items) - limit} more)" if len(items) > limit else ""
+    return json.dumps(parts, ensure_ascii=False) + extra
 
 
 def _build_verifier_prompt(
@@ -676,80 +548,39 @@ def _build_verifier_prompt(
     state: Any,
     blackboard: dict[str, Any],
 ) -> str:
-    """Build a unified, evidence-rich QA prompt shared by continuous and staged repair modes."""
+    """Build a bounded, signal-focused QA prompt under a hard 16k char budget."""
     selected = det_qa["selected"]
     hygiene = det_qa["hygiene"]
     missing_apis = det_qa.get("missing_contract_apis") or []
     existing_failures = det_qa.get("existing_test_failures") or []
     latest_test_failure = (state.stuck_status() or {}).get("last_test_failure") or {}
     added_inline_tests = det_qa.get("added_inline_tests") or []
-    repro_contents = _collect_regression_test_contents(state, max_chars=1500)
+    modified_inline_tests = det_qa.get("modified_inline_tests") or []
     verifier_plan = blackboard.get("repair_plan")
     qa_history = blackboard.get("qa_history") or []
+
+    issue_text = str(issue or "")
+    if len(issue_text) > 4500:
+        issue_text = issue_text[:4500] + "\n... [issue truncated for Verifier budget]"
+
     raw_patch = hygiene.get("patch") or state.build_patch(selected) or ""
-    patch_cap = 12000 if len(selected) >= 4 else 6000
-    verifier_patch = raw_patch[:patch_cap]
-    diff_header_tag = "complete"
-    if len(raw_patch) > patch_cap:
+    patch_cap = 9000 if len(selected) >= 4 else 6000
+
+    def _format_patch(cap: int) -> tuple[str, str]:
+        if len(raw_patch) <= cap:
+            return raw_patch, "complete"
+        snip = raw_patch[:cap]
         unshown = [
             p.as_posix() for p in selected
-            if f"diff --git a/{p.as_posix()} " not in verifier_patch
+            if f"diff --git a/{p.as_posix()} " not in snip
         ]
-        hint_files = f" (unshown files: {unshown})" if unshown else ""
-        verifier_patch += (
-            f"\n... [diff truncated at {patch_cap}/{len(raw_patch)} chars{hint_files}; "
-            "inspect remaining hunks with read_file(path, start_line=..., end_line=...) — do NOT REJECT solely due to diff truncation]"
+        hint_files = f" (unshown files: {unshown[:8]})" if unshown else ""
+        snip += (
+            f"\n... [diff truncated at {cap}/{len(raw_patch)} chars{hint_files}; "
+            "inspect remaining hunks with read_file — do NOT REJECT solely due to truncation]"
         )
-        diff_header_tag = f"truncated at {patch_cap}/{len(raw_patch)} chars"
-    passed_orig_banner = (
-        " [CRITICAL: temporary regression test PASSED on the unpatched original checkout]"
-        if det_qa.get("passed_on_original") else ""
-    )
-    qa_hist_block = (
-        f"Previous Verifier Decisions (most recent 2):\n{json.dumps(qa_history[-2:], ensure_ascii=False, indent=2)}\n\n"
-        if qa_history else ""
-    )
-    impact_block = _build_impact_prompt_block(
-        state, selected, ckg_enabled=bool(blackboard.get("ckg_enabled", True)),
-    )[:1200]
-    red_lock_block = _build_red_lock_prompt_block(state)
-    sibling_block = (blackboard.get("sibling_contracts_text") or "").strip()[:800]
-    sibling_section = f"{sibling_block}\n\n" if sibling_block else ""
-    h_scope = (blackboard.get("horizontal_scope_text") or "").strip()[:1000]
-    h_scope_section = f"Horizontal Scope Inventory:\n{h_scope}\n\n" if h_scope else ""
-    dispute = blackboard.get("scope_dispute") or {}
-    suspect_list = list(dispute.get("suspect_traits") or [])
-    if not suspect_list and blackboard.get("scope_audit_mode") == "lifetime":
-        suspect_list = _ctx._extract_suspect_rpitit_trait_files(
-            str(blackboard.get("horizontal_scope_text") or "")
-        )
-    suspect_note = (
-        f" Flagged [suspect] RPITIT pub trait file(s): {suspect_list}. Note: `-> impl Trait` / `async fn` implicitly "
-        "captures elided input lifetimes, so shared `'a` on `&'a self`/params over-constrains callers (do NOT accept "
-        "claims that `'a` is needed to bind opaque future borrows); unless concrete compiler counterevidence, a non-ref "
-        "generic param (e.g. `Type<'a, _>`), or an explicit `'a` boxed-future return (e.g. `-> BoxedFuture<'a, ...>`, "
-        "`StackFuture<'a, ...>`, `dyn Future + 'a`) makes elision illegal, REJECT and name those trait files in "
-        "missing_requirements. Conversely, do NOT demand eliding `'a` on object-safe traits whose return type explicitly carries `'a`."
-        if suspect_list else ""
-    )
-    if dispute:
-        scope_dispute_section = (
-            f"Unresolved Scope Dispute ({dispute.get('mode')}): the plan kept only {dispute.get('plan_files')} although the "
-            f"inventory flagged {dispute.get('flagged')}.{suspect_note} Before APPROVE, read those files and confirm none declares a "
-            "trait/public signature or shared helper this change must also update; otherwise REJECT and name the files "
-            "in missing_requirements. A patch that only works around the symptom in one file is not a fix.\n\n"
-        )
-    elif suspect_list:
-        scope_dispute_section = (
-            f"Unresolved Lifetime Trait Scope: no repair plan covered flagged [suspect] RPITIT pub trait file(s) {suspect_list}."
-            f"{suspect_note} Before APPROVE, read those files and verify whether they should also be simplified.\n\n"
-        )
-    else:
-        scope_dispute_section = ""
-    reduced_tests_block = _format_reduced_tests_block(blackboard, limit=3)
-    reduced_tests_inline = (
-        f"- {reduced_tests_block}\n" if reduced_tests_block else ""
-    )
+        return snip, f"truncated at {cap}/{len(raw_patch)} chars"
+
     selected_set = {
         p.as_posix() if hasattr(p, "as_posix") else str(p).replace("\\", "/").lstrip("./")
         for p in selected
@@ -762,9 +593,6 @@ def _build_verifier_prompt(
     raw_untouched.extend(blackboard.get("horizontal_sibling_candidates") or [])
     raw_untouched.extend(blackboard.get("additive_companion_checklist") or [])
     raw_untouched.extend(blackboard.get("dropped_nav_companions") or [])
-    for it in (det_qa.get("sibling_dir_pattern_matches") or []):
-        if isinstance(it, dict) and it.get("sibling"):
-            raw_untouched.append(it["sibling"])
     for edit in ((verifier_plan or {}).get("ordered_edits") or []):
         if (edit.get("action") or "modify").strip().lower() in ("modify", "add") and edit.get("file"):
             raw_untouched.append(edit.get("file"))
@@ -773,88 +601,154 @@ def _build_verifier_prompt(
         norm_c = str(cand or "").replace("\\", "/").lstrip("./")
         if norm_c and not _is_non_prod_path(norm_c) and norm_c not in selected_set and norm_c not in untouched_candidates:
             untouched_candidates.append(norm_c)
-    if verifier_plan:
-        plan_summary_obj = {
-            "advisory_rationale": verifier_plan.get("arbitration_rationale") or "",
-            "api_checklist": verifier_plan.get("api_checklist") or [],
-            "forbidden_edits": verifier_plan.get("forbidden_edits") or [],
+
+    det_lines: list[str] = [
+        f"- Post-strip cargo check: {det_qa.get('post_strip_status', 'not_run')}"
+    ]
+    if existing_failures:
+        det_lines.append(
+            f"- Observed Existing Repository Test Failures: {json.dumps(existing_failures[:5], ensure_ascii=False)[:600]}"
+        )
+    smoke_txt = _compact_smoke_summary(det_qa.get("existing_test_smoke"), limit=8)
+    if smoke_txt:
+        det_lines.append(f"- Existing Test Smoke Results: {smoke_txt}")
+    smoke_labels = det_qa.get("existing_test_smoke_labels") or []
+    if smoke_labels:
+        det_lines.append(f"- Smoke Baseline Labels: {_cap_list_preview(smoke_labels, limit=6, item_chars=160)}")
+    gate_warnings = det_qa.get("submission_gate_warnings") or []
+    if gate_warnings:
+        det_lines.append(f"- Submission Gate Warnings: {_cap_list_preview(gate_warnings, limit=5, item_chars=160)}")
+    if latest_test_failure:
+        compact_ltf = {
+            k: latest_test_failure[k]
+            for k in ("target", "manifest", "status", "failed_tests", "observed_revision")
+            if k in latest_test_failure
         }
-        plan_anchor_block = (
-            f"Advisory Plan Constraints (do NOT excuse omitted sibling/contract files based on plan scope):\n"
-            f"{json.dumps(plan_summary_obj, ensure_ascii=False)}\n"
+        if latest_test_failure.get("stdout_tail"):
+            compact_ltf["stdout_tail"] = str(latest_test_failure["stdout_tail"])[-450:]
+        det_lines.append(
+            f"- Last Observed Cargo Test Failure (rev {getattr(state, '_revision', None)}): "
+            f"{json.dumps(compact_ltf, ensure_ascii=False)[:800]}"
+        )
+    exec_txt = _compact_executed_targets(det_qa.get("executed_test_targets"), limit=8)
+    if exec_txt:
+        det_lines.append(f"- Existing Tests Executed After Last Edit: {exec_txt}")
+    untested_targets = det_qa.get("untested_integration_targets") or []
+    if untested_targets:
+        det_lines.append(f"- Untouched Integration Targets in Modified Crates: {_cap_list_preview(untested_targets, limit=8)}")
+    related_tests = det_qa.get("related_existing_tests") or []
+    if related_tests:
+        det_lines.append(f"- Existing Tests Referencing Modified Symbols: {_cap_list_preview(related_tests, limit=8)}")
+    reduced_tests_block = _format_reduced_tests_block(blackboard, limit=3)
+    if reduced_tests_block:
+        det_lines.append(f"- {reduced_tests_block[:500]}")
+    untouched_ref = det_qa.get("untouched_referenced_files") or []
+    if untouched_ref:
+        det_lines.append(f"- Issue-Referenced Source Files Untouched: {_cap_list_preview(untouched_ref, limit=8)}")
+    if det_qa.get("unverified_proc_macro_producer"):
+        det_lines.append(
+            f"- Proc-Macro Producer vs Consumer Warning: diff skips proc-macro crate(s) "
+            f"{det_qa.get('proc_macro_crates') or []}; verify the bug is not in generated expansion."
+        )
+    if det_qa.get("external_assertion_exempt"):
+        det_lines.append(
+            f"- External Assertion Probe Testability: EXEMPT ({det_qa.get('external_assertion_exempt_reason') or 'internal_only'}; "
+            "skip external assertion probes; audit via existing_test and source inspection)."
         )
     else:
-        plan_anchor_block = "Advisory Plan Constraints: No Architect plan (fast path).\n"
+        det_lines.append(
+            "- External Assertion Probe Testability: available (prefer existing_test; at most 1 assertion probe if unverified)."
+        )
+    probe_dispute_txt = str(blackboard.get("probe_dispute") or "").strip()[:500]
+    if probe_dispute_txt:
+        det_lines.append(
+            f"- Fixer Probe Dispute (re-audit prior probe against issue contract before repeating rejection): {probe_dispute_txt}"
+        )
+    if added_inline_tests:
+        det_lines.append(f"- Inline #[cfg(test)]/#[test] Blocks Added: {_cap_list_preview(added_inline_tests, limit=6)}")
+    if modified_inline_tests:
+        det_lines.append(f"- Pre-existing Inline mod tests Modified: {_cap_list_preview(modified_inline_tests, limit=6)}")
+    if missing_apis:
+        det_lines.append(f"- Missing Requested APIs Heuristic: {_cap_list_preview(missing_apis, limit=8)}")
+    sibling_hits = det_qa.get("sibling_pattern_matches") or []
+    if sibling_hits:
+        det_lines.append(f"- Same-File Sibling Pattern Warnings: {_cap_list_preview(sibling_hits, limit=8)}")
+    dropped_comp = det_qa.get("dropped_nav_companions") or []
+    if dropped_comp:
+        det_lines.append(f"- Dropped Companion Files: {_cap_list_preview(dropped_comp, limit=8)}")
+
+    det_section = "Deterministic Checks:\n" + "\n".join(det_lines) + "\n\n"
+    dispute = blackboard.get("scope_dispute") or {}
+    scope_dispute_section = (
+        f"Unresolved Scope Dispute ({dispute.get('mode')}): plan kept {dispute.get('plan_files')} while inventory flagged {dispute.get('flagged')}; read flagged files before APPROVE.\n\n"
+        if dispute else ""
+    )
     untouched_checklist_block = (
-        f"Untouched Candidate & Sibling Checklist (verify against Issue Contract; REJECT and list in missing_requirements if any requires updates or pub use re-export): "
-        f"{untouched_candidates[:10] if untouched_candidates else 'None'}\n\n"
+        f"Untouched Candidate & Sibling Checklist (check against Issue Contract): {_cap_list_preview(untouched_candidates, limit=8)}\n\n"
+        if untouched_candidates else ""
     )
-    sibling_hits_present = bool(
-        (det_qa.get("sibling_pattern_matches") or []) or (det_qa.get("sibling_dir_pattern_matches") or [])
+    sibling_block = (blackboard.get("sibling_contracts_text") or "").strip()[:600]
+    sibling_section = f"{sibling_block}\n\n" if sibling_block else ""
+    impact_block = _build_impact_prompt_block(
+        state, selected, ckg_enabled=bool(blackboard.get("ckg_enabled", True)),
+    )[:900]
+    h_scope = (blackboard.get("horizontal_scope_text") or "").strip()[:600]
+    h_scope_section = f"Horizontal Scope Inventory:\n{h_scope}\n\n" if h_scope else ""
+    qa_hist_block = (
+        f"Previous Verifier Decisions (most recent 2):\n{json.dumps(qa_history[-2:], ensure_ascii=False)[:800]}\n\n"
+        if qa_history else ""
     )
-    nudge_note_val = blackboard.get("nudge_resolution_note") or ""
-    nudge_note_line = (
-        f"- Unverified Fixer Excuse (diff UNCHANGED after sibling warning; inspect flagged line(s) independently and REJECT unless proven inapplicable): {nudge_note_val}\n"
-        if (nudge_note_val and sibling_hits_present)
-        else f"- Fixer Sibling-Pattern Explanation: {nudge_note_val or 'None'}\n"
+    plan_anchor_block = ""
+    if verifier_plan:
+        plan_summary_obj = {
+            k: v for k, v in (
+                ("advisory_rationale", str(verifier_plan.get("arbitration_rationale") or "")[:240]),
+                ("api_checklist", verifier_plan.get("api_checklist") or []),
+                ("forbidden_edits", verifier_plan.get("forbidden_edits") or []),
+            )
+            if v
+        }
+        if plan_summary_obj:
+            plan_anchor_block = (
+                "Advisory Plan Constraints: "
+                + json.dumps(plan_summary_obj, ensure_ascii=False)[:600]
+                + "\n\n"
+            )
+
+    cta = (
+        "Verify Expected Result alignment against the diff, inspect flagged sibling/untouched/impact sites if listed, "
+        "and call submit_qa_decision."
     )
-    proc_macro_note = (
-        f"- Proc-Macro Producer vs Consumer Warning: diff does not modify workspace proc-macro crate(s) "
-        f"{det_qa.get('proc_macro_crates') or []}; verify the bug is not an invalid generated string/expansion in the proc-macro crate rather than a consumer parser workaround.\n"
-        if det_qa.get("unverified_proc_macro_producer")
-        else ""
-    )
-    return (
-        f"Issue:\n{issue}\n\n"
-        f"Deterministic Checks:\n"
-        f"- Reproduction evidence: {det_qa.get('reproduction')}{passed_orig_banner}; "
-        f"passed_on_original={bool(det_qa.get('passed_on_original'))}; "
-        f"tdd_waived={bool(det_qa.get('tdd_waived'))} ({det_qa.get('tdd_waiver_reason') or 'none'}); "
-        f"reason: {det_qa.get('unreproduced_reason') or '(none)'}\n"
-        f"- Post-strip cargo check (--tests + workspace dependents): {det_qa.get('post_strip_status', 'not_run')}\n"
-        f"- Observed Existing Repository Test Failures (check observed_revision): {json.dumps(existing_failures, ensure_ascii=False) if existing_failures else 'None observed'}\n"
-        f"- Existing Test Smoke Results (timeouts and no-tests are not passes): {json.dumps(det_qa.get('existing_test_smoke') or [], ensure_ascii=False)}\n"
-        f"- Smoke Baseline Labels (BASELINE_UNCONFIRMED_NOT_PREEXISTING means the unpatched baseline failed the same "
-        f"tests with the same output: the failure is UNCONFIRMED, not proven pre-existing, and cannot clear your "
-        f"decision on its own): {json.dumps(det_qa.get('existing_test_smoke_labels') or [], ensure_ascii=False)}\n"
-        f"- Submission Gate Warnings (non-blocking, not test passes): {json.dumps(det_qa.get('submission_gate_warnings') or [], ensure_ascii=False)}\n"
-        f"- Last Observed Cargo Test Failure (observed_revision may precede current revision {getattr(state, '_revision', None)}): {json.dumps(latest_test_failure, ensure_ascii=False) if latest_test_failure else 'None observed'}\n"
-        f"- Non-Regression Tests Executed After Last Edit: {json.dumps(det_qa.get('executed_test_targets') or [], ensure_ascii=False) or 'None'}\n"
-        f"- Untouched Integration Test Targets in Modified Crates: {det_qa.get('untested_integration_targets') or 'None'}\n"
-        f"- Existing Tests Referencing Modified Symbols (prefer verifier_probe(probe_type='existing_test', ...) over custom assertions): {det_qa.get('related_existing_tests') or 'None'}\n"
-        f"{reduced_tests_inline}"
-        f"- Issue-Referenced Source Files Untouched by Diff: {det_qa.get('untouched_referenced_files') or 'None'}\n"
-        f"{proc_macro_note}"
-        f"- Static Cargo.toml-Only Regression Test Warning: {det_qa.get('static_manifest_tests') or 'None'}\n"
-        f"- Inline #[cfg(test)]/#[test] Blocks Added to Source Diff: {added_inline_tests or 'None'}\n"
-        f"- Pre-existing Inline mod tests Modified in Source Diff: {det_qa.get('modified_inline_tests') or 'None'} "
-        f"(note: framework-managed `// __TEST_REGRESSION_START..END` or `mod __test_regression_*` blocks are auto-stripped before final submission; never REJECT solely for them)\n"
-        f"- Missing Requested APIs Heuristic: {missing_apis or 'None detected'}\n"
-        f"- Wrapper / Ad-hoc Adapter Warnings: {det_qa.get('wrapper_workarounds') or 'None'}\n"
-        f"- Same-File / Same-Dir Sibling Pattern Warnings: {((det_qa.get('sibling_pattern_matches') or []) + (det_qa.get('sibling_dir_pattern_matches') or [])) or 'None'}\n"
-        f"{nudge_note_line}"
-        f"- In-File Test Scope / Top-Level Import Gaps (inline `#[cfg(test)] mod tests {{ use super::*; }}` needs top-level `use` for these symbols): {det_qa.get('mod_test_import_gaps') or 'None'}\n"
-        f"- Dropped Companion Files / Untouched Paired Siblings: {(det_qa.get('dropped_nav_companions') or []) + (det_qa.get('untouched_paired_siblings') or []) + (det_qa.get('untouched_paired_methods') or []) or 'None'}\n"
-        f"- Diff Conflict / Bloat Risks: {(det_qa.get('diff_conflict_risks') or []) + (det_qa.get('diff_conflict_warnings') or []) or 'None'}\n"
-        f"- Doctest Line-Shift Info (informational only; do NOT reject solely for shifted doc lines): {hygiene.get('doctest_shifts') or 'None'}\n"
-        f"- Doc-test Check Status: {det_qa.get('doctest_status')}\n\n"
-        f"Temporary Regression Test(s):\n{repro_contents}\n\n"
-        f"{red_lock_block}"
-        f"{sibling_section}"
-        f"{h_scope_section}"
-        f"{scope_dispute_section}"
-        f"{impact_block}"
-        f"{qa_hist_block}"
-        f"{plan_anchor_block}"
-        f"{untouched_checklist_block}"
-        f"Candidate Unified Diff ({diff_header_tag}):\n{verifier_patch}\n\n"
-        "Check explicit forbidden_edits violations, missing issue-contract targets, and whether any file in Untouched Candidate & Sibling Checklist needs updates or crate-root pub use re-export. "
-        "If reporting plan_consistency='conflict', include an explanation grounded in the issue contract plus concrete "
-        "test, caller, API, compile, or runtime evidence. "
-        "If the issue contract is satisfied and deterministic/probe tests pass, APPROVE even if the implementation "
-        "deviates from the advisory RepairPlan (set plan_consistency='conflict' with explanation rather than REJECT). "
-        "Audit the issue and tests (using search_code/read_file as needed to check sibling impls and consumer match arms), then call submit_qa_decision."
-    )
+    MAX_PROMPT_CHARS = 16000
+
+    def _assemble(p_cap: int, *, include_secondary: bool = True) -> str:
+        patch_snip, tag = _format_patch(p_cap)
+        sec = (
+            f"{sibling_section}{h_scope_section}{impact_block}{qa_hist_block}{plan_anchor_block}"
+            if include_secondary
+            else f"{sibling_section}{impact_block[:500]}"
+        )
+        return (
+            f"Issue:\n{issue_text}\n\n"
+            f"{det_section}"
+            f"{scope_dispute_section}"
+            f"{untouched_checklist_block}"
+            f"{sec}"
+            f"Candidate Unified Diff ({tag}):\n{patch_snip}\n\n"
+            f"{cta}"
+        )
+
+    prompt = _assemble(patch_cap, include_secondary=True)
+    if len(prompt) > MAX_PROMPT_CHARS:
+        prompt = _assemble(patch_cap, include_secondary=False)
+    if len(prompt) > MAX_PROMPT_CHARS:
+        head_budget = len(prompt) - MAX_PROMPT_CHARS + 200
+        shrunk_cap = max(2000, patch_cap - head_budget)
+        prompt = _assemble(shrunk_cap, include_secondary=False)
+    if len(prompt) > MAX_PROMPT_CHARS:
+        keep_tail = f"\n\n{cta}"
+        prompt = prompt[: MAX_PROMPT_CHARS - len(keep_tail) - 32] + "\n... [prompt truncated]" + keep_tail
+    return prompt
 
 
 _QA_STOPWORDS = frozenset({
@@ -889,10 +783,8 @@ def _should_escalate_qa_to_architect(
     latest = qa_history[-1]
     if latest.get("decision") != "REJECT":
         return False, ""
-    if det_qa.get("passed_on_original"):
-        return True, "QA rejected while temporary regression test still passes on the original code."
     if unchanged_patch:
-        return True, "QA rejected twice with an unchanged patch; escalate for architectural or oracle review."
+        return True, "QA rejected twice with an unchanged patch; escalate for architectural review."
     if len(qa_history) >= 2 and qa_history[-2].get("decision") == "REJECT":
         prev = qa_history[-2]
         prev_reqs = {str(x).strip().lower() for x in (prev.get("missing_requirements") or []) if str(x).strip()}
@@ -910,3 +802,6 @@ def _should_escalate_qa_to_architect(
         if min_len >= 3 and len(shared_toks) >= 3 and (len(shared_toks) / min_len) >= 0.4:
             return True, "Repeated QA rejection on overlapping concerns: " + ", ".join(sorted(shared_toks)[:6])
     return False, ""
+
+
+_hooks.register_layer(globals(), ["_build_verifier_prompt"])
